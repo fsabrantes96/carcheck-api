@@ -52,8 +52,8 @@ Testes novos que já passam (sem bug) vão em um commit `test(<escopo>): ...`.
 
 ## Git e comandos
 
-- Permitido: `git status`, `git diff`, `git add <arquivos específicos>`, `git commit -m ...`, `npx vitest run <arquivo>`, `npm test`, `npm run lint`.
-- Proibido: `git add .`/`-A`, `git push`, `git commit --amend`, `--no-verify`, `git reset`, `git checkout`, `git stash`, `prisma migrate`, `npm install`. Se precisar de algo assim, peça.
+- Permitido: `git status`, `git diff --no-ext-diff --no-textconv`, `git add -- <caminhos específicos>`, `git commit -F <arquivo>` (mensagem num arquivo UTF-8 sem BOM, com caminho absoluto, no scratchpad da sessão, nunca no repositório nem em `.git/`), `npx vitest run <arquivo>`, `npm test`, `npm run lint`.
+- Proibido: `git add .`/`-A`/`--all`/`-u`, `git add` de pasta ou glob, `git commit -a`, `git push`, `git commit --amend`, `--no-verify`, `git reset`, `git checkout`, `git stash`, `prisma migrate`, `npm install`. Se precisar de algo assim, peça.
 - Commits em Conventional Commits, pt-BR, com escopo, terminando com a linha de coautoria que o ambiente indicar.
 
 ## Ao terminar, entregue (pt-BR)
