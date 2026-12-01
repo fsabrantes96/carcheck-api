@@ -142,7 +142,7 @@ PARE também se a lista tiver um arquivo que muda as permissões, o comportament
 - `.mcp.json`;
 - qualquer arquivo dentro de `.vscode/` ou de `.github/`;
 - qualquer arquivo dentro de `test/claude/` ou de `src/claude/` (o spec das permissões e a config própria dele);
-- `.prettierignore`, `.prettierrc` ou outro arquivo de configuração do Prettier (`.prettierrc.*`, `prettier.config.*`);
+- `.prettierignore`, `.prettierrc` ou outro arquivo de configuração do Prettier (`.prettierrc.*`, `prettier.config.*`, `package.yaml`);
 - `.gitattributes`.
 
 Mostre ao usuário os arquivos desse grupo e devolva o controle a ele. Só siga para o passo 6 depois que ele responder, de forma explícita, que a mudança foi de propósito.
@@ -153,7 +153,7 @@ Se entre eles houver um `settings.json` dentro de uma pasta `.claude/` ou uma `S
 - Diga ao usuário que ele compara o resultado com o hash da versão que ele revisou, não com a constante do spec nem com um valor mostrado na sessão.
 - Não mostre, não calcule e não sugira hash nenhum para esses arquivos, nem mesmo a constante do spec.
 - A resposta precisa trazer, para cada arquivo pedido, o caminho e um SHA256 de 64 caracteres hexadecimais. Se faltar o valor de algum arquivo, se um valor não tiver esse formato ou se não estiver ligado a um caminho, PARE de novo e peça só o que falta, sem sugerir valor.
-- Se um desses arquivos tiver sido removido na branch (a ferramenta Read diz que ele não existe; a árvore está limpa desde o passo 2), não peça hash para ele: mostre o caminho, diga que ele foi removido e peça a confirmação explícita de que a remoção foi de propósito, citando o caminho. Se a Read falhar por qualquer outro motivo, PARE e mostre o erro. Sem essa confirmação, PARE de novo.
+- Se um desses arquivos tiver sido removido na branch, não peça hash para ele. Antes, rode de novo `git status --porcelain`: se a saída não estiver vazia, PARE e mostre a saída. Se o caminho tiver aspas simples ou aparecer entre aspas na saída do git, não use a Read: mostre o caminho e PARE. Com a árvore limpa, o arquivo foi removido na branch quando a ferramenta Read diz que ele não existe: mostre o caminho, diga que ele foi removido e peça a confirmação explícita de que a remoção foi de propósito, citando o caminho. Se a Read falhar por qualquer outro motivo, PARE e mostre o erro. Sem essa confirmação, PARE de novo.
 - Só confira a forma da resposta. Quem compara o hash é o usuário.
 
 Silêncio, "ok?" ou uma resposta sem o SHA256 pedido no formato pedido não são confirmação.
