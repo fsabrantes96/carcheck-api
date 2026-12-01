@@ -15,6 +15,8 @@ const OTHER_COMPOSE_FILES = [
 
 const REPO_ROOT = new URL('../../', import.meta.url);
 
+const FORBIDDEN_KEY = /\b(network_mode|include|extends)\b['"]?\s*:/;
+
 /**
  * Devolve as entradas de porta publicadas (sintaxe curta) de um compose, sem
  * parser de YAML. Fecha do lado seguro: a sintaxe longa (`target:`,
@@ -25,8 +27,18 @@ function publishedPorts(composeText: string): string[] {
   const lines = composeText.replace(/\r\n/g, '\n').split('\n');
   const ports: string[] = [];
   for (let i = 0; i < lines.length; i++) {
+    // network_mode ignora ports; include e extends trazem outro arquivo.
+    if (FORBIDDEN_KEY.test(lines[i])) {
+      throw new Error(`chave não é aceita no compose: ${lines[i].trim()}`);
+    }
     const header = /^(\s*)ports:(.*)$/.exec(lines[i]);
-    if (!header) continue;
+    if (!header) {
+      // Qualquer outra grafia ("ports":, ports :, { ports: ... }) fecha.
+      if (lines[i].includes('ports')) {
+        throw new Error(`grafia de ports não reconhecida: ${lines[i].trim()}`);
+      }
+      continue;
+    }
     if (header[2].replace(/\s+#.*$/, '').trim() !== '') {
       throw new Error(`ports em linha não é aceito: ${lines[i].trim()}`);
     }
