@@ -1016,7 +1016,7 @@ describe('allowed-tools e comandos da skill ship-pr', () => {
       '- `.mcp.json`;',
       '- qualquer arquivo dentro de `.vscode/` ou de `.github/`;',
       '- qualquer arquivo dentro de `test/claude/` ou de `src/claude/` (o spec das permissões e a config própria dele);',
-      '- `.prettierignore`, `.prettierrc` ou outro arquivo de configuração do Prettier (`.prettierrc.*`, `prettier.config.*`);',
+      '- `.prettierignore`, `.prettierrc` ou outro arquivo de configuração do Prettier (`.prettierrc.*`, `prettier.config.*`, `package.yaml`);',
       '- `.gitattributes`.',
     ]);
   });
@@ -1024,7 +1024,7 @@ describe('allowed-tools e comandos da skill ship-pr', () => {
   it('o passo 5 pede a confirmação explícita da remoção, sem hash, para um arquivo do grupo do hash removido na branch', () => {
     const step5 = skill.split('### 5.')[1]?.split('### 6.')[0] ?? '';
     expect(step5).toContain(
-      '- Se um desses arquivos tiver sido removido na branch (a ferramenta Read diz que ele não existe; a árvore está limpa desde o passo 2), não peça hash para ele: mostre o caminho, diga que ele foi removido e peça a confirmação explícita de que a remoção foi de propósito, citando o caminho. Se a Read falhar por qualquer outro motivo, PARE e mostre o erro. Sem essa confirmação, PARE de novo.',
+      '- Se um desses arquivos tiver sido removido na branch, não peça hash para ele. Antes, rode de novo `git status --porcelain`: se a saída não estiver vazia, PARE e mostre a saída. Se o caminho tiver aspas simples ou aparecer entre aspas na saída do git, não use a Read: mostre o caminho e PARE. Com a árvore limpa, o arquivo foi removido na branch quando a ferramenta Read diz que ele não existe: mostre o caminho, diga que ele foi removido e peça a confirmação explícita de que a remoção foi de propósito, citando o caminho. Se a Read falhar por qualquer outro motivo, PARE e mostre o erro. Sem essa confirmação, PARE de novo.',
     );
   });
 
