@@ -144,6 +144,53 @@ describe('publishedPorts', () => {
     ].join('\n');
     expect(() => publishedPorts(text)).toThrow(/ports em linha/);
   });
+
+  it.each([
+    ['"ports": (aspas duplas)', '    "ports":'],
+    ["'ports': (aspas simples)", "    'ports':"],
+    ['ports : (espaço antes dos dois-pontos)', '    ports :'],
+  ])('lança erro na grafia %s', (_name, header) => {
+    const lines = ['services:', '  db:', header, "      - '5432:5432'"];
+    expect(() => publishedPorts(lines.join('\n'))).toThrow(/grafia de ports/);
+  });
+
+  it('lança erro no mapa em linha (db: { ports: [...] })', () => {
+    const text = ['services:', "  db: { ports: ['5432:5432'] }", ''].join('\n');
+    expect(() => publishedPorts(text)).toThrow(/grafia de ports/);
+  });
+
+  it('lança erro na âncora em linha (x-db: &db { ports: [...] })', () => {
+    const text = [
+      "x-db: &db { ports: ['5432:5432'] }",
+      'services:',
+      '  db:',
+      '    <<: *db',
+      '',
+    ].join('\n');
+    expect(() => publishedPorts(text)).toThrow(/grafia de ports/);
+  });
+
+  it('lança erro em network_mode: host', () => {
+    const text = ['services:', '  db:', '    network_mode: host'].join('\n');
+    expect(() => publishedPorts(text)).toThrow(/não é aceita no compose/);
+  });
+
+  it('lança erro em include:', () => {
+    const text = ['include:', '  - infra/db.yml', 'services: {}'].join('\n');
+    expect(() => publishedPorts(text)).toThrow(/não é aceita no compose/);
+  });
+
+  it('lança erro em extends:', () => {
+    const text = [
+      'services:',
+      '  db:',
+      '    extends:',
+      '      file: base.yml',
+      '      service: db',
+      '',
+    ].join('\n');
+    expect(() => publishedPorts(text)).toThrow(/não é aceita no compose/);
+  });
 });
 
 describe('composeFileProblems', () => {
