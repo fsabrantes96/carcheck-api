@@ -49,6 +49,7 @@ const SHIP_PR_ALLOWED_COMMANDS = [
   'gh auth status',
   'git status --porcelain',
   'git rev-parse HEAD',
+  'npm run format:check',
   'npm run lint',
   'npx tsc --noEmit -p tsconfig.json',
   'npm test',
@@ -996,6 +997,45 @@ describe('allowed-tools e comandos da skill ship-pr', () => {
     ]) {
       expect(step5, line).toContain(line);
     }
+  });
+
+  it('a lista de pastas e arquivos do passo 5 é exatamente a esperada, com o spec das permissões e a config do Prettier', () => {
+    const step5 = skill.split('### 5.')[1]?.split('### 6.')[0] ?? '';
+    const start = step5.indexOf(
+      'PARE também se a lista tiver um arquivo que muda as permissões',
+    );
+    const end = step5.indexOf('Mostre ao usuário os arquivos desse grupo');
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const items = step5
+      .slice(start, end)
+      .split('\n')
+      .filter((line) => line.startsWith('- '));
+    expect(items).toEqual([
+      '- qualquer arquivo dentro de uma pasta `.claude/` ou `.agents/`;',
+      '- `.mcp.json`;',
+      '- qualquer arquivo dentro de `.vscode/` ou de `.github/`;',
+      '- qualquer arquivo dentro de `test/claude/` ou de `src/claude/` (o spec das permissões e a config própria dele);',
+      '- `.prettierignore`, `.prettierrc` ou outro arquivo de configuração do Prettier (`.prettierrc.*`, `prettier.config.*`);',
+      '- `.gitattributes`.',
+    ]);
+  });
+
+  it('o passo 5 pede a confirmação explícita da remoção, sem hash, para um arquivo do grupo do hash removido na branch', () => {
+    const step5 = skill.split('### 5.')[1]?.split('### 6.')[0] ?? '';
+    expect(step5).toContain(
+      '- Se um desses arquivos tiver sido removido na branch (a ferramenta Read diz que ele não existe; a árvore está limpa desde o passo 2), não peça hash para ele: mostre o caminho, diga que ele foi removido e peça a confirmação explícita de que a remoção foi de propósito, citando o caminho. Se a Read falhar por qualquer outro motivo, PARE e mostre o erro. Sem essa confirmação, PARE de novo.',
+    );
+  });
+
+  it('o passo 3 roda o npm run format:check primeiro, antes do lint, e manda parar sem formatar', () => {
+    const step3 = skill.split('### 3.')[1]?.split('### 4.')[0] ?? '';
+    const commands = codeBlockLines(step3).filter((line) => line !== '');
+    expect(commands[0]).toBe('npm run format:check');
+    expect(commands.indexOf('npm run lint')).toBeGreaterThan(0);
+    expect(step3).toContain(
+      'Se o `npm run format:check` falhar, PARE e mostre a saída. Não rode `npm run format` nem `prettier --write` para corrigir: quem corrige a formatação é o usuário.',
+    );
   });
 
   it('a SKILL.md não contém nenhuma sequência de 64 caracteres hexadecimais (a skill não mostra nem sugere hash)', () => {
