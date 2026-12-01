@@ -105,6 +105,18 @@ describe('publishedPorts', () => {
     expect(publishedPorts(text)).toEqual(['127.0.0.1:5432:5432', '6379:6379']);
   });
 
+  it('aceita os itens no mesmo recuo da chave ports:', () => {
+    const text = [
+      'services:',
+      '  db:',
+      '    ports:',
+      "    - '5432:5432'",
+      "    - '127.0.0.1:6379:6379'",
+      '',
+    ].join('\n');
+    expect(publishedPorts(text)).toEqual(['5432:5432', '127.0.0.1:6379:6379']);
+  });
+
   it('devolve lista vazia quando não há ports', () => {
     const text = ['services:', '  db:', '    image: postgres', ''].join('\n');
     expect(publishedPorts(text)).toEqual([]);
