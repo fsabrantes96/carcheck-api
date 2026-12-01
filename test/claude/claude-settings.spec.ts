@@ -49,6 +49,7 @@ const SHIP_PR_ALLOWED_COMMANDS = [
   'gh auth status',
   'git status --porcelain',
   'git rev-parse HEAD',
+  'npm run format:check',
   'npm run lint',
   'npx tsc --noEmit -p tsconfig.json',
   'npm test',
@@ -77,7 +78,7 @@ const SHIP_PR_FRONTMATTER_KEYS = [
 // allowed-tools, chave entre aspas). É própria deste repositório: o
 // allowed-tools da ship-pr do carcheck-web é outro, então o hash também.
 const SHIP_PR_FRONTMATTER_SHA256 =
-  'E0D0F1535A0C23B10D94125090363F7D39B93516B678F9FC59C246D7E6EC873C';
+  '3ACDC131E4DC04730E2EEC36E893C07ADDEA2E691DCC05739CF1D64523E4F981';
 
 // SHA256 da SKILL.md da ship-pr inteira, com \r\n trocado por \n, em
 // maiúsculas como o (Get-FileHash .claude/skills/ship-pr/SKILL.md).Hash. Trava
@@ -87,7 +88,7 @@ const SHIP_PR_FRONTMATTER_SHA256 =
 // carcheck-web é outra. A skill é editada à mão pelo usuário; atualize esta
 // constante no mesmo commit.
 const SHIP_PR_SKILL_SHA256 =
-  '7B0FEF1F4F71C164F4687E16CD887CFBCD55EFFCC25F572F62189AC67DC06AFA';
+  'B750396B96E6EAF6F15B2B8D3E5F47DB8BAF90CEC6288A1C873A30921F2B407F';
 
 // Frontmatter: abre na primeira linha e fecha com uma linha que é só ---.
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n/;
@@ -996,6 +997,45 @@ describe('allowed-tools e comandos da skill ship-pr', () => {
     ]) {
       expect(step5, line).toContain(line);
     }
+  });
+
+  it('a lista de pastas e arquivos do passo 5 é exatamente a esperada, com o spec das permissões e a config do Prettier', () => {
+    const step5 = skill.split('### 5.')[1]?.split('### 6.')[0] ?? '';
+    const start = step5.indexOf(
+      'PARE também se a lista tiver um arquivo que muda as permissões',
+    );
+    const end = step5.indexOf('Mostre ao usuário os arquivos desse grupo');
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const items = step5
+      .slice(start, end)
+      .split('\n')
+      .filter((line) => line.startsWith('- '));
+    expect(items).toEqual([
+      '- qualquer arquivo dentro de uma pasta `.claude/` ou `.agents/`;',
+      '- `.mcp.json`;',
+      '- qualquer arquivo dentro de `.vscode/` ou de `.github/`;',
+      '- qualquer arquivo dentro de `test/claude/` ou de `src/claude/` (o spec das permissões e a config própria dele);',
+      '- `.prettierignore`, `.prettierrc` ou outro arquivo de configuração do Prettier (`.prettierrc.*`, `prettier.config.*`, `package.yaml`);',
+      '- `.gitattributes`.',
+    ]);
+  });
+
+  it('o passo 5 pede a confirmação explícita da remoção, sem hash, para um arquivo do grupo do hash removido na branch', () => {
+    const step5 = skill.split('### 5.')[1]?.split('### 6.')[0] ?? '';
+    expect(step5).toContain(
+      '- Se um desses arquivos tiver sido removido na branch, não peça hash para ele. Antes, rode de novo `git status --porcelain`: se a saída não estiver vazia, PARE e mostre a saída. Se o caminho tiver aspas simples ou aparecer entre aspas na saída do git, não use a Read: mostre o caminho e PARE. Com a árvore limpa, o arquivo foi removido na branch quando a ferramenta Read diz que ele não existe: mostre o caminho, diga que ele foi removido e peça a confirmação explícita de que a remoção foi de propósito, citando o caminho. Se a Read falhar por qualquer outro motivo, PARE e mostre o erro. Sem essa confirmação, PARE de novo.',
+    );
+  });
+
+  it('o passo 3 roda o npm run format:check primeiro, antes do lint, e manda parar sem formatar', () => {
+    const step3 = skill.split('### 3.')[1]?.split('### 4.')[0] ?? '';
+    const commands = codeBlockLines(step3).filter((line) => line !== '');
+    expect(commands[0]).toBe('npm run format:check');
+    expect(commands.indexOf('npm run lint')).toBeGreaterThan(0);
+    expect(step3).toContain(
+      'Se o `npm run format:check` falhar, PARE e mostre a saída. Não rode `npm run format` nem `prettier --write` para corrigir: quem corrige a formatação é o usuário.',
+    );
   });
 
   it('a SKILL.md não contém nenhuma sequência de 64 caracteres hexadecimais (a skill não mostra nem sugere hash)', () => {
