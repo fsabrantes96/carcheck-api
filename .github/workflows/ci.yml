@@ -127,20 +127,28 @@ jobs:
             }
             console.log(`spec das permissões: ${r.numPassedTests} testes passaram`);
           '
-      # Confere a formatação de tudo que o .prettierignore não exclui, com o
-      # Prettier do node_modules instalado pelo lock (versão exata no
-      # package.json). Fica depois do spec das permissões, como os demais
-      # passos que rodam ferramentas do projeto.
+      # Os passos daqui em diante chamam o binário de ./node_modules/.bin/
+      # direto (instalado pelo lock), com os mesmos argumentos do script do
+      # package.json, sem npm run, npm test nem npx: um script trocado no
+      # package.json, ou um pre/post, não desliga o passo (risco 57). O spec
+      # das permissões exige o comando exato de cada script: mudou um desses
+      # scripts, mude o passo na mesma PR. Ficam depois do spec das
+      # permissões, como os demais passos que rodam ferramentas do projeto.
+      # A formatação confere tudo que o .prettierignore não exclui, com o
+      # Prettier na versão exata do package.json.
       - name: Confere a formatação (Prettier)
-        run: npm run format:check
-      - run: npm run lint
-      - run: npm run build
-      - run: npm test
+        run: ./node_modules/.bin/prettier --check .
+      - name: Lint (oxlint)
+        run: ./node_modules/.bin/oxlint --type-aware src/ test/
+      - name: Build (nest build)
+        run: ./node_modules/.bin/nest build
+      - name: Testes unitários
+        run: ./node_modules/.bin/vitest run
       - name: Aplica as migrations no banco de teste
-        run: npx prisma migrate deploy --config prisma7.config.ts
+        run: ./node_modules/.bin/prisma migrate deploy --config prisma7.config.ts
         env:
           DATABASE_URL: postgresql://app:app@localhost:5432/carcheck_test
       - name: Testes e2e
-        run: npm run test:e2e
+        run: ./node_modules/.bin/vitest run --config ./vitest.config.e2e.ts
         env:
           E2E_DATABASE_URL: postgresql://app:app@localhost:5432/carcheck_test
