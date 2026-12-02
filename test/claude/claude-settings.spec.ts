@@ -1292,6 +1292,14 @@ describe('auto-teste da leitura dos passos do CI e do detector de npm', () => {
     expect(() => ciSteps(text)).toThrow('2 linhas run:, 1 lidas');
   });
 
+  it('lança erro numa linha de continuação depois de um run inline', () => {
+    const text = yaml(
+      '      - run: ./node_modules/.bin/vitest run',
+      '          || true',
+    );
+    expect(() => ciSteps(text)).toThrow('run em forma não suportada');
+  });
+
   it('aponta npm que roda script e npx em posição de comando', () => {
     expect(
       [
@@ -1322,10 +1330,19 @@ describe('auto-teste da leitura dos passos do CI e do detector de npm', () => {
 
   it('não aponta npm dentro de texto nem as chamadas permitidas', () => {
     expect(
-      ['echo "npm $actual"', 'npm ci', 'npm audit signatures'].map(
-        npmViolations,
-      ),
-    ).toEqual([[], [], []]);
+      [
+        'echo "npm $actual"',
+        'npm ci',
+        'npm audit signatures',
+        'npm install-scripts ls --json',
+        'npm install -g "npm@$version" --ignore-scripts',
+        'npm -v',
+      ].map(npmViolations),
+    ).toEqual([[], [], [], [], [], []]);
+  });
+
+  it('aponta npm ci com argumento a mais (npm ci --foo)', () => {
+    expect(npmViolations('npm ci --foo')).toEqual(['npm ci --foo']);
   });
 });
 
@@ -1366,5 +1383,27 @@ describe('passos do CI (.github/workflows/ci.yml) e scripts do package.json', ()
       `post${script}`,
     ]).filter((name) => Object.hasOwn(scripts, name));
     expect(hooks).toEqual([]);
+  });
+
+  // Scripts da raiz que o npm ci roda, na ordem do npm ci de
+  // docs/content/using-npm/scripts.md do npm 12.2.1: preinstall, install,
+  // postinstall, prepublish, preprepare, prepare e postprepare. Rodam antes
+  // de todos os passos e poderiam trocar os binários de ./node_modules/.bin/
+  // que eles chamam. O dependencies entra por precaução: a documentação diz
+  // que ele roda quando um comando do npm muda o node_modules, sem
+  // conferência no npm ci.
+  it('o package.json não tem script de instalação além do postinstall com prisma generate', () => {
+    const scripts = packageScripts();
+    expect(scripts.postinstall).toBe('prisma generate');
+    const forbidden = [
+      'preinstall',
+      'install',
+      'prepublish',
+      'preprepare',
+      'prepare',
+      'postprepare',
+      'dependencies',
+    ].filter((name) => Object.hasOwn(scripts, name));
+    expect(forbidden).toEqual([]);
   });
 });
