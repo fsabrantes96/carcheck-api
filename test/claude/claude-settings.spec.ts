@@ -536,7 +536,16 @@ function literalBlock(lines: string[]): string {
 function parseCiStep(lines: string[]): CiStep {
   const step: CiStep = { name: null, run: null };
   let block: string[] | null = null;
+  // Depois de um run inline, uma linha com recuo maior que 8 seria
+  // continuação do valor no YAML (o GitHub rodaria o comando com ela).
+  let afterInlineRun = false;
   for (const line of lines) {
+    if (afterInlineRun && line.trim() !== '') {
+      if (indentOf(line) > 8) {
+        throw new Error(`ci.yml: run em forma não suportada: ${line.trim()}`);
+      }
+      afterInlineRun = false;
+    }
     if (block !== null) {
       if (line.trim() === '' || indentOf(line) > 8) {
         block.push(line);
@@ -559,6 +568,7 @@ function parseCiStep(lines: string[]): CiStep {
       throw new Error(`ci.yml: run em forma não suportada: ${line.trim()}`);
     }
     step.run = value;
+    afterInlineRun = true;
   }
   if (block !== null) step.run = literalBlock(block);
   return step;
