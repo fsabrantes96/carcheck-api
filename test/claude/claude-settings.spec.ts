@@ -86,7 +86,7 @@ const SHIP_PR_FRONTMATTER_SHA256 =
 // carcheck-web é outra. A skill é editada à mão pelo usuário; atualize esta
 // constante no mesmo commit.
 const SHIP_PR_SKILL_SHA256 =
-  '85585028FA4DD354D36CF6ABAD9190646711B8933DF010C351E5955C66953C15';
+  '0C2542CB971A6520E4FE38D19281B2E8D62C2C32B76D2673BB72E716A0F3F48D';
 
 // Frontmatter: abre na primeira linha e fecha com uma linha que é só ---.
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n/;
