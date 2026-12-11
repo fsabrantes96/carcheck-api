@@ -374,6 +374,8 @@ Decidido em 2026-12-11 (PR #51); a PR #51 implementa só o endereço no perfil d
 - **Antes da confirmação:** todos veem só o bairro e a cidade. O `GET /inspectors` traz `neighborhood`, e só o próprio avaliador vê o endereço completo, no `GET /inspectors/me` (PR #51).
 - **Depois de `ACCEPTED`:** o comprador, o vendedor e o avaliador veem o endereço completo. Em `CANCELLED`, `DECLINED` e `EXPIRED`, ele não aparece.
 - **Cópia no pedido:** o agendamento guarda o endereço (`meetingAddress`) e o bairro, a cidade e o estado (`meetingArea`) no momento do pedido. Se o avaliador mudar o perfil, um agendamento feito antes não muda.
+- **Avaliador sem endereço:** não recebe pedido. O `POST /appointments` responde 409 com o code novo `INSPECTOR_ADDRESS_MISSING`, depois da checagem de preço, na PR da cópia do endereço no pedido. O code é próprio, e não o `INSPECTOR_UNAVAILABLE`, para o front poder mostrar uma mensagem específica, já que ele decide pelo code.
+- **Edição do perfil:** a cidade e o estado ficam fora do `address`, então um `PATCH /inspectors/me` que troque só um dos lados pode deixar a cidade diferente da rua e do CEP. Trocar o endereço também mantém o `verified`. A regra para os dois casos se decide na PR da cópia do endereço no pedido (risco 4 do `docs/audit.md`).
 
 ### Fluxo do pedido
 
