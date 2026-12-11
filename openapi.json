@@ -431,7 +431,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Perfil do avaliador com a comissão atual e o repasse estimado",
+            "description": "Perfil do avaliador com o endereço completo, a comissão atual e o repasse estimado",
             "content": {
               "application/json": {
                 "schema": {
@@ -2520,9 +2520,15 @@
               }
             ]
           },
+          "neighborhood": {
+            "type": "string",
+            "nullable": true,
+            "description": "Bairro do avaliador, ou null se o perfil não tem endereço. O endereço completo não é público"
+          },
           "serviceRadiusKm": {
             "type": "integer",
-            "description": "Raio de atendimento em km"
+            "deprecated": true,
+            "description": "Raio de atendimento em km. Não é usado desde a versão de teste: o avaliador não se desloca, o local da avaliação é o endereço dele"
           },
           "basePriceCents": {
             "type": "integer",
@@ -2539,6 +2545,7 @@
           "specialties",
           "city",
           "state",
+          "neighborhood",
           "serviceRadiusKm",
           "basePriceCents",
           "verified"
@@ -2569,6 +2576,48 @@
           "total",
           "page",
           "limit"
+        ]
+      },
+      "InspectorAddressDto": {
+        "type": "object",
+        "properties": {
+          "street": {
+            "type": "string",
+            "example": "Rua das Oficinas",
+            "minLength": 3,
+            "maxLength": 120
+          },
+          "number": {
+            "type": "string",
+            "example": "123",
+            "description": "Número, ou \"S/N\"",
+            "minLength": 1,
+            "maxLength": 20
+          },
+          "complement": {
+            "type": "string",
+            "nullable": true,
+            "example": "Galpão 2",
+            "maxLength": 60
+          },
+          "neighborhood": {
+            "type": "string",
+            "example": "Centro",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "zipCode": {
+            "type": "string",
+            "example": "14780-000",
+            "description": "CEP com 8 dígitos, com ou sem hífen; gravado só com dígitos",
+            "pattern": "^\\d{5}-?\\d{3}$"
+          }
+        },
+        "required": [
+          "street",
+          "number",
+          "neighborhood",
+          "zipCode"
         ]
       },
       "CreateInspectorProfileDto": {
@@ -2610,10 +2659,19 @@
               }
             ]
           },
+          "address": {
+            "description": "Endereço onde o avaliador atende, sempre inteiro. Só o bairro é público",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/InspectorAddressDto"
+              }
+            ]
+          },
           "serviceRadiusKm": {
             "type": "integer",
             "example": 30,
-            "description": "Raio de atendimento em km",
+            "deprecated": true,
+            "description": "Raio de atendimento em km. Não é usado desde a versão de teste: o avaliador não se desloca, o local da avaliação é o endereço dele",
             "minimum": 1,
             "maximum": 200
           },
@@ -2630,8 +2688,40 @@
           "specialties",
           "city",
           "state",
+          "address",
           "serviceRadiusKm",
           "basePriceCents"
+        ]
+      },
+      "InspectorAddressResponseDto": {
+        "type": "object",
+        "properties": {
+          "street": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string",
+            "description": "Número, ou \"S/N\""
+          },
+          "complement": {
+            "type": "string",
+            "nullable": true
+          },
+          "neighborhood": {
+            "type": "string"
+          },
+          "zipCode": {
+            "type": "string",
+            "example": "14780000",
+            "description": "CEP, só os 8 dígitos"
+          }
+        },
+        "required": [
+          "street",
+          "number",
+          "complement",
+          "neighborhood",
+          "zipCode"
         ]
       },
       "MyInspectorProfileResponseDto": {
@@ -2668,9 +2758,15 @@
               }
             ]
           },
+          "neighborhood": {
+            "type": "string",
+            "nullable": true,
+            "description": "Bairro do avaliador, ou null se o perfil não tem endereço. O endereço completo não é público"
+          },
           "serviceRadiusKm": {
             "type": "integer",
-            "description": "Raio de atendimento em km"
+            "deprecated": true,
+            "description": "Raio de atendimento em km. Não é usado desde a versão de teste: o avaliador não se desloca, o local da avaliação é o endereço dele"
           },
           "basePriceCents": {
             "type": "integer",
@@ -2678,6 +2774,16 @@
           },
           "verified": {
             "type": "boolean"
+          },
+          "address": {
+            "nullable": true,
+            "description": "Endereço completo, ou null se o perfil não tem endereço",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/InspectorAddressResponseDto"
+              }
+            ]
           },
           "platformFeeBps": {
             "type": "integer",
@@ -2697,9 +2803,11 @@
           "specialties",
           "city",
           "state",
+          "neighborhood",
           "serviceRadiusKm",
           "basePriceCents",
           "verified",
+          "address",
           "platformFeeBps",
           "estimatedPayoutCents"
         ]
@@ -2743,10 +2851,19 @@
               }
             ]
           },
+          "address": {
+            "description": "Endereço onde o avaliador atende, sempre inteiro. Só o bairro é público",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/InspectorAddressDto"
+              }
+            ]
+          },
           "serviceRadiusKm": {
             "type": "integer",
             "example": 30,
-            "description": "Raio de atendimento em km",
+            "deprecated": true,
+            "description": "Raio de atendimento em km. Não é usado desde a versão de teste: o avaliador não se desloca, o local da avaliação é o endereço dele",
             "minimum": 1,
             "maximum": 200
           },

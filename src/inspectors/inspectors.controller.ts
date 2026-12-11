@@ -100,7 +100,7 @@ export class InspectorsController {
   @ApiOkResponse({
     type: MyInspectorProfileResponseDto,
     description:
-      'Perfil do avaliador com a comissão atual e o repasse estimado',
+      'Perfil do avaliador com o endereço completo, a comissão atual e o repasse estimado',
   })
   @ApiUnauthorizedResponse({
     type: ErrorResponseDto,

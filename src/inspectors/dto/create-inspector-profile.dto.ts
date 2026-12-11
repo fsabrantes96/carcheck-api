@@ -1,15 +1,19 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsDefined,
   IsEnum,
   IsInt,
+  IsObject,
   IsString,
   Max,
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 import {
   CITY_MAX_LENGTH,
@@ -18,6 +22,7 @@ import {
   INSPECTION_PRICE_MIN_CENTS,
   INSPECTOR_BIO_MAX_LENGTH,
   INSPECTOR_BIO_MIN_LENGTH,
+  SERVICE_RADIUS_DESCRIPTION,
   SERVICE_RADIUS_MAX_KM,
   SERVICE_RADIUS_MIN_KM,
   SPECIALTIES_MAX_ITEMS,
@@ -26,6 +31,7 @@ import {
 import { BrazilianStateField } from '../../common/validation/brazilian-state.js';
 import { UniqueArray } from '../../common/validation/unique-array.js';
 import { Specialty } from '../../generated/prisma/client.js';
+import { InspectorAddressDto } from './inspector-address.dto.js';
 
 export class CreateInspectorProfileDto {
   @ApiProperty({
@@ -67,10 +73,23 @@ export class CreateInspectorProfileDto {
   @BrazilianStateField()
   state: string;
 
+  // O @ValidateNested sozinho deixaria passar undefined e [].
+  @ApiProperty({
+    type: InspectorAddressDto,
+    description:
+      'Endereço onde o avaliador atende, sempre inteiro. Só o bairro é público',
+  })
+  @IsDefined()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => InspectorAddressDto)
+  address: InspectorAddressDto;
+
   @ApiProperty({
     type: 'integer',
     example: 30,
-    description: 'Raio de atendimento em km',
+    deprecated: true,
+    description: SERVICE_RADIUS_DESCRIPTION,
     minimum: SERVICE_RADIUS_MIN_KM,
     maximum: SERVICE_RADIUS_MAX_KM,
   })

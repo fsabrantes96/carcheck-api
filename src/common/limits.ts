@@ -64,6 +64,17 @@ export const SPECIALTIES_MIN_ITEMS = 1;
 export const SPECIALTIES_MAX_ITEMS = Object.values(Specialty).length;
 export const SERVICE_RADIUS_MIN_KM = 1;
 export const SERVICE_RADIUS_MAX_KM = 200;
+/** Descrição do campo depreciado no Swagger, na entrada e na resposta. */
+export const SERVICE_RADIUS_DESCRIPTION =
+  'Raio de atendimento em km. Não é usado desde a versão de teste: o avaliador não se desloca, o local da avaliação é o endereço dele';
+// Endereço do avaliador (o CEP é validado pelo formato)
+export const ADDRESS_STREET_MIN_LENGTH = 3;
+export const ADDRESS_STREET_MAX_LENGTH = 120;
+export const ADDRESS_NUMBER_MIN_LENGTH = 1;
+export const ADDRESS_NUMBER_MAX_LENGTH = 20;
+export const ADDRESS_COMPLEMENT_MAX_LENGTH = 60;
+export const ADDRESS_NEIGHBORHOOD_MIN_LENGTH = 2;
+export const ADDRESS_NEIGHBORHOOD_MAX_LENGTH = 100;
 /**
  * Piso do DTO. O mínimo de negócio (MIN_INSPECTION_PRICE_CENTS, configurável)
  * é aplicado pelo InspectorsService no cadastro e na edição do perfil (400) e

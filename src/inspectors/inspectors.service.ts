@@ -16,6 +16,8 @@ import type { BusinessRules } from '../config/business-rules.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateInspectorProfileDto } from './dto/create-inspector-profile.dto.js';
+import type { InspectorAddressColumns } from './dto/inspector-address-response.dto.js';
+import type { InspectorAddressDto } from './dto/inspector-address.dto.js';
 import { InspectorResponseDto } from './dto/inspector-response.dto.js';
 import { MyInspectorProfileResponseDto } from './dto/my-inspector-profile-response.dto.js';
 import type { PaginatedInspectorsResponseDto } from './dto/paginated-inspectors-response.dto.js';
@@ -26,6 +28,17 @@ const STABLE_ORDER: Prisma.InspectorProfileOrderByWithRelationInput[] = [
   { createdAt: 'desc' },
   { id: 'desc' },
 ];
+
+/** O endereço do DTO nas colunas do perfil; complement vazio vira null. */
+function addressColumns(address: InspectorAddressDto): InspectorAddressColumns {
+  return {
+    addressStreet: address.street,
+    addressNumber: address.number,
+    addressComplement: address.complement || null,
+    addressNeighborhood: address.neighborhood,
+    addressZipCode: address.zipCode,
+  };
+}
 
 @Injectable()
 export class InspectorsService {
@@ -59,6 +72,7 @@ export class InspectorsService {
             specialties: dto.specialties,
             city: dto.city,
             state: dto.state,
+            ...addressColumns(dto.address),
             serviceRadiusKm: dto.serviceRadiusKm,
             basePriceCents: dto.basePriceCents,
             userId,
@@ -133,6 +147,8 @@ export class InspectorsService {
         specialties: dto.specialties,
         city: dto.city,
         state: dto.state,
+        // O endereço é trocado inteiro: sem complement, o antigo é apagado.
+        ...(dto.address && addressColumns(dto.address)),
         serviceRadiusKm: dto.serviceRadiusKm,
         basePriceCents: dto.basePriceCents,
       },

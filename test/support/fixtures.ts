@@ -60,6 +60,7 @@ export const inspectorProfilePayload = {
   specialties: ['ENGINE', 'TRANSMISSION'],
   city: 'Barretos',
   state: 'SP',
+  address: inspectorAddressPayload,
   serviceRadiusKm: 30,
   basePriceCents: 15000,
 };

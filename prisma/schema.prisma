@@ -27,19 +27,26 @@ model User {
   inspectorAppointments Appointment[] @relation("AppointmentInspector")
 }
 
+/// ATENÇÃO: o CHECK InspectorProfile_address_chk (endereço inteiro ou ausente)
+/// fica só no SQL da migration add_inspector_address; o Prisma não o enxerga.
 model InspectorProfile {
-  id              String      @id @default(uuid())
-  userId          String      @unique
-  user            User        @relation(fields: [userId], references: [id])
-  bio             String
-  specialties     Specialty[]
-  city            String
-  state           String
-  serviceRadiusKm Int
-  basePriceCents  Int
-  verified        Boolean     @default(false)
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  id                  String      @id @default(uuid())
+  userId              String      @unique
+  user                User        @relation(fields: [userId], references: [id])
+  bio                 String
+  specialties         Specialty[]
+  city                String
+  state               String
+  addressStreet       String? // endereço nulo: perfil anterior ao endereço obrigatório
+  addressNumber       String?
+  addressComplement   String?
+  addressNeighborhood String? // único campo do endereço que é público
+  addressZipCode      String? // só os 8 dígitos
+  serviceRadiusKm     Int
+  basePriceCents      Int
+  verified            Boolean     @default(false)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
 }
 
 enum Role {
