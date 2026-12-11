@@ -247,6 +247,8 @@ describe('Inspectors (e2e)', () => {
       await createWithAddress();
 
       const res = await patch({
+        city: 'Ribeirão Preto',
+        state: 'SP',
         address: {
           ...inspectorAddressPayload,
           neighborhood: 'Jardim',
@@ -266,11 +268,38 @@ describe('Inspectors (e2e)', () => {
     it('PATCH sem address mantém o endereço', async () => {
       await createWithAddress();
 
-      const res = await patch({ city: 'Ribeirão Preto' });
+      const res = await patch({ basePriceCents: 20000 });
 
       expect(res.status).toBe(200);
       expect((await getMine()).body.address).toEqual(ADDRESS);
     });
+
+    it.each([
+      ['só city', { city: 'Ribeirão Preto' }],
+      ['só state', { state: 'MG' }],
+      [
+        'só address',
+        { address: { ...inspectorAddressPayload, street: 'Avenida Nova' } },
+      ],
+    ])(
+      'PATCH com %s responde 400 VALIDATION_FAILED e não altera nada',
+      async (_name, body) => {
+        await createWithAddress();
+
+        const res = await patch(body);
+
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe('VALIDATION_FAILED');
+        expect(res.body.errors).toEqual([
+          'city, state e address precisam ser enviados juntos',
+        ]);
+        expect((await getMine()).body).toMatchObject({
+          city: 'Barretos',
+          state: 'SP',
+          address: ADDRESS,
+        });
+      },
+    );
 
     it('PATCH com address pela metade responde 400 e não altera nada', async () => {
       await createWithAddress();

@@ -748,6 +748,12 @@ describe('Contrato OpenAPI (e2e)', () => {
       expect(ok.headers?.['Cache-Control']?.description).toContain('no-store');
     });
 
+    it('PATCH /inspectors/me diz no 400 que city, state e address vêm juntos', () => {
+      expect(
+        op('patch', '/inspectors/me').responses['400'].description,
+      ).toContain('city, state e address');
+    });
+
     it('POST /appointments cita no 409 o avaliador sem endereço', () => {
       expect(
         op('post', '/appointments').responses['409'].description,

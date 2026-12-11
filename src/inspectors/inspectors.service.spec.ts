@@ -311,6 +311,8 @@ describe('InspectorsService', () => {
       updatedAt: new Date(),
     };
 
+    const NEW_BIO = 'Mecânico há 20 anos, especialista em suspensão.';
+
     function updatedProfile(changes: Partial<CreateInspectorProfileDto>) {
       return { ...existing, ...changes, user: { id: 'u1', name: 'João' } };
     }
@@ -359,19 +361,19 @@ describe('InspectorsService', () => {
     it('não altera os campos ausentes no update parcial', async () => {
       prisma.inspectorProfile.findUnique.mockResolvedValue(existing);
       prisma.inspectorProfile.update.mockResolvedValue(
-        updatedProfile({ city: 'Ribeirão Preto' }),
+        updatedProfile({ bio: NEW_BIO }),
       );
 
-      await service.update('u1', { city: 'Ribeirão Preto' });
+      await service.update('u1', { bio: NEW_BIO });
 
       const [{ data }] = prisma.inspectorProfile.update.mock.calls[0] as [
         { data: Record<string, unknown> },
       ];
-      expect(data.city).toBe('Ribeirão Preto');
+      expect(data.bio).toBe(NEW_BIO);
       // Para o Prisma, undefined significa "não alterar este campo".
       for (const field of [
-        'bio',
         'specialties',
+        'city',
         'state',
         'serviceRadiusKm',
         'basePriceCents',
@@ -388,10 +390,10 @@ describe('InspectorsService', () => {
     it('não repassa ao Prisma campos que não estão no DTO (ex.: verified, userId)', async () => {
       prisma.inspectorProfile.findUnique.mockResolvedValue(existing);
       prisma.inspectorProfile.update.mockResolvedValue(
-        updatedProfile({ city: 'Ribeirão Preto' }),
+        updatedProfile({ bio: NEW_BIO }),
       );
       const withExtras = {
-        city: 'Ribeirão Preto',
+        bio: NEW_BIO,
         verified: true,
         userId: 'outro',
       } as UpdateInspectorProfileDto;
@@ -408,17 +410,17 @@ describe('InspectorsService', () => {
     it('devolve o perfil atualizado como InspectorResponseDto', async () => {
       prisma.inspectorProfile.findUnique.mockResolvedValue(existing);
       prisma.inspectorProfile.update.mockResolvedValue(
-        updatedProfile({ city: 'Ribeirão Preto' }),
+        updatedProfile({ bio: NEW_BIO }),
       );
 
-      const result = await service.update('u1', { city: 'Ribeirão Preto' });
+      const result = await service.update('u1', { bio: NEW_BIO });
 
       expect(result).toBeInstanceOf(InspectorResponseDto);
       expect(result).toEqual({
         id: 'p1',
         name: 'João',
         ...publicFields,
-        city: 'Ribeirão Preto',
+        bio: NEW_BIO,
         verified: false,
       });
     });
@@ -426,13 +428,62 @@ describe('InspectorsService', () => {
     it('lança NotFoundException quando o usuário não tem perfil', async () => {
       prisma.inspectorProfile.findUnique.mockResolvedValue(null);
 
-      const promise = service.update('u1', { city: 'Ribeirão Preto' });
+      const promise = service.update('u1', { bio: NEW_BIO });
 
       await expect(promise).rejects.toBeInstanceOf(NotFoundException);
       await expect(promise).rejects.toThrow(
         'Perfil de avaliador não encontrado',
       );
       expect(prisma.inspectorProfile.update).not.toHaveBeenCalled();
+    });
+
+    describe('city, state e address vêm juntos', () => {
+      const city = 'Ribeirão Preto';
+      const state = 'SP';
+      const { address } = dto;
+
+      /** O erro do update, ou null se ele gravou. */
+      function updateError(changes: UpdateInspectorProfileDto) {
+        return service.update('u1', changes).then(
+          () => null,
+          (reason: unknown) => reason as BadRequestException,
+        );
+      }
+
+      it.each<[string, UpdateInspectorProfileDto]>([
+        ['só city', { city }],
+        ['só state', { state }],
+        ['só address', { address }],
+        ['city e state', { city, state }],
+        ['city e address', { city, address }],
+        ['state e address', { state, address }],
+      ])(
+        'lança BadRequestException com %s, sem consultar nem gravar',
+        async (_name, changes) => {
+          prisma.inspectorProfile.findUnique.mockResolvedValue(existing);
+          prisma.inspectorProfile.update.mockResolvedValue(
+            updatedProfile(changes),
+          );
+
+          const error = await updateError(changes);
+
+          expect(error).toBeInstanceOf(BadRequestException);
+          // Em lista, como no ValidationPipe: vira VALIDATION_FAILED no filtro.
+          expect(error?.getResponse()).toMatchObject({
+            message: ['city, state e address precisam ser enviados juntos'],
+          });
+          expect(prisma.inspectorProfile.findUnique).not.toHaveBeenCalled();
+          expect(prisma.inspectorProfile.update).not.toHaveBeenCalled();
+        },
+      );
+
+      it('confere o preço antes', async () => {
+        const error = await updateError({ city, basePriceCents: 100 });
+
+        expect(error?.getResponse()).toMatchObject({
+          code: 'PRICE_BELOW_MINIMUM',
+        });
+      });
     });
   });
 
