@@ -291,6 +291,45 @@ describe('Appointments (e2e)', () => {
     });
   });
 
+  describe('CHECK Appointment_meeting_area_chk (banco)', () => {
+    const AREA = { neighborhood: 'Centro', city: 'Barretos', state: 'SP' };
+
+    /** UPDATE direto das colunas; devolve o erro, ou null se gravou. */
+    async function writeArea(
+      columns: Record<string, string | null>,
+    ): Promise<unknown> {
+      const id = await requestedAppointment();
+      return prisma.$executeRaw`
+        UPDATE "Appointment"
+        SET "meetingNeighborhood" = ${columns.neighborhood},
+            "meetingCity" = ${columns.city},
+            "meetingState" = ${columns.state}
+        WHERE "id" = ${id}`.then(
+        () => null,
+        (reason: unknown) => reason,
+      );
+    }
+
+    it.each(['neighborhood', 'city', 'state'])(
+      'recusa o local sem %s',
+      async (field) => {
+        const error = await writeArea({ ...AREA, [field]: null });
+
+        expect(isPgError(error, '23514')).toBe(true);
+        expect(inspect(error, { depth: 10 })).toContain(
+          'Appointment_meeting_area_chk',
+        );
+      },
+    );
+
+    it.each([
+      ['inteiro', AREA],
+      ['todo nulo', { neighborhood: null, city: null, state: null }],
+    ])('aceita o local %s', async (_name, columns) => {
+      expect(await writeArea(columns)).toBeNull();
+    });
+  });
+
   // Helpers dos blocos abaixo.
 
   const ADDRESS = 'Rua das Flores, 123, Boituva/SP';
