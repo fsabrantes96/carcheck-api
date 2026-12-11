@@ -1750,6 +1750,14 @@
         ],
         "responses": {
           "200": {
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "description": "",
             "content": {
               "application/json": {
@@ -1827,6 +1835,14 @@
         "responses": {
           "200": {
             "description": "Formato conforme o seu papel (myRole)",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -3364,6 +3380,33 @@
           "name"
         ]
       },
+      "AppointmentMeetingAreaDto": {
+        "type": "object",
+        "properties": {
+          "neighborhood": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "state": {
+            "example": "SP",
+            "description": "Sigla da UF (uma das 27)",
+            "minLength": 2,
+            "maxLength": 2,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BrazilianState"
+              }
+            ]
+          }
+        },
+        "required": [
+          "neighborhood",
+          "city",
+          "state"
+        ]
+      },
       "AppointmentActor": {
         "type": "string",
         "enum": [
@@ -3426,7 +3469,18 @@
           },
           "meetingAddress": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "Endereço completo da avaliação, só do aceite (ACCEPTED) em diante; null antes do aceite e em DECLINED, CANCELLED e EXPIRED, e num agendamento sem endereço registrado"
+          },
+          "meetingArea": {
+            "nullable": true,
+            "description": "Bairro, cidade e estado da avaliação, em qualquer estado do agendamento; null num agendamento sem local registrado",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppointmentMeetingAreaDto"
+              }
+            ]
           },
           "endedBy": {
             "nullable": true,
@@ -3470,6 +3524,7 @@
           "endsAt",
           "expiresAt",
           "meetingAddress",
+          "meetingArea",
           "endedBy",
           "availableActions",
           "createdAt",
@@ -3519,7 +3574,18 @@
           },
           "meetingAddress": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "Endereço completo da avaliação, só do aceite (ACCEPTED) em diante; null antes do aceite e em DECLINED, CANCELLED e EXPIRED, e num agendamento sem endereço registrado"
+          },
+          "meetingArea": {
+            "nullable": true,
+            "description": "Bairro, cidade e estado da avaliação, em qualquer estado do agendamento; null num agendamento sem local registrado",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppointmentMeetingAreaDto"
+              }
+            ]
           },
           "endedBy": {
             "nullable": true,
@@ -3559,6 +3625,7 @@
           "endsAt",
           "expiresAt",
           "meetingAddress",
+          "meetingArea",
           "endedBy",
           "availableActions",
           "createdAt",
@@ -3607,7 +3674,18 @@
           },
           "meetingAddress": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "Endereço completo da avaliação, só do aceite (ACCEPTED) em diante; null antes do aceite e em DECLINED, CANCELLED e EXPIRED, e num agendamento sem endereço registrado"
+          },
+          "meetingArea": {
+            "nullable": true,
+            "description": "Bairro, cidade e estado da avaliação, em qualquer estado do agendamento; null num agendamento sem local registrado",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppointmentMeetingAreaDto"
+              }
+            ]
           },
           "endedBy": {
             "nullable": true,
@@ -3663,6 +3741,7 @@
           "endsAt",
           "expiresAt",
           "meetingAddress",
+          "meetingArea",
           "endedBy",
           "availableActions",
           "createdAt",

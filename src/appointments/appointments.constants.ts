@@ -18,6 +18,24 @@ export const OPEN_TRIPLET_STATUSES: AppointmentStatus[] = [
   'DISPUTED',
 ];
 
+/**
+ * Estados em que os participantes veem o endereço completo (meetingAddress):
+ * do aceite em diante, e nunca num agendamento encerrado antes da avaliação.
+ * É um Record para um estado novo não compilar sem essa decisão.
+ */
+export const MEETING_ADDRESS_VISIBLE: Record<AppointmentStatus, boolean> = {
+  REQUESTED: false,
+  ACCEPTED: true,
+  AWAITING_PAYMENT: true,
+  PAID: true,
+  REPORT_SUBMITTED: true,
+  DISPUTED: true,
+  COMPLETED: true,
+  DECLINED: false,
+  CANCELLED: false,
+  EXPIRED: false,
+};
+
 /** Horizonte máximo para agendar, em dias. */
 export const MAX_ADVANCE_DAYS = 60;
 
