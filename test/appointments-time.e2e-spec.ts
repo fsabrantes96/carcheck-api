@@ -76,11 +76,11 @@ describe('Appointments: prazos (e2e com FakeClock)', () => {
       .send({ listingId, inspectorProfileId: inspector.profileId, startsAt });
   }
 
-  function act(user: TestUser, id: string, action: string, body: object = {}) {
+  function act(user: TestUser, id: string, action: string) {
     return request(app.getHttpServer())
       .post(`/appointments/${id}/${action}`)
       .set(auth(user))
-      .send(body);
+      .send({});
   }
 
   /** Pedido para daqui a 72h (longe do início, para o prazo ser a janela de 24h). */
@@ -89,6 +89,19 @@ describe('Appointments: prazos (e2e com FakeClock)', () => {
       201,
     );
     return res.body.id;
+  }
+
+  /** Nenhuma rota leva a AWAITING_PAYMENT: o estado é posto direto no banco. */
+  async function setAwaitingPayment(id: string): Promise<void> {
+    await prisma.appointment.update({
+      where: { id },
+      data: {
+        status: 'AWAITING_PAYMENT',
+        meetingAddress: ADDRESS,
+        confirmedAt: clock.now(),
+        expiresAt: new Date(clock.now().getTime() + 30 * 60_000),
+      },
+    });
   }
 
   async function expectExpiredBySystem(id: string): Promise<void> {
@@ -122,16 +135,7 @@ describe('Appointments: prazos (e2e com FakeClock)', () => {
   it('cancel de um AWAITING_PAYMENT antigo, 31 min depois, responde 409 e grava EXPIRED', async () => {
     const id = await requested();
     await act(inspector, id, 'accept').expect(200);
-    // Nenhuma rota leva a AWAITING_PAYMENT: o estado é posto direto no banco.
-    await prisma.appointment.update({
-      where: { id },
-      data: {
-        status: 'AWAITING_PAYMENT',
-        meetingAddress: ADDRESS,
-        confirmedAt: clock.now(),
-        expiresAt: new Date(clock.now().getTime() + 30 * 60_000),
-      },
-    });
+    await setAwaitingPayment(id);
     clock.advanceMinutes(31);
 
     const res = await act(buyer, id, 'cancel').expect(409);
@@ -190,5 +194,21 @@ describe('Appointments: prazos (e2e com FakeClock)', () => {
       where: { id: first.body.id },
     });
     expect(saved).toMatchObject({ status: 'ACCEPTED', endedBy: null });
+  });
+
+  it('um AWAITING_PAYMENT vencido do mesmo avaliador não impede outro aceite no mesmo horário (o accept o expira)', async () => {
+    const startsAt = hoursFromNow(72, clock.now());
+    const first = await requestAs(buyer, startsAt).expect(201);
+    await act(inspector, first.body.id, 'accept').expect(200);
+    await setAwaitingPayment(first.body.id);
+    clock.advanceMinutes(31);
+    const other = await registerAndLogin(app, 'outro@x.com', 'Otto Comprador');
+    const second = await requestAs(other, startsAt).expect(201);
+
+    const res = await act(inspector, second.body.id, 'accept');
+
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('ACCEPTED');
+    await expectExpiredBySystem(first.body.id);
   });
 });

@@ -90,7 +90,8 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
 
   /**
    * Agendamento no estado pedido, criado pelas rotas (AWAITING_PAYMENT é posto
-   * direto no banco: nenhuma rota leva a ele). `hoursAhead` separa os horários (a exclusion constraint barra ACCEPTED sobrepostos). Cada
+   * direto no banco: nenhuma rota leva a ele). `hoursAhead` separa os
+   * horários (a exclusion constraint barra ACCEPTED sobrepostos). Cada
    * chamada cadastra um comprador novo (índice do trio em aberto) e o
    * devolve: use sempre o `buyer` retornado.
    */

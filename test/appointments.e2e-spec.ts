@@ -274,6 +274,21 @@ describe('Appointments (e2e)', () => {
         'Appointment_expires_chk',
       );
     });
+
+    it('recusa gravar um REQUESTED sem expiresAt, por SQL direto', async () => {
+      const id = await requestedAppointment();
+
+      const error: unknown = await prisma.$executeRaw`
+        UPDATE "Appointment" SET "expiresAt" = NULL WHERE "id" = ${id}`.then(
+        () => null,
+        (reason: unknown) => reason,
+      );
+
+      expect(isPgError(error, '23514')).toBe(true);
+      expect(inspect(error, { depth: 10 })).toContain(
+        'Appointment_expires_chk',
+      );
+    });
   });
 
   // Helpers dos blocos abaixo.

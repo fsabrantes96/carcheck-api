@@ -601,7 +601,6 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
   let service: AppointmentsService;
 
   const EXPIRES = new Date('2030-01-02T12:00:00.000Z');
-  const STARTS = new Date('2030-01-05T12:00:00.000Z');
 
   /** O que o prepare() lê do agendamento. */
   function snapshot(status: string, overrides: Record<string, unknown> = {}) {
@@ -611,7 +610,6 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
       sellerId: 'seller',
       inspectorUserId: 'inspector',
       status,
-      startsAt: STARTS,
       expiresAt: EXPIRES,
       ...overrides,
     };
