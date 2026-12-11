@@ -432,6 +432,14 @@
         "responses": {
           "200": {
             "description": "Perfil do avaliador com o endereço completo, a comissão atual e o repasse estimado",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
