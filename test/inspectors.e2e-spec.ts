@@ -1,8 +1,11 @@
+import { inspect } from 'node:util';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { isPgError } from '../src/common/prisma/prisma-errors.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
+  inspectorAddressPayload,
   inspectorProfilePayload,
   registerAndLogin,
   VALIDATION_ERROR_KEYS,
@@ -143,6 +146,239 @@ describe('Inspectors (e2e)', () => {
       });
     },
   );
+
+  describe('endereço do avaliador', () => {
+    /** Campos do endereço que só o próprio avaliador vê. */
+    const HIDDEN = ['street', 'number', 'complement', 'zipCode'];
+    const ADDRESS = { ...inspectorAddressPayload, zipCode: '14780000' };
+
+    const auth = () => ({ Authorization: `Bearer ${user.token}` });
+
+    function post(address: unknown) {
+      return request(app.getHttpServer())
+        .post('/inspectors/me')
+        .set(auth())
+        .send({ ...inspectorProfilePayload, address });
+    }
+
+    function patch(body: Record<string, unknown>) {
+      return request(app.getHttpServer())
+        .patch('/inspectors/me')
+        .set(auth())
+        .send(body);
+    }
+
+    function getMine() {
+      return request(app.getHttpServer()).get('/inspectors/me').set(auth());
+    }
+
+    async function createWithAddress(): Promise<string> {
+      const res = await post(inspectorAddressPayload);
+      expect(res.status).toBe(201);
+      return res.body.id as string;
+    }
+
+    /** Perfil anterior ao endereço: gravado no banco sem as colunas. */
+    async function createWithoutAddress(): Promise<string> {
+      const fields = inspectorProfilePayload;
+      const profile = await prisma.inspectorProfile.create({
+        data: {
+          bio: fields.bio,
+          city: fields.city,
+          state: fields.state,
+          serviceRadiusKm: fields.serviceRadiusKm,
+          basePriceCents: fields.basePriceCents,
+          specialties: ['ENGINE'],
+          userId: user.id,
+        },
+      });
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { roles: ['USER', 'INSPECTOR'] },
+      });
+      return profile.id;
+    }
+
+    /** O corpo mostra o bairro e nada mais do endereço. */
+    function expectOnlyNeighborhood(body: unknown, neighborhood: string) {
+      expect(body).toMatchObject({ neighborhood });
+      for (const key of ['address', ...HIDDEN])
+        expect(body).not.toHaveProperty(key);
+    }
+
+    it('POST sem address responde 400 e não cria o perfil', async () => {
+      const res = await post(undefined);
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('VALIDATION_FAILED');
+      expect(await prisma.inspectorProfile.count()).toBe(0);
+    });
+
+    it('POST com address responde 201 só com o bairro, e GET /inspectors/me traz o endereço completo (CEP só com dígitos)', async () => {
+      const created = await post(inspectorAddressPayload);
+
+      expect(created.status).toBe(201);
+      expectOnlyNeighborhood(created.body, 'Centro');
+      const mine = await getMine();
+      expect(mine.status).toBe(200);
+      expect(mine.body).toMatchObject({ neighborhood: 'Centro' });
+      expect(mine.body.address).toEqual(ADDRESS);
+    });
+
+    it('POST com campo desconhecido no address responde 400', async () => {
+      const res = await post({ ...inspectorAddressPayload, country: 'Brasil' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.errors).toEqual([
+        'address.property country should not exist',
+      ]);
+    });
+
+    it('PATCH com address inteiro troca o endereço e responde só com o bairro', async () => {
+      await createWithAddress();
+
+      const res = await patch({
+        address: {
+          ...inspectorAddressPayload,
+          neighborhood: 'Jardim',
+          complement: undefined, // fora do JSON
+        },
+      });
+
+      expect(res.status).toBe(200);
+      expectOnlyNeighborhood(res.body, 'Jardim');
+      expect((await getMine()).body.address).toEqual({
+        ...ADDRESS,
+        neighborhood: 'Jardim',
+        complement: null,
+      });
+    });
+
+    it('PATCH sem address mantém o endereço', async () => {
+      await createWithAddress();
+
+      const res = await patch({ city: 'Ribeirão Preto' });
+
+      expect(res.status).toBe(200);
+      expect((await getMine()).body.address).toEqual(ADDRESS);
+    });
+
+    it('PATCH com address pela metade responde 400 e não altera nada', async () => {
+      await createWithAddress();
+
+      const res = await patch({ address: { street: 'Avenida Nova' } });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('VALIDATION_FAILED');
+      expect(res.body.errors).toContain('address.zipCode must be a string');
+      expect((await getMine()).body.address).toEqual(ADDRESS);
+    });
+
+    it('PATCH com address null responde 400 VALIDATION_FAILED e não apaga o endereço', async () => {
+      await createWithAddress();
+
+      const res = await patch({ address: null });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('VALIDATION_FAILED');
+      expect(res.body.errors).toContain('address must be an object');
+      expect((await getMine()).body.address).toEqual(ADDRESS);
+    });
+
+    it('GET /inspectors mostra o bairro e nunca o endereço completo', async () => {
+      const id = await createWithAddress();
+      await prisma.inspectorProfile.update({
+        where: { id },
+        data: { verified: true },
+      });
+
+      const res = await request(app.getHttpServer()).get('/inspectors');
+
+      expect(res.body.items).toHaveLength(1);
+      expectOnlyNeighborhood(res.body.items[0], 'Centro');
+    });
+
+    it('perfil sem endereço: neighborhood null na lista e address null em GET /inspectors/me', async () => {
+      const id = await createWithoutAddress();
+      await prisma.inspectorProfile.update({
+        where: { id },
+        data: { verified: true },
+      });
+
+      const list = await request(app.getHttpServer()).get('/inspectors');
+      const mine = await getMine();
+
+      expect(list.body.items[0]).toMatchObject({ id, neighborhood: null });
+      expect(mine.body).toMatchObject({
+        id,
+        neighborhood: null,
+        address: null,
+      });
+    });
+
+    describe('CHECK InspectorProfile_address_chk (banco)', () => {
+      /** UPDATE direto das colunas; devolve o erro, ou null se gravou. */
+      function writeAddress(
+        id: string,
+        columns: Record<string, string | null>,
+      ): Promise<unknown> {
+        return prisma.$executeRaw`
+          UPDATE "InspectorProfile"
+          SET "addressStreet" = ${columns.street},
+              "addressNumber" = ${columns.number},
+              "addressComplement" = ${columns.complement},
+              "addressNeighborhood" = ${columns.neighborhood},
+              "addressZipCode" = ${columns.zipCode}
+          WHERE "id" = ${id}`.then(
+          () => null,
+          (reason: unknown) => reason,
+        );
+      }
+
+      it.each(['street', 'number', 'neighborhood', 'zipCode'])(
+        'recusa o endereço sem %s',
+        async (field) => {
+          const id = await createWithoutAddress();
+
+          const error = await writeAddress(id, { ...ADDRESS, [field]: null });
+
+          expect(isPgError(error, '23514')).toBe(true);
+          expect(inspect(error, { depth: 10 })).toContain(
+            'InspectorProfile_address_chk',
+          );
+        },
+      );
+
+      it.each([
+        ['inteiro', ADDRESS],
+        ['inteiro sem complement', { ...ADDRESS, complement: null }],
+        [
+          'todo nulo',
+          {
+            street: null,
+            number: null,
+            complement: null,
+            neighborhood: null,
+            zipCode: null,
+          },
+        ],
+        [
+          'todo nulo, com complement',
+          {
+            street: null,
+            number: null,
+            complement: 'Galpão 2',
+            neighborhood: null,
+            zipCode: null,
+          },
+        ],
+      ])('aceita o endereço %s', async (_name, columns) => {
+        const id = await createWithoutAddress();
+
+        expect(await writeAddress(id, columns)).toBeNull();
+      });
+    });
+  });
 
   describe('comissão por perfil', () => {
     it('GET /inspectors/me traz platformFeeBps 1000 e estimatedPayoutCents 13500', async () => {

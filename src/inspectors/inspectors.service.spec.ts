@@ -20,14 +20,42 @@ function prismaError(code: string) {
   });
 }
 
-const dto = {
+/** Campos do perfil iguais na entrada, no banco e na resposta. */
+const common = {
   bio: 'Mecânico há 15 anos, especialista em câmbio.',
-  specialties: ['ENGINE', 'BRAKES'],
+  specialties: ['ENGINE' as const, 'BRAKES' as const],
   city: 'Barretos',
   state: 'SP',
   serviceRadiusKm: 30,
   basePriceCents: 15000,
+};
+
+/** O que o cliente envia, já validado e transformado pelo DTO. */
+const dto = {
+  ...common,
+  address: {
+    street: 'Rua das Oficinas',
+    number: '123',
+    complement: 'Galpão 2',
+    neighborhood: 'Centro',
+    zipCode: '14780000',
+  },
 } satisfies CreateInspectorProfileDto;
+
+/** As colunas do endereço no banco. */
+const addressColumns = {
+  addressStreet: 'Rua das Oficinas',
+  addressNumber: '123',
+  addressComplement: 'Galpão 2',
+  addressNeighborhood: 'Centro',
+  addressZipCode: '14780000',
+};
+
+/** O que o Prisma devolve. */
+const row = { ...common, ...addressColumns };
+
+/** O que a resposta pública mostra. */
+const publicFields = { ...common, neighborhood: 'Centro' };
 
 const rules: BusinessRules = {
   platformFeeBps: 1000,
@@ -80,7 +108,7 @@ describe('InspectorsService', () => {
       prisma.inspectorProfile.create.mockResolvedValue({
         id: 'p1',
         userId: 'u1',
-        ...dto,
+        ...row,
         verified: false,
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -98,7 +126,7 @@ describe('InspectorsService', () => {
       expect(result).toEqual({
         id: 'p1',
         name: 'João',
-        ...dto,
+        ...publicFields,
         verified: false,
       });
       expect(result).not.toHaveProperty('passwordHash');
@@ -114,7 +142,7 @@ describe('InspectorsService', () => {
       prisma.inspectorProfile.create.mockResolvedValue({
         id: 'p1',
         userId: 'u1',
-        ...dto,
+        ...row,
         verified: false,
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -132,11 +160,36 @@ describe('InspectorsService', () => {
           state: 'SP',
           serviceRadiusKm: 30,
           basePriceCents: 15000,
+          ...addressColumns,
           userId: 'u1',
         },
         include: { user: true },
       });
     });
+
+    it.each([undefined, null, ''])(
+      'grava addressComplement null quando complement vem %o',
+      async (complement) => {
+        prisma.inspectorProfile.findUnique.mockResolvedValue(null);
+        prisma.inspectorProfile.create.mockResolvedValue({
+          id: 'p1',
+          userId: 'u1',
+          ...row,
+          verified: false,
+          user: { id: 'u1', name: 'João' },
+        });
+
+        await service.create('u1', {
+          ...dto,
+          address: { ...dto.address, complement },
+        } as CreateInspectorProfileDto);
+
+        const [{ data }] = prisma.inspectorProfile.create.mock.calls[0] as [
+          { data: Record<string, unknown> },
+        ];
+        expect(data.addressComplement).toBeNull();
+      },
+    );
 
     it('lança ConflictException quando o usuário já tem perfil na checagem prévia', async () => {
       prisma.inspectorProfile.findUnique.mockResolvedValue({ id: 'p1' });
@@ -196,7 +249,7 @@ describe('InspectorsService', () => {
       prisma.inspectorProfile.create.mockResolvedValue({
         id: 'p1',
         userId: 'u1',
-        ...dto,
+        ...row,
         basePriceCents: 5000,
         verified: false,
         user: { id: 'u1', name: 'João' },
@@ -212,7 +265,7 @@ describe('InspectorsService', () => {
     const stored = {
       id: 'p1',
       userId: 'u1',
-      ...dto,
+      ...row,
       verified: false,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -252,7 +305,7 @@ describe('InspectorsService', () => {
     const existing = {
       id: 'p1',
       userId: 'u1',
-      ...dto,
+      ...row,
       verified: false,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -270,6 +323,12 @@ describe('InspectorsService', () => {
         state: 'MG',
         serviceRadiusKm: 50,
         basePriceCents: 20000,
+        address: {
+          street: 'Avenida Nova',
+          number: 'S/N',
+          neighborhood: 'Jardim',
+          zipCode: '14010000',
+        },
       } satisfies UpdateInspectorProfileDto;
       prisma.inspectorProfile.findUnique.mockResolvedValue(existing);
       prisma.inspectorProfile.update.mockResolvedValue(updatedProfile(changes));
@@ -286,6 +345,12 @@ describe('InspectorsService', () => {
           state: 'MG',
           serviceRadiusKm: 50,
           basePriceCents: 20000,
+          addressStreet: 'Avenida Nova',
+          addressNumber: 'S/N',
+          // O endereço é trocado inteiro: o complemento antigo não sobra.
+          addressComplement: null,
+          addressNeighborhood: 'Jardim',
+          addressZipCode: '14010000',
         },
         include: { user: true },
       });
@@ -310,6 +375,11 @@ describe('InspectorsService', () => {
         'state',
         'serviceRadiusKm',
         'basePriceCents',
+        'addressStreet',
+        'addressNumber',
+        'addressComplement',
+        'addressNeighborhood',
+        'addressZipCode',
       ]) {
         expect(data[field]).toBeUndefined();
       }
@@ -347,7 +417,7 @@ describe('InspectorsService', () => {
       expect(result).toEqual({
         id: 'p1',
         name: 'João',
-        ...dto,
+        ...publicFields,
         city: 'Ribeirão Preto',
         verified: false,
       });
@@ -370,7 +440,7 @@ describe('InspectorsService', () => {
     const profile = {
       id: 'p1',
       userId: 'u1',
-      ...dto,
+      ...row,
       verified: true,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -402,10 +472,11 @@ describe('InspectorsService', () => {
       expect(result).toEqual({
         id: 'p1',
         name: 'João',
-        ...dto,
+        ...publicFields,
         verified: true,
         platformFeeBps: 1000,
         estimatedPayoutCents: 13500,
+        address: dto.address,
       });
       expect(JSON.stringify(result)).not.toContain('passwordHash');
       expect(result).not.toHaveProperty('userId');
@@ -446,7 +517,7 @@ describe('InspectorsService', () => {
       return {
         id,
         userId: `u-${id}`,
-        ...dto,
+        ...row,
         verified: true,
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -516,8 +587,8 @@ describe('InspectorsService', () => {
       expect(result.items[1]).toBeInstanceOf(InspectorResponseDto);
       expect(result).toEqual({
         items: [
-          { id: 'p1', name: 'João', ...dto, verified: true },
-          { id: 'p2', name: 'Ana', ...dto, verified: true },
+          { id: 'p1', name: 'João', ...publicFields, verified: true },
+          { id: 'p2', name: 'Ana', ...publicFields, verified: true },
         ],
         total: 7,
         page: 2,
@@ -531,7 +602,7 @@ describe('InspectorsService', () => {
         {
           id: 'p1',
           userId: 'u1',
-          ...dto,
+          ...row,
           verified: true,
           user: { id: 'u1', name: 'João' },
         },

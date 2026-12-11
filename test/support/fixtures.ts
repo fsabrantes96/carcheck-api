@@ -46,6 +46,15 @@ export async function registerAndLogin(
   };
 }
 
+/** Endereço do avaliador como o cliente envia (CEP com hífen). */
+export const inspectorAddressPayload = {
+  street: 'Rua das Oficinas',
+  number: '123',
+  complement: 'Galpão 2',
+  neighborhood: 'Centro',
+  zipCode: '14780-000',
+};
+
 export const inspectorProfilePayload = {
   bio: 'Mecânico há 15 anos, especialista em câmbio automático.',
   specialties: ['ENGINE', 'TRANSMISSION'],

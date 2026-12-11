@@ -855,6 +855,54 @@ describe('Contrato OpenAPI (e2e)', () => {
     });
 
     it.each([
+      'CreateInspectorProfileDto',
+      'UpdateInspectorProfileDto',
+      'InspectorResponseDto',
+      'MyInspectorProfileResponseDto',
+    ])('%s.serviceRadiusKm é deprecated e diz que não é usado', (name) => {
+      const prop = doc.components.schemas[name].properties?.serviceRadiusKm;
+
+      expect(prop).toMatchObject({ type: 'integer', deprecated: true });
+      expect(prop?.description).toContain('Não é usado');
+    });
+
+    it.each([
+      ['street', { minLength: 3, maxLength: 120 }],
+      ['number', { minLength: 1, maxLength: 20 }],
+      ['complement', { maxLength: 60 }],
+      ['neighborhood', { minLength: 2, maxLength: 100 }],
+      ['zipCode', { pattern: String.raw`^\d{5}-?\d{3}$` }],
+    ])('InspectorAddressDto.%s tem %o', (field, expected) => {
+      expect(
+        doc.components.schemas.InspectorAddressDto?.properties?.[field],
+      ).toMatchObject({ type: 'string', ...expected });
+    });
+
+    it('address é obrigatório no POST /inspectors/me e opcional no PATCH', () => {
+      const { CreateInspectorProfileDto, UpdateInspectorProfileDto } =
+        doc.components.schemas;
+
+      expect(CreateInspectorProfileDto.required).toContain('address');
+      expect(UpdateInspectorProfileDto.properties).toHaveProperty('address');
+      expect(UpdateInspectorProfileDto.required ?? []).not.toContain('address');
+    });
+
+    it('o endereço completo só existe em MyInspectorProfileResponseDto; o público tem só neighborhood, anulável', () => {
+      const { InspectorResponseDto, MyInspectorProfileResponseDto } =
+        doc.components.schemas;
+
+      expect(InspectorResponseDto.properties?.neighborhood).toMatchObject({
+        type: 'string',
+        nullable: true,
+      });
+      expect(InspectorResponseDto.properties).not.toHaveProperty('address');
+      expect(MyInspectorProfileResponseDto.properties?.address).toMatchObject({
+        allOf: [{ $ref: '#/components/schemas/InspectorAddressResponseDto' }],
+        nullable: true,
+      });
+    });
+
+    it.each([
       'page',
       'limit',
       'minPriceCents',
