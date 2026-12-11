@@ -950,6 +950,9 @@ describe('Appointments (e2e)', () => {
   });
 
   describe('aprovação do vendedor (AWAITING_SELLER)', () => {
+    /** Ordena as ações para comparar sem depender da ordem da resposta. */
+    const byName = (a: string, b: string) => a.localeCompare(b);
+
     it('o vendedor aprova: 200 no formato do vendedor, REQUESTED, só CANCEL disponível', async () => {
       const id = await awaitingSellerAppointment();
 
@@ -986,11 +989,9 @@ describe('Appointments (e2e)', () => {
       const res = await getOne(inspector, id).expect(200);
 
       expect(res.body.status).toBe('REQUESTED');
-      expect([...res.body.availableActions].sort()).toEqual([
-        'ACCEPT',
-        'CANCEL',
-        'DECLINE',
-      ]);
+      expect([...res.body.availableActions].sort(byName)).toEqual(
+        ['ACCEPT', 'CANCEL', 'DECLINE'].sort(byName),
+      );
     });
 
     it('o vendedor recusa: 200 no formato do vendedor, DECLINED com endedBy SELLER e sem ações', async () => {
@@ -1030,8 +1031,8 @@ describe('Appointments (e2e)', () => {
         const res = await getOne(userFor(role), id).expect(200);
 
         expect(res.body.status).toBe('AWAITING_SELLER');
-        expect([...res.body.availableActions].sort()).toEqual(
-          [...actions].sort(),
+        expect([...res.body.availableActions].sort(byName)).toEqual(
+          [...actions].sort(byName),
         );
       },
     );
