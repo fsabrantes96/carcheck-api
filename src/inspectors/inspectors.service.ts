@@ -132,6 +132,9 @@ export class InspectorsService {
     if (dto.basePriceCents !== undefined)
       this.assertMinimumPrice(dto.basePriceCents);
     // O local da avaliação muda inteiro: os pedidos copiam os três juntos.
+    // A regra fica aqui, e não num validador do DTO, para vir depois do preço.
+    // A lista imita o ValidationPipe: o filtro global a responde como 400
+    // VALIDATION_FAILED, com a mensagem em errors.
     const placeFields = [dto.city, dto.state, dto.address].filter(
       (field) => field !== undefined,
     );
