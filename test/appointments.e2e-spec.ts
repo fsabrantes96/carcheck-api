@@ -291,6 +291,45 @@ describe('Appointments (e2e)', () => {
     });
   });
 
+  describe('CHECK Appointment_meeting_area_chk (banco)', () => {
+    const AREA = { neighborhood: 'Centro', city: 'Barretos', state: 'SP' };
+
+    /** UPDATE direto das colunas; devolve o erro, ou null se gravou. */
+    async function writeArea(
+      columns: Record<string, string | null>,
+    ): Promise<unknown> {
+      const id = await requestedAppointment();
+      return prisma.$executeRaw`
+        UPDATE "Appointment"
+        SET "meetingNeighborhood" = ${columns.neighborhood},
+            "meetingCity" = ${columns.city},
+            "meetingState" = ${columns.state}
+        WHERE "id" = ${id}`.then(
+        () => null,
+        (reason: unknown) => reason,
+      );
+    }
+
+    it.each(['neighborhood', 'city', 'state'])(
+      'recusa o local sem %s',
+      async (field) => {
+        const error = await writeArea({ ...AREA, [field]: null });
+
+        expect(isPgError(error, '23514')).toBe(true);
+        expect(inspect(error, { depth: 10 })).toContain(
+          'Appointment_meeting_area_chk',
+        );
+      },
+    );
+
+    it.each([
+      ['inteiro', AREA],
+      ['todo nulo', { neighborhood: null, city: null, state: null }],
+    ])('aceita o local %s', async (_name, columns) => {
+      expect(await writeArea(columns)).toBeNull();
+    });
+  });
+
   // Helpers dos blocos abaixo.
 
   const ADDRESS = 'Rua das Flores, 123, Boituva/SP';
@@ -305,6 +344,7 @@ describe('Appointments (e2e)', () => {
     'inspector',
     'listing',
     'meetingAddress',
+    'meetingArea',
     'myRole',
     'seller',
     'startsAt',
@@ -661,6 +701,118 @@ describe('Appointments (e2e)', () => {
 
         expect(res.body).toMatchObject({ items: [], page: 10000 });
       });
+    });
+  });
+
+  describe('local da avaliação nas respostas', () => {
+    const FULL_ADDRESS = 'Rua das Oficinas, 123, Centro, Barretos - SP';
+    const AREA = { neighborhood: 'Centro', city: 'Barretos', state: 'SP' };
+
+    /** Pedido com o local gravado direto no banco. */
+    async function requestedWithPlace(): Promise<string> {
+      const id = await requestedAppointment();
+      await prisma.appointment.update({
+        where: { id },
+        data: {
+          meetingAddress: FULL_ADDRESS,
+          meetingNeighborhood: AREA.neighborhood,
+          meetingCity: AREA.city,
+          meetingState: AREA.state,
+        },
+      });
+      return id;
+    }
+
+    function list(user: TestUser) {
+      return request(app.getHttpServer()).get('/appointments').set(auth(user));
+    }
+
+    it.each(['BUYER', 'SELLER', 'INSPECTOR'] as const)(
+      '%s vê só o bairro, a cidade e o estado no pedido, o endereço completo depois do aceite e de novo só o bairro, a cidade e o estado depois do cancelamento',
+      async (role) => {
+        const user = userFor(role);
+        const id = await requestedWithPlace();
+        /** O que o detalhe e a listagem mostram do local. */
+        const place = async () => {
+          const detail = (await getOne(user, id).expect(200)).body;
+          const [item] = (await list(user).expect(200)).body.items;
+          return [detail, item].map((body) => ({
+            meetingAddress: body.meetingAddress,
+            meetingArea: body.meetingArea,
+          }));
+        };
+        const hidden = { meetingAddress: null, meetingArea: AREA };
+        const shown = { meetingAddress: FULL_ADDRESS, meetingArea: AREA };
+
+        expect(await place()).toEqual([hidden, hidden]);
+        await act(inspector, id, 'accept').expect(200);
+        expect(await place()).toEqual([shown, shown]);
+        await act(buyer, id, 'cancel').expect(200);
+        expect(await place()).toEqual([hidden, hidden]);
+      },
+    );
+
+    describe('cópia feita no pedido', () => {
+      const COPIED_ADDRESS =
+        'Rua das Oficinas, 123, Galpão 2, Centro, Barretos - SP, CEP 14780-000';
+
+      it('o pedido copia o endereço do avaliador, que aparece inteiro depois do aceite', async () => {
+        const created = await requestAppointment(await createListing()).expect(
+          201,
+        );
+        expect(created.body).toMatchObject({
+          meetingAddress: null,
+          meetingArea: AREA,
+        });
+
+        const accepted = await act(inspector, created.body.id, 'accept').expect(
+          200,
+        );
+
+        expect(accepted.body).toMatchObject({
+          meetingAddress: COPIED_ADDRESS,
+          meetingArea: AREA,
+        });
+      });
+
+      it('o avaliador trocar o endereço do perfil não muda um agendamento já pedido', async () => {
+        const id = await acceptedAppointment();
+        await request(app.getHttpServer())
+          .patch('/inspectors/me')
+          .set(auth(inspector))
+          .send({
+            city: 'Ribeirão Preto',
+            state: 'SP',
+            address: {
+              street: 'Avenida Nova',
+              number: 'S/N',
+              neighborhood: 'Jardim',
+              zipCode: '14010000',
+            },
+          })
+          .expect(200);
+
+        const res = await getOne(buyer, id).expect(200);
+
+        expect(res.body).toMatchObject({
+          meetingAddress: COPIED_ADDRESS,
+          meetingArea: AREA,
+        });
+      });
+    });
+
+    it('GET /appointments responde com Cache-Control: no-store', async () => {
+      const res = await list(buyer).expect(200);
+
+      expect(res.headers['cache-control']).toBe('no-store');
+    });
+
+    it('GET /appointments/:id responde com Cache-Control: no-store', async () => {
+      const id = await requestedAppointment();
+
+      const res = await getOne(buyer, id).expect(200);
+
+      expect(res.headers['cache-control']).toBe('no-store');
     });
   });
 

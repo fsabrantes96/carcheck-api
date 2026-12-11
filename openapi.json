@@ -533,7 +533,7 @@
             }
           },
           "400": {
-            "description": "Dados inválidos ou basePriceCents (quando enviado) abaixo de MIN_INSPECTION_PRICE_CENTS",
+            "description": "Dados inválidos (\"city, state e address precisam ser enviados juntos\" quando só parte deles vem no corpo) ou basePriceCents (quando enviado) abaixo de MIN_INSPECTION_PRICE_CENTS",
             "content": {
               "application/json": {
                 "schema": {
@@ -1646,7 +1646,7 @@
             }
           },
           "409": {
-            "description": "Avaliador indisponível para o anúncio, preço abaixo do mínimo, horário ocupado ou pedido em andamento duplicado, ou \"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
+            "description": "Avaliador indisponível para o anúncio, preço abaixo do mínimo, avaliador sem endereço cadastrado, horário ocupado ou pedido em andamento duplicado, ou \"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1750,6 +1750,14 @@
         ],
         "responses": {
           "200": {
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "description": "",
             "content": {
               "application/json": {
@@ -1827,6 +1835,14 @@
         "responses": {
           "200": {
             "description": "Formato conforme o seu papel (myRole)",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2258,7 +2274,8 @@
           "INSPECTOR_UNAVAILABLE",
           "INSPECTOR_NOT_VERIFIED",
           "PRICE_BELOW_MINIMUM",
-          "INVALID_SCHEDULE"
+          "INVALID_SCHEDULE",
+          "INSPECTOR_ADDRESS_MISSING"
         ],
         "description": "Código do erro, estável e legível por máquina. O cliente decide por ele, não pela mensagem, que é texto para pessoas e pode mudar. A lista pode crescer; trate code desconhecido pelo status HTTP."
       },
@@ -3364,6 +3381,33 @@
           "name"
         ]
       },
+      "AppointmentMeetingAreaDto": {
+        "type": "object",
+        "properties": {
+          "neighborhood": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "state": {
+            "example": "SP",
+            "description": "Sigla da UF (uma das 27)",
+            "minLength": 2,
+            "maxLength": 2,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BrazilianState"
+              }
+            ]
+          }
+        },
+        "required": [
+          "neighborhood",
+          "city",
+          "state"
+        ]
+      },
       "AppointmentActor": {
         "type": "string",
         "enum": [
@@ -3426,7 +3470,18 @@
           },
           "meetingAddress": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "Endereço completo da avaliação, só do aceite (ACCEPTED) em diante; null antes do aceite e em DECLINED, CANCELLED e EXPIRED, e num agendamento sem endereço registrado"
+          },
+          "meetingArea": {
+            "nullable": true,
+            "description": "Bairro, cidade e estado da avaliação, em qualquer estado do agendamento. Pode ser null, inclusive com meetingAddress preenchido: os agendamentos criados antes da cópia do local não o têm",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppointmentMeetingAreaDto"
+              }
+            ]
           },
           "endedBy": {
             "nullable": true,
@@ -3470,6 +3525,7 @@
           "endsAt",
           "expiresAt",
           "meetingAddress",
+          "meetingArea",
           "endedBy",
           "availableActions",
           "createdAt",
@@ -3519,7 +3575,18 @@
           },
           "meetingAddress": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "Endereço completo da avaliação, só do aceite (ACCEPTED) em diante; null antes do aceite e em DECLINED, CANCELLED e EXPIRED, e num agendamento sem endereço registrado"
+          },
+          "meetingArea": {
+            "nullable": true,
+            "description": "Bairro, cidade e estado da avaliação, em qualquer estado do agendamento. Pode ser null, inclusive com meetingAddress preenchido: os agendamentos criados antes da cópia do local não o têm",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppointmentMeetingAreaDto"
+              }
+            ]
           },
           "endedBy": {
             "nullable": true,
@@ -3559,6 +3626,7 @@
           "endsAt",
           "expiresAt",
           "meetingAddress",
+          "meetingArea",
           "endedBy",
           "availableActions",
           "createdAt",
@@ -3607,7 +3675,18 @@
           },
           "meetingAddress": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "Endereço completo da avaliação, só do aceite (ACCEPTED) em diante; null antes do aceite e em DECLINED, CANCELLED e EXPIRED, e num agendamento sem endereço registrado"
+          },
+          "meetingArea": {
+            "nullable": true,
+            "description": "Bairro, cidade e estado da avaliação, em qualquer estado do agendamento. Pode ser null, inclusive com meetingAddress preenchido: os agendamentos criados antes da cópia do local não o têm",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppointmentMeetingAreaDto"
+              }
+            ]
           },
           "endedBy": {
             "nullable": true,
@@ -3663,6 +3742,7 @@
           "endsAt",
           "expiresAt",
           "meetingAddress",
+          "meetingArea",
           "endedBy",
           "availableActions",
           "createdAt",

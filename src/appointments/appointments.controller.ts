@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Param,
   Post,
@@ -50,6 +51,14 @@ import { ListAppointmentsQueryDto } from './dto/list-appointments-query.dto.js';
 import { PaginatedAppointmentsResponseDto } from './dto/paginated-appointments-response.dto.js';
 import { CreateAppointmentDto } from './dto/create-appointment.dto.js';
 
+/** Os dois GET podem trazer o endereço completo: não ficam em cache. */
+const NO_STORE_HEADERS = {
+  'Cache-Control': {
+    description: 'no-store: a resposta não deve ser guardada em cache',
+    schema: { type: 'string' as const },
+  },
+};
+
 /**
  * Agendamento é recurso privado: só os participantes sabem que ele existe
  * (404 para os demais). Sem RolesGuard: vale o papel do usuário NAQUELE
@@ -92,7 +101,7 @@ export class AppointmentsController {
   })
   @ApiConflictResponse({
     type: ErrorResponseDto,
-    description: `Avaliador indisponível para o anúncio, preço abaixo do mínimo, horário ocupado ou pedido em andamento duplicado, ${TRANSACTION_CONFLICT_DESCRIPTION}`,
+    description: `Avaliador indisponível para o anúncio, preço abaixo do mínimo, avaliador sem endereço cadastrado, horário ocupado ou pedido em andamento duplicado, ${TRANSACTION_CONFLICT_DESCRIPTION}`,
   })
   @ApiTooManyRequestsResponse({
     type: ErrorResponseDto,
@@ -108,7 +117,11 @@ export class AppointmentsController {
   // Rotas estáticas antes de ':id'.
   @Get()
   @ApiOperationId('listAppointments')
-  @ApiOkResponse({ type: PaginatedAppointmentsResponseDto })
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({
+    type: PaginatedAppointmentsResponseDto,
+    headers: NO_STORE_HEADERS,
+  })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,
     description: 'Filtros inválidos (as, status, page, limit <= 50)',
@@ -123,9 +136,11 @@ export class AppointmentsController {
   @Get(':id')
   @ApiOperationId('getAppointment')
   @ApiUuidParam()
+  @Header('Cache-Control', 'no-store')
   @ApiOkResponse({
     schema: appointmentResponseRef(),
     description: 'Formato conforme o seu papel (myRole)',
+    headers: NO_STORE_HEADERS,
   })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,

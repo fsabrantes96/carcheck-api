@@ -306,6 +306,30 @@ describe('Codes de domínio (e2e)', () => {
       );
     });
 
+    it('INSPECTOR_ADDRESS_MISSING: avaliador sem endereço no perfil', async () => {
+      const listingId = await createListing();
+      await prisma.inspectorProfile.update({
+        where: { id: inspector.profileId },
+        data: {
+          addressStreet: null,
+          addressNumber: null,
+          addressComplement: null,
+          addressNeighborhood: null,
+          addressZipCode: null,
+        },
+      });
+
+      const res = await requestAppointment(listingId);
+
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('INSPECTOR_ADDRESS_MISSING');
+      expect(res.body.message).toBe(
+        'Este avaliador ainda não cadastrou o endereço da avaliação',
+      );
+      expect(Object.keys(res.body).sort()).toEqual(ERROR_KEYS);
+      expect(await prisma.appointment.count()).toBe(0);
+    });
+
     it('APPOINTMENT_DUPLICATE: segundo pedido em aberto para o mesmo anúncio e avaliador', async () => {
       const listingId = await createListing();
       await requestAppointment(listingId).expect(201);

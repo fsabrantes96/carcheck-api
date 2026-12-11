@@ -39,7 +39,10 @@ import { InspectorResponseDto } from './dto/inspector-response.dto.js';
 import { MyInspectorProfileResponseDto } from './dto/my-inspector-profile-response.dto.js';
 import { PaginatedInspectorsResponseDto } from './dto/paginated-inspectors-response.dto.js';
 import { UpdateInspectorProfileDto } from './dto/update-inspector-profile.dto.js';
-import { InspectorsService } from './inspectors.service.js';
+import {
+  InspectorsService,
+  PLACE_FIELDS_TOGETHER,
+} from './inspectors.service.js';
 
 /** Mensagem do RolesGuard quando o usuário não tem a role INSPECTOR. */
 const NOT_INSPECTOR_DESCRIPTION =
@@ -137,8 +140,7 @@ export class InspectorsController {
   @ApiOkResponse({ type: InspectorResponseDto })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,
-    description:
-      'Dados inválidos ou basePriceCents (quando enviado) abaixo de MIN_INSPECTION_PRICE_CENTS',
+    description: `Dados inválidos ("${PLACE_FIELDS_TOGETHER}" quando só parte deles vem no corpo) ou basePriceCents (quando enviado) abaixo de MIN_INSPECTION_PRICE_CENTS`,
   })
   @ApiBodyErrorResponses()
   @ApiUnauthorizedResponse({

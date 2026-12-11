@@ -4,6 +4,7 @@ import {
   AppointmentActor,
   AppointmentStatus,
 } from '../../generated/prisma/client.js';
+import { MEETING_ADDRESS_VISIBLE } from '../appointments.constants.js';
 import {
   availableActions,
   CONTRACT_ACTIONS,
@@ -21,6 +22,9 @@ export type AppointmentWithRelations = {
   endsAt: Date;
   expiresAt: Date | null;
   meetingAddress: string | null;
+  meetingNeighborhood: string | null;
+  meetingCity: string | null;
+  meetingState: string | null;
   endedBy: AppointmentActor | null;
   priceCents: number;
   platformFeeBps: number;
@@ -55,6 +59,36 @@ export class AppointmentPersonDto {
   @ApiProperty() name: string;
 }
 
+/** O bairro, a cidade e o estado do local da avaliação, sem o endereço completo. */
+export class AppointmentMeetingAreaDto {
+  @ApiProperty() neighborhood: string;
+  @ApiProperty() city: string;
+  @ApiBrazilianState() state: string;
+
+  /** null quando o agendamento não tem a cópia do local. */
+  static from(
+    appointment: Pick<
+      AppointmentWithRelations,
+      'meetingNeighborhood' | 'meetingCity' | 'meetingState'
+    >,
+  ): AppointmentMeetingAreaDto | null {
+    const { meetingNeighborhood, meetingCity, meetingState } = appointment;
+    // O CHECK Appointment_meeting_area_chk garante os três ou nenhum.
+    if (
+      meetingNeighborhood === null ||
+      meetingCity === null ||
+      meetingState === null
+    )
+      return null;
+
+    const dto = new AppointmentMeetingAreaDto();
+    dto.neighborhood = meetingNeighborhood;
+    dto.city = meetingCity;
+    dto.state = meetingState;
+    return dto;
+  }
+}
+
 /**
  * Campos comuns a todos os perfis: sem valores e sem ids de usuário. Cada
  * perfil tem sua classe (Seller, Buyer, Inspector), com o próprio from().
@@ -77,7 +111,20 @@ export abstract class AppointmentBaseResponseDto {
       'Prazo da etapa atual; null quando ela não tem prazo (ex.: ACCEPTED)',
   })
   expiresAt: Date | null;
-  @ApiProperty({ nullable: true, type: String }) meetingAddress: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      'Endereço completo da avaliação, só do aceite (ACCEPTED) em diante; null antes do aceite e em DECLINED, CANCELLED e EXPIRED, e num agendamento sem endereço registrado',
+  })
+  meetingAddress: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: AppointmentMeetingAreaDto,
+    description:
+      'Bairro, cidade e estado da avaliação, em qualquer estado do agendamento. Pode ser null, inclusive com meetingAddress preenchido: os agendamentos criados antes da cópia do local não o têm',
+  })
+  meetingArea: AppointmentMeetingAreaDto | null;
   @ApiProperty({
     enum: AppointmentActor,
     enumName: 'AppointmentActor',
@@ -117,7 +164,10 @@ export abstract class AppointmentBaseResponseDto {
     dto.startsAt = appointment.startsAt;
     dto.endsAt = appointment.endsAt;
     dto.expiresAt = appointment.expiresAt;
-    dto.meetingAddress = appointment.meetingAddress;
+    dto.meetingAddress = MEETING_ADDRESS_VISIBLE[appointment.status]
+      ? appointment.meetingAddress
+      : null;
+    dto.meetingArea = AppointmentMeetingAreaDto.from(appointment);
     dto.endedBy = appointment.endedBy;
     dto.availableActions = availableActions(role, appointment.status);
     dto.createdAt = appointment.createdAt;

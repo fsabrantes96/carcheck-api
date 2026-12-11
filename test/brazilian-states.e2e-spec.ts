@@ -187,7 +187,11 @@ describe('UF em state (e2e)', () => {
       const valid = await request(server())
         .patch('/inspectors/me')
         .set(auth())
-        .send({ state: 'PR' })
+        .send({
+          city: 'Curitiba',
+          state: 'PR',
+          address: inspectorProfilePayload.address,
+        })
         .expect(200);
       expect(valid.body.state).toBe('PR');
     });

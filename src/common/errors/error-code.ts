@@ -53,6 +53,8 @@ export const ErrorCode = {
   PRICE_BELOW_MINIMUM: 'PRICE_BELOW_MINIMUM',
   /** startsAt inválido, sem a antecedência mínima ou além do horizonte. */
   INVALID_SCHEDULE: 'INVALID_SCHEDULE',
+  /** O avaliador não tem endereço no perfil, então não recebe pedidos. */
+  INSPECTOR_ADDRESS_MISSING: 'INSPECTOR_ADDRESS_MISSING',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

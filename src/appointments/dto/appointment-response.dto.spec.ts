@@ -1,3 +1,4 @@
+import { AppointmentStatus } from '../../generated/prisma/client.js';
 import {
   appointmentResponseFor,
   appointmentResponseSchema,
@@ -19,6 +20,9 @@ const entity = {
   endsAt: new Date('2030-01-03T13:00:00.000Z'),
   expiresAt: new Date('2030-01-02T12:00:00.000Z'),
   meetingAddress: null,
+  meetingNeighborhood: 'Centro',
+  meetingCity: 'Barretos',
+  meetingState: 'SP',
   priceCents: 15000,
   platformFeeBps: 1000,
   platformFeeCents: 1500,
@@ -46,6 +50,7 @@ const BASE_KEYS = [
   'inspector',
   'listing',
   'meetingAddress',
+  'meetingArea',
   'myRole',
   'seller',
   'startsAt',
@@ -164,6 +169,73 @@ describe('respostas do agendamento por perfil', () => {
       expect(appointmentResponseFor(role, entity)).toBeInstanceOf(type);
     },
   );
+
+  describe('local da avaliação', () => {
+    const ADDRESS = 'Rua das Oficinas, 123, Centro, Barretos - SP';
+    /** Só depois do aceite, e nunca num agendamento encerrado. */
+    const SHOWS_ADDRESS: Record<AppointmentStatus, boolean> = {
+      REQUESTED: false,
+      ACCEPTED: true,
+      AWAITING_PAYMENT: true,
+      PAID: true,
+      REPORT_SUBMITTED: true,
+      DISPUTED: true,
+      COMPLETED: true,
+      DECLINED: false,
+      CANCELLED: false,
+      EXPIRED: false,
+    };
+    const CASES = Object.values(AppointmentStatus).flatMap((status) =>
+      (['BUYER', 'SELLER', 'INSPECTOR'] as const).map(
+        (role) => [status, role] as const,
+      ),
+    );
+
+    it('a tabela do teste cobre todos os estados do enum', () => {
+      expect(Object.keys(SHOWS_ADDRESS).sort()).toEqual(
+        Object.values(AppointmentStatus).sort(),
+      );
+    });
+
+    it.each(CASES)(
+      'em %s, o %s vê o endereço completo só se o estado permite',
+      (status, role) => {
+        const dto = appointmentResponseFor(role, {
+          ...entity,
+          status,
+          meetingAddress: ADDRESS,
+        });
+
+        expect(dto.meetingAddress).toBe(SHOWS_ADDRESS[status] ? ADDRESS : null);
+      },
+    );
+
+    it.each(CASES)(
+      'em %s, o %s vê o bairro, a cidade e o estado',
+      (status, role) => {
+        const dto = appointmentResponseFor(role, { ...entity, status });
+
+        expect(dto).toMatchObject({
+          meetingArea: {
+            neighborhood: 'Centro',
+            city: 'Barretos',
+            state: 'SP',
+          },
+        });
+      },
+    );
+
+    it('meetingArea é null num agendamento sem as três colunas', () => {
+      const dto = SellerAppointmentResponseDto.from({
+        ...entity,
+        meetingNeighborhood: null,
+        meetingCity: null,
+        meetingState: null,
+      } as AppointmentWithRelations);
+
+      expect(dto).toMatchObject({ meetingArea: null });
+    });
+  });
 
   it('o schema OpenAPI é oneOf das três respostas com discriminador em myRole', () => {
     const schema = appointmentResponseSchema();
