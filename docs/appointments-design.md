@@ -95,6 +95,7 @@ model Appointment {
 
   // Constraints fora do Prisma (EXCLUDE, índice único parcial, CHECKs):
   // ver prisma/migrations/<ts>_add_appointments/migration.sql
+  // (o CHECK de expiresAt, na <ts>_accepted_without_deadline)
   @@index([buyerId, createdAt])
   @@index([sellerId, createdAt])
   @@index([inspectorUserId, startsAt])
@@ -168,7 +169,7 @@ Arquivo `src/appointments/appointments.state-machine.ts`, só com funções pura
 | (nenhum) | `REQUEST` (`POST /appointments`) | `REQUESTED` | anúncio ACTIVE; avaliador `verified`; partes distintas; antecedência mínima; sem duplicado; preço mínimo |
 | `REQUESTED` | `ACCEPT` | `ACCEPTED` | `expiresAt > agora`; avaliador **continua** `verified`; EXCLUDE (horário) |
 | `REQUESTED` | `DECLINE` | `DECLINED` | `expiresAt > agora` |
-| `ACCEPTED` | `CONFIRM` _(declarado)_ | `AWAITING_PAYMENT` | nenhuma |
+| `ACCEPTED` | `CONFIRM` _(declarado)_ | `AWAITING_PAYMENT` | `meetingAddress` e `expiresAt` preenchidos (CHECKs); lock do perfil |
 | `REQUESTED`, `ACCEPTED`, `AWAITING_PAYMENT` | `CANCEL` | `CANCELLED` | nenhuma |
 | `REQUESTED`, `AWAITING_PAYMENT` | `EXPIRE` | `EXPIRED` | `expiresAt <= agora` |
 | `AWAITING_PAYMENT` | `MARK_PAID` _(declarado)_ | `PAID` | webhook do provedor |
@@ -322,9 +323,9 @@ Base (sem dinheiro e **sem ids de usuário**): `id`, `status`, `myRole`, `listin
 | 4 | Anúncio sai de ACTIVE com agendamento aberto | Cancela os não pagos; 409 se houver `PAID` |
 | 5 | `sellerId` na resposta pública | Removido no PR A (junto com `status`, que só o DTO do dono traz) |
 | 6 | Custo do provedor de pagamento | `MIN_INSPECTION_PRICE_CENTS` = 5000, validado também no perfil do avaliador |
-| 7 | Papel do vendedor | Vê desde `REQUESTED`, confirma com `meetingAddress`, pode cancelar antes do pagamento; sem remarcação |
+| 7 | Papel do vendedor | Vê desde `REQUESTED`, confirma com `meetingAddress`, pode cancelar antes do pagamento; sem remarcação (a confirmação foi substituída pela 9) |
 | 8 | Ciclo sem pagamento | Termina em `AWAITING_PAYMENT`; em dev, avançar pelo `prisma studio` (substituída pela 9) |
-| 9 | Versão sem pagamento na plataforma (PR #50) | O aceite do avaliador confirma: `ACCEPTED` é o estado confirmado, sem prazo, e a rota `confirm` sai (substitui a confirmação do vendedor da decisão 7). O pagamento retido continua sendo o modelo final (riscos 46, 47 e 51 do `docs/audit.md`) |
+| 9 | Versão sem pagamento na plataforma (PR #50) | O aceite do avaliador confirma: `ACCEPTED` é o estado confirmado, sem prazo, e a rota `confirm` sai (substitui a confirmação do vendedor da decisão 7). O pagamento retido continua sendo o modelo final (riscos 46, 47 e 51 do `docs/audit.md`). Nesta versão, o preço, a comissão e o repasse congelados no agendamento são valores de referência: a plataforma não movimenta dinheiro |
 
 **Premissas confirmadas:** `ACCEPT` exige `verified` no momento do aceite; sem campo de motivo; `ARCHIVED` é final e `SOLD` só vai para `ARCHIVED`; `PATCH` em anúncio arquivado responde 409; `POST /appointments` com limite de 10/min.
 
@@ -332,7 +333,21 @@ Base (sem dinheiro e **sem ids de usuário**): `id`, `status`, `myRole`, `listin
 
 ### Local da avaliação
 
-Sem a rota `confirm`, nenhuma rota preenche `meetingAddress`: o avaliador aceita e não recebe o endereço, e o campo fica `null` nos agendamentos aceitos desde a PR #50. A coluna e o campo nas respostas ficam para uma PR própria (risco 44 do `docs/audit.md`).
+Sem a rota `confirm`, nenhuma rota preenche `meetingAddress`: o avaliador aceita e não recebe o endereço, e o campo fica `null` nos agendamentos aceitos desde a PR #50. A coluna e o campo nas respostas continuam; o registro do endereço fica para uma PR própria (risco 44 do `docs/audit.md`).
+
+### Encontros sobrepostos no mesmo anúncio
+
+A exclusion constraint só olha o horário do avaliador. Sem a confirmação do vendedor (decisão 9), dois avaliadores podem aceitar pedidos do mesmo anúncio no mesmo horário, e o vendedor fica com dois encontros confirmados sem ter agido. Ele vê os dois e pode cancelar um.
+
+### Para o desenho do pagamento
+
+O caminho declarado `ACCEPTED` → `AWAITING_PAYMENT` → `PAID` não funciona só com a criação das rotas:
+
+- **Endereço:** o `Appointment_address_chk` exige `meetingAddress` em `AWAITING_PAYMENT` e `PAID`, e nenhuma rota o grava. O local da avaliação vem antes do pagamento.
+- **Prazo:** o `Appointment_expires_chk` exige `expiresAt` em `AWAITING_PAYMENT`, e o `ACCEPTED` tem o campo nulo: a transição precisa gravá-lo.
+- **Lock:** a transição para `AWAITING_PAYMENT` mantém a linha na exclusion constraint e segue a regra geral do lock do perfil (seção 3).
+- **Quem confirma:** `CONFIRM` segue permitido só ao vendedor na máquina de estados; decidir se a confirmação dele volta.
+- **`ACCEPTED` existentes:** nesta versão eles são confirmados de fato. Com pagamento, `ACCEPTED` seria uma etapa intermediária, e nenhuma coluna marca a diferença; um `ACCEPTED` que ninguém paga também seguraria o horário sem prazo.
 
 ### Para o desenho do laudo
 
