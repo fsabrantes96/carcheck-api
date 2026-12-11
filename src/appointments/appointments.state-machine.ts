@@ -13,7 +13,7 @@ export type Actor = Participant | 'SYSTEM';
 export type AppointmentAction =
   | 'ACCEPT'
   | 'DECLINE'
-  | 'CONFIRM'
+  | 'CONFIRM' // declarado (pagamento, quando houver)
   | 'CANCEL'
   | 'EXPIRE'
   | 'MARK_PAID' // declarado (branch de pagamento)
@@ -34,7 +34,7 @@ const TRANSITIONS: Record<
     to: 'CANCELLED',
   },
   EXPIRE: {
-    from: ['REQUESTED', 'ACCEPTED', 'AWAITING_PAYMENT'],
+    from: ['REQUESTED', 'AWAITING_PAYMENT'],
     to: 'EXPIRED',
   },
   MARK_PAID: { from: ['AWAITING_PAYMENT'], to: 'PAID' },
@@ -59,6 +59,16 @@ const PERMISSIONS: Record<AppointmentAction, readonly Actor[]> = {
 
 /** Ações que têm rota nesta versão da API (o resto só está declarado). */
 export const ROUTE_ACTIONS: readonly AppointmentAction[] = [
+  'ACCEPT',
+  'DECLINE',
+  'CANCEL',
+];
+
+/**
+ * Valores do enum AppointmentAction no contrato (OpenAPI). O enum é aberto: um
+ * valor publicado nunca sai, mesmo que a ação não tenha mais rota (CONFIRM).
+ */
+export const CONTRACT_ACTIONS: readonly AppointmentAction[] = [
   'ACCEPT',
   'DECLINE',
   'CONFIRM',

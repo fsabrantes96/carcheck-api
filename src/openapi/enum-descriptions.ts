@@ -19,7 +19,7 @@ export const OPEN_ENUM_NOTE =
 export const NAMED_ENUM_DESCRIPTIONS: Record<string, string> = {
   AppointmentStatus: `Estado do agendamento. ${OPEN_ENUM_NOTE}`,
   AppointmentActor: `Quem executou uma ação no agendamento: comprador, vendedor, avaliador ou o sistema (expiração). ${OPEN_ENUM_NOTE}`,
-  AppointmentAction: `Ação sobre o agendamento, uma por rota de intenção. ${OPEN_ENUM_NOTE}`,
+  AppointmentAction: `Ação sobre o agendamento. ${OPEN_ENUM_NOTE}`,
   Role: `Papel global do usuário na plataforma. ${OPEN_ENUM_NOTE}`,
   AppointmentParticipant: 'Papel de um usuário num agendamento.',
   Specialty: 'Especialidade do avaliador.',

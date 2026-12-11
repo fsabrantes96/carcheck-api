@@ -37,10 +37,6 @@ import {
   UNAUTHORIZED_DESCRIPTION,
 } from '../common/swagger/api-responses.js';
 import { APPOINTMENT_CREATE_THROTTLE } from '../common/throttler/throttler.config.js';
-import {
-  MEETING_ADDRESS_MAX_LENGTH,
-  MEETING_ADDRESS_MIN_LENGTH,
-} from '../common/limits.js';
 import { parseIdPipe } from '../common/validation/parse-id.pipe.js';
 import { AppointmentsService } from './appointments.service.js';
 import {
@@ -48,9 +44,7 @@ import {
   appointmentResponseRef,
   BuyerAppointmentResponseDto,
   InspectorAppointmentResponseDto,
-  SellerAppointmentResponseDto,
 } from './dto/appointment-response.dto.js';
-import { ConfirmAppointmentDto } from './dto/confirm-appointment.dto.js';
 import type { AppointmentResponseDto } from './dto/appointment-response.dto.js';
 import { ListAppointmentsQueryDto } from './dto/list-appointments-query.dto.js';
 import { PaginatedAppointmentsResponseDto } from './dto/paginated-appointments-response.dto.js';
@@ -154,7 +148,8 @@ export class AppointmentsController {
   @HttpCode(200)
   @ApiOkResponse({
     type: InspectorAppointmentResponseDto,
-    description: 'Aceito (REQUESTED → ACCEPTED); ocupa o horário do avaliador',
+    description:
+      'Aceito (REQUESTED → ACCEPTED): agendamento confirmado, sem prazo; ocupa o horário do avaliador',
   })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,
@@ -208,40 +203,6 @@ export class AppointmentsController {
     @CurrentUser() user: JwtPayload,
   ): Promise<InspectorAppointmentResponseDto> {
     return this.appointments.decline(id, user.sub);
-  }
-
-  @Post(':id/confirm')
-  @ApiOperationId('confirmAppointment')
-  @ApiUuidParam()
-  @HttpCode(200)
-  @ApiOkResponse({
-    type: SellerAppointmentResponseDto,
-    description:
-      'Confirmado (ACCEPTED → AWAITING_PAYMENT); abre a janela de 30 min para pagar',
-  })
-  @ApiBadRequestResponse({
-    type: ErrorResponseDto,
-    description: `${INVALID_UUID_DESCRIPTION}, ou meetingAddress ausente ou fora de ${MEETING_ADDRESS_MIN_LENGTH} a ${MEETING_ADDRESS_MAX_LENGTH} caracteres, ou corpo malformado`,
-  })
-  @ApiBodyErrorResponses()
-  @ApiForbiddenResponse({
-    type: ErrorResponseDto,
-    description: 'Você não pode confirmar este agendamento (só o vendedor)',
-  })
-  @ApiNotFoundResponse({
-    type: ErrorResponseDto,
-    description: 'Agendamento não encontrado (ou você não participa dele)',
-  })
-  @ApiConflictResponse({
-    type: ErrorResponseDto,
-    description: `Estado não permite, prazo expirado ou estado mudou, ${TRANSACTION_CONFLICT_DESCRIPTION}`,
-  })
-  confirm(
-    @Param('id', parseIdPipe) id: string,
-    @CurrentUser() user: JwtPayload,
-    @Body() dto: ConfirmAppointmentDto,
-  ): Promise<SellerAppointmentResponseDto> {
-    return this.appointments.confirm(id, user.sub, dto);
   }
 
   @Post(':id/cancel')
