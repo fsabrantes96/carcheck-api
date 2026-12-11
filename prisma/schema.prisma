@@ -143,7 +143,8 @@ enum AppointmentActor {
 /// ATENÇÃO: constraints fora do Prisma (exclusion constraint do horário do
 /// avaliador, índice único parcial do trio em aberto e CHECKs) ficam no SQL
 /// da migration add_appointments (o CHECK de expiresAt, na
-/// accepted_without_deadline). Não as remova sem atualizar o desenho.
+/// accepted_without_deadline, e o Appointment_meeting_area_chk, na
+/// add_appointment_meeting_area). Não as remova sem atualizar o desenho.
 model Appointment {
   id                   String            @id @default(uuid())
   listingId            String
@@ -159,6 +160,9 @@ model Appointment {
   endsAt               DateTime          @db.Timestamptz(3)
   expiresAt            DateTime?         @db.Timestamptz(3)
   meetingAddress       String? // sem rota que o preencha nesta versão
+  meetingNeighborhood  String? // as três juntas ou nenhuma (Appointment_meeting_area_chk)
+  meetingCity          String?
+  meetingState         String?
   priceCents           Int // congelado = InspectorProfile.basePriceCents
   platformFeeBps       Int // congelado = PLATFORM_FEE_BPS
   platformFeeCents     Int
