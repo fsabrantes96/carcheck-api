@@ -82,6 +82,29 @@ function loadedAppointment(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** Perfil do avaliador com as colunas que o create lê. */
+const INSPECTOR = {
+  userId: 'inspector',
+  basePriceCents: 15000,
+  city: 'Barretos',
+  state: 'SP',
+  addressStreet: 'Rua das Oficinas',
+  addressNumber: '123',
+  addressComplement: 'Galpão 2' as string | null,
+  addressNeighborhood: 'Centro',
+  addressZipCode: '14780000',
+};
+
+/** Perfil anterior ao endereço obrigatório. */
+const INSPECTOR_WITHOUT_ADDRESS = {
+  ...INSPECTOR,
+  addressStreet: null,
+  addressNumber: null,
+  addressComplement: null,
+  addressNeighborhood: null,
+  addressZipCode: null,
+};
+
 type PrismaMock = {
   $transaction: ReturnType<typeof vi.fn>;
   $queryRaw: ReturnType<typeof vi.fn>;
@@ -107,9 +130,7 @@ function setupPrisma(): PrismaMock {
       .fn()
       .mockResolvedValue([{ sellerId: 'seller', status: 'ACTIVE' }]),
     inspectorProfile: {
-      findFirst: vi
-        .fn()
-        .mockResolvedValue({ userId: 'inspector', basePriceCents: 15000 }),
+      findFirst: vi.fn().mockResolvedValue(INSPECTOR),
       findUnique: vi.fn().mockResolvedValue({ verified: true }),
     },
     appointment: {
@@ -177,9 +198,27 @@ describe('AppointmentsService.create', () => {
           platformFeeBps: 1000,
           platformFeeCents: 1500,
           inspectorPayoutCents: 13500,
+          meetingAddress:
+            'Rua das Oficinas, 123, Galpão 2, Centro, Barretos - SP, CEP 14780-000',
+          meetingNeighborhood: 'Centro',
+          meetingCity: 'Barretos',
+          meetingState: 'SP',
         },
         select: { id: true },
       });
+    });
+
+    it('copia o endereço sem o complemento quando o perfil não tem um', async () => {
+      prisma.inspectorProfile.findFirst.mockResolvedValue({
+        ...INSPECTOR,
+        addressComplement: null,
+      });
+
+      await service.create('buyer', dto());
+
+      expect(
+        prisma.appointment.create.mock.calls[0][0].data.meetingAddress,
+      ).toBe('Rua das Oficinas, 123, Centro, Barretos - SP, CEP 14780-000');
     });
 
     it('usa a duração configurada para calcular endsAt', async () => {
@@ -211,7 +250,17 @@ describe('AppointmentsService.create', () => {
 
       expect(prisma.inspectorProfile.findFirst).toHaveBeenCalledWith({
         where: { id: PROFILE_ID, verified: true },
-        select: { userId: true, basePriceCents: true },
+        select: {
+          userId: true,
+          basePriceCents: true,
+          city: true,
+          state: true,
+          addressStreet: true,
+          addressNumber: true,
+          addressComplement: true,
+          addressNeighborhood: true,
+          addressZipCode: true,
+        },
       });
     });
 
@@ -381,6 +430,48 @@ describe('AppointmentsService.create', () => {
           ),
       );
     }
+
+    it('409 INSPECTOR_ADDRESS_MISSING quando o avaliador não tem endereço, sem criar', async () => {
+      prisma.inspectorProfile.findFirst.mockResolvedValue(
+        INSPECTOR_WITHOUT_ADDRESS,
+      );
+
+      const promise = service.create('buyer', dto());
+
+      await expectRejection(
+        promise,
+        ConflictException,
+        'Este avaliador ainda não cadastrou o endereço da avaliação',
+      );
+      expect(await rejectionCode(promise)).toBe('INSPECTOR_ADDRESS_MISSING');
+      expect(prisma.appointment.create).not.toHaveBeenCalled();
+    });
+
+    it('409 de preço abaixo do mínimo vem antes do avaliador sem endereço', async () => {
+      prisma.inspectorProfile.findFirst.mockResolvedValue({
+        ...INSPECTOR_WITHOUT_ADDRESS,
+        basePriceCents: 4999,
+      });
+
+      await expectRejection(
+        service.create('buyer', dto()),
+        ConflictException,
+        'Este avaliador está indisponível no momento',
+      );
+    });
+
+    it('409 do avaliador sem endereço vem antes do pedido duplicado', async () => {
+      prisma.inspectorProfile.findFirst.mockResolvedValue(
+        INSPECTOR_WITHOUT_ADDRESS,
+      );
+      findFirstAnswers({ duplicate: true, busy: false });
+
+      await expectRejection(
+        service.create('buyer', dto()),
+        ConflictException,
+        'Este avaliador ainda não cadastrou o endereço da avaliação',
+      );
+    });
 
     it('409 quando o horário do avaliador já está ocupado (checagem branda)', async () => {
       findFirstAnswers({ duplicate: false, busy: true });

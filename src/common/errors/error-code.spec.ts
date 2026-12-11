@@ -61,6 +61,7 @@ describe('ErrorCode de domínio', () => {
     'INSPECTOR_NOT_VERIFIED',
     'PRICE_BELOW_MINIMUM',
     'INVALID_SCHEDULE',
+    'INSPECTOR_ADDRESS_MISSING',
   ])('tem o code %s', (code) => {
     expect(ERROR_CODES).toContain(code);
   });

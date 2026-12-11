@@ -752,6 +752,55 @@ describe('Appointments (e2e)', () => {
       },
     );
 
+    describe('cópia feita no pedido', () => {
+      const COPIED_ADDRESS =
+        'Rua das Oficinas, 123, Galpão 2, Centro, Barretos - SP, CEP 14780-000';
+
+      it('o pedido copia o endereço do avaliador, que aparece inteiro depois do aceite', async () => {
+        const created = await requestAppointment(await createListing()).expect(
+          201,
+        );
+        expect(created.body).toMatchObject({
+          meetingAddress: null,
+          meetingArea: AREA,
+        });
+
+        const accepted = await act(inspector, created.body.id, 'accept').expect(
+          200,
+        );
+
+        expect(accepted.body).toMatchObject({
+          meetingAddress: COPIED_ADDRESS,
+          meetingArea: AREA,
+        });
+      });
+
+      it('o avaliador trocar o endereço do perfil não muda um agendamento já pedido', async () => {
+        const id = await acceptedAppointment();
+        await request(app.getHttpServer())
+          .patch('/inspectors/me')
+          .set(auth(inspector))
+          .send({
+            city: 'Ribeirão Preto',
+            state: 'SP',
+            address: {
+              street: 'Avenida Nova',
+              number: 'S/N',
+              neighborhood: 'Jardim',
+              zipCode: '14010000',
+            },
+          })
+          .expect(200);
+
+        const res = await getOne(buyer, id).expect(200);
+
+        expect(res.body).toMatchObject({
+          meetingAddress: COPIED_ADDRESS,
+          meetingArea: AREA,
+        });
+      });
+    });
+
     it('GET /appointments responde com Cache-Control: no-store', async () => {
       const res = await list(buyer).expect(200);
 

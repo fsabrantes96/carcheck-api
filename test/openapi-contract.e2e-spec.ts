@@ -748,6 +748,12 @@ describe('Contrato OpenAPI (e2e)', () => {
       expect(ok.headers?.['Cache-Control']?.description).toContain('no-store');
     });
 
+    it('POST /appointments cita no 409 o avaliador sem endereço', () => {
+      expect(
+        op('post', '/appointments').responses['409'].description,
+      ).toContain('avaliador sem endereço cadastrado');
+    });
+
     it.each(['/appointments', '/appointments/{id}'])(
       'GET %s documenta o header Cache-Control: no-store no 200',
       (path) => {
