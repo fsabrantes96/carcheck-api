@@ -102,7 +102,7 @@ src/
 
 ## Perfil do avaliador
 
-- O endereço (`address`) é obrigatório no `POST /inspectors/me`. No `PATCH /inspectors/me` ele é opcional, mas vem sempre inteiro.
+- O endereço (`address`) é obrigatório no `POST /inspectors/me`. No `PATCH /inspectors/me` ele é opcional, mas vem sempre inteiro e junto com `city` e `state`: os três ou nenhum (senão 400 `VALIDATION_FAILED`).
 - Só o bairro é público (`neighborhood`, em `GET /inspectors`). O endereço completo aparece só para o próprio avaliador, em `GET /inspectors/me`.
 - No `PATCH /inspectors/me`, `null` em qualquer campo do perfil responde 400 (`VALIDATION_FAILED`); dentro do `address`, só `complement` aceita `null`. Campo do perfil ausente não muda.
 - O `serviceRadiusKm` está depreciado: é obrigatório no cadastro, mas não é usado.
@@ -138,6 +138,8 @@ Fluxo desta versão (desenho completo em [docs/appointments-design.md](docs/appo
 - Antecedência mínima de 24h e máxima de 60 dias; o pedido sem resposta vence em 24h, e o aceito não vence.
 - O horário do avaliador fica ocupado a partir do aceite, com garantia no banco (exclusion constraint).
 - Quem não participa recebe 404; o comprador vê só o preço, o avaliador vê preço, comissão e repasse, o vendedor não vê valores.
+- O pedido copia o endereço do avaliador; um avaliador sem endereço no perfil não recebe pedidos (409 `INSPECTOR_ADDRESS_MISSING`).
+- Os três participantes veem o bairro, a cidade e o estado da avaliação (`meetingArea`) desde o pedido, e o endereço completo (`meetingAddress`) do aceite em diante; em pedido recusado, cancelado ou vencido, o endereço não aparece.
 - `AWAITING_PAYMENT`, `PAID`, `REPORT_SUBMITTED`, `DISPUTED` e `COMPLETED` já existem no banco, mas nenhuma rota chega neles ainda.
 - Um job roda a cada minuto e marca como `EXPIRED` os agendamentos com prazo vencido. Desligue com `JOBS_ENABLED=false`.
 
@@ -152,6 +154,7 @@ Variáveis novas (ver `.env.example`): `PLATFORM_FEE_BPS` (obrigatória), `MIN_I
 - [x] Anúncios de veículos (CRUD + filtros)
 - [x] Ciclo de vida do anúncio (pausar, reativar, vender, arquivar)
 - [x] Agendamento de avaliação (pedido, aceite, recusa e cancelamento; o aceite do avaliador confirma)
+- [x] Endereço da avaliação no agendamento (cópia do endereço do avaliador no pedido)
 - [x] Expiração automática dos prazos (job a cada minuto)
 - [x] Contrato de erros (`code` em toda resposta de erro, mensagens em pt-BR, `no-store`)
 - [x] Contrato para o front (operationId explícito, enums nomeados, listagem de avaliadores paginada, `roles` no `/auth/me`)

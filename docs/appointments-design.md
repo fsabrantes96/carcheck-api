@@ -1,6 +1,6 @@
 # Desenho: agendamento de avaliações (`appointments`)
 
-Desenho aprovado em 2026-11-11, feito com o agente `api-architect` e revisado pelo dono do projeto. As decisões da seção 9 já estão incorporadas ao texto. Riscos ligados a este desenho estão no [`docs/audit.md`](audit.md) (riscos 26 a 49). Atualizado em 2026-11-11 depois da implementação e da revisão do PR B, em 2026-11-12 com o job de expiração do PR C (seção 4), em 2026-12-10 com o aceite que confirma o agendamento, da PR #50 (decisão 9), e em 2026-12-11 com as decisões 10 a 14, da PR #51 (seção 11, que separa o que está no código do que é só decisão): onde o texto original divergiu do código, vale o que está aqui.
+Desenho aprovado em 2026-11-11, feito com o agente `api-architect` e revisado pelo dono do projeto. As decisões da seção 9 já estão incorporadas ao texto. Riscos ligados a este desenho estão no [`docs/audit.md`](audit.md) (riscos 26 a 49). Atualizado em 2026-11-11 depois da implementação e da revisão do PR B, em 2026-11-12 com o job de expiração do PR C (seção 4), em 2026-12-10 com o aceite que confirma o agendamento, da PR #50 (decisão 9), em 2026-12-11 com as decisões 10 a 14, da PR #51 (seção 11, que separa o que está no código do que é só decisão), e em 2026-12-11 com a cópia do endereço do avaliador no agendamento, da PR #52 (seção 11): onde o texto original divergiu do código, vale o que está aqui.
 
 ## Resumo
 
@@ -81,7 +81,10 @@ model Appointment {
   startsAt             DateTime          @db.Timestamptz(3)
   endsAt               DateTime          @db.Timestamptz(3)
   expiresAt            DateTime?         @db.Timestamptz(3)
-  meetingAddress       String?           // sem rota que o preencha nesta versão
+  meetingAddress       String?           // cópia do endereço do avaliador, feita no pedido (PR #52)
+  meetingNeighborhood  String?           // PR #52: as três juntas ou nenhuma (Appointment_meeting_area_chk)
+  meetingCity          String?
+  meetingState         String?
   priceCents           Int               // congelado = InspectorProfile.basePriceCents
   platformFeeBps       Int               // congelado = PLATFORM_FEE_BPS
   platformFeeCents     Int
@@ -151,6 +154,8 @@ ALTER TABLE "Appointment"
 
 **PR #50:** a migration `20261210230000_accepted_without_deadline` trocou o `Appointment_expires_chk` do bloco acima: `REQUESTED` e `AWAITING_PAYMENT` exigem `expiresAt` preenchido, e `ACCEPTED` exige `expiresAt` nulo (os `ACCEPTED` existentes tiveram o prazo zerado). A exclusion constraint não mudou.
 
+**PR #52:** a migration `20261211170633_add_appointment_meeting_area` acrescentou `meetingNeighborhood`, `meetingCity` e `meetingState` (TEXT, anuláveis) e o CHECK `Appointment_meeting_area_chk`: as três preenchidas ou nenhuma (`num_nonnulls(...) IN (0, 3)`). Os agendamentos criados antes da PR #52 ficam com as três nulas e com `meetingAddress` nulo.
+
 **Estados que ocupam o horário:** `ACCEPTED`, `AWAITING_PAYMENT` e `PAID`. `REQUESTED` não ocupa (senão qualquer comprador travaria a agenda do avaliador só pedindo). Depois do laudo o horário já passou; a branch do laudo deve exigir `agora >= startsAt`. Na criação há só uma checagem branda (409); a garantia é a constraint, aplicada no aceite. `ACCEPTED` e `PAID` ocupam o horário **sem prazo** (constante `PERMANENT_SLOT_STATUSES`): nunca são expirados nem tratados como livres, mesmo com `expiresAt` preenchido. Dos estados que ocupam o horário, só `AWAITING_PAYMENT` pode vencer (constante `EXPIRING_SLOT_STATUSES`). `REQUESTED` também vence, mas não ocupa horário; a lista completa dos que vencem é `EXPIRABLE_STATUSES` (seção 4).
 
 ### Verificado no PR B (2026-11-11, Prisma 7.10.1 com `@prisma/adapter-pg`)
@@ -166,7 +171,7 @@ Arquivo `src/appointments/appointments.state-machine.ts`, só com funções pura
 
 | De | Ação | Para | Condições extras (no service) |
 | --- | --- | --- | --- |
-| (nenhum) | `REQUEST` (`POST /appointments`) | `REQUESTED` | anúncio ACTIVE; avaliador `verified`; partes distintas; antecedência mínima; sem duplicado; preço mínimo |
+| (nenhum) | `REQUEST` (`POST /appointments`) | `REQUESTED` | anúncio ACTIVE; avaliador `verified`; partes distintas; antecedência mínima; sem duplicado; preço mínimo; avaliador com endereço no perfil (PR #52) |
 | `REQUESTED` | `ACCEPT` | `ACCEPTED` | `expiresAt > agora`; avaliador **continua** `verified`; EXCLUDE (horário) |
 | `REQUESTED` | `DECLINE` | `DECLINED` | `expiresAt > agora` |
 | `ACCEPTED` | `CONFIRM` _(declarado)_ | `AWAITING_PAYMENT` | `meetingAddress` e `expiresAt` preenchidos (CHECKs); lock do perfil |
@@ -270,6 +275,7 @@ O vendedor vê o pedido desde `REQUESTED`.
 | Avaliador é o comprador | 403 | "Você não pode agendar uma avaliação consigo mesmo" |
 | Avaliador é o vendedor | 409 | "Este avaliador não está disponível para este anúncio" |
 | Preço do avaliador abaixo do mínimo | 409 | "Este avaliador está indisponível no momento" |
+| Avaliador sem endereço no perfil (PR #52) | 409 | "Este avaliador ainda não cadastrou o endereço da avaliação" (code `INSPECTOR_ADDRESS_MISSING`) |
 | Duplicado em andamento (checagem prévia; P2002 do índice parcial na corrida) | 409 | "Você já tem um agendamento em andamento para este anúncio com este avaliador" |
 | Horário já ocupado (checagem branda) | 409 | "O avaliador não está disponível nesse horário" |
 
@@ -279,7 +285,7 @@ Sem 422: 400 entrada inválida; 403 quem chama não pode; 404 recurso invisível
 
 ### DTOs de resposta por perfil
 
-Base (sem dinheiro e **sem ids de usuário**): `id`, `status`, `myRole`, `listing { id, title, city, state }`, `inspector { profileId, name }`, `buyer { name }`, `seller { name }`, `startsAt`, `endsAt`, `expiresAt`, `meetingAddress`, `endedBy`, `availableActions`, `createdAt`.
+Base (sem dinheiro e **sem ids de usuário**): `id`, `status`, `myRole`, `listing { id, title, city, state }`, `inspector { profileId, name }`, `buyer { name }`, `seller { name }`, `startsAt`, `endsAt`, `expiresAt`, `meetingAddress` (de `ACCEPTED` a `COMPLETED`; `null` nos outros estados), `meetingArea { neighborhood, city, state }` (anulável, em qualquer estado), `endedBy`, `availableActions`, `createdAt`. `GET /appointments` e `GET /appointments/:id` respondem com `Cache-Control: no-store` (PR #52).
 
 | DTO | `myRole` | Campos extras |
 | --- | --- | --- |
@@ -326,7 +332,7 @@ Base (sem dinheiro e **sem ids de usuário**): `id`, `status`, `myRole`, `listin
 | 7 | Papel do vendedor | Vê desde `REQUESTED`, confirma com `meetingAddress`, pode cancelar antes do pagamento; sem remarcação (a confirmação foi substituída pela 9) |
 | 8 | Ciclo sem pagamento | Termina em `AWAITING_PAYMENT`; em dev, avançar pelo `prisma studio` (substituída pela 9) |
 | 9 | Versão sem pagamento na plataforma (PR #50) | O aceite do avaliador confirma: `ACCEPTED` é o estado confirmado, sem prazo, e a rota `confirm` sai (substitui a confirmação do vendedor da decisão 7). O pagamento retido continua sendo o modelo final (riscos 46, 47 e 51 do `docs/audit.md`). Nesta versão, o preço, a comissão e o repasse congelados no agendamento são valores de referência: a plataforma não movimenta dinheiro |
-| 10 | Local da avaliação (PR #51) | O endereço do avaliador, um por avaliador, copiado para o agendamento no pedido (seção 11) |
+| 10 | Local da avaliação (PR #51) | O endereço do avaliador, um por avaliador, copiado para o agendamento no pedido (seção 11; a cópia é da PR #52) |
 | 11 | Aprovação do vendedor (PR #51) | O vendedor aprova ou recusa o pedido antes do avaliador, no estado `AWAITING_SELLER` (seção 11) |
 | 12 | Prazos e antecedência (PR #51) | 24h para cada resposta, limitadas ao `startsAt`; antecedência mínima de 48h, decidida para substituir as 24h da decisão 3; no código da PR #51, vale a decisão 3 (seção 11) |
 | 13 | Vendedor na avaliação (PR #51) | Está presente, sem check-in no sistema na versão de teste, e vê o laudo (seção 11) |
@@ -338,7 +344,7 @@ Base (sem dinheiro e **sem ids de usuário**): `id`, `status`, `myRole`, `listin
 
 ### Local da avaliação
 
-Sem a rota `confirm`, nenhuma rota preenche `meetingAddress`: o campo fica `null` nos agendamentos aceitos desde a PR #50, e a coluna e o campo nas respostas continuam. O local é o endereço do avaliador (decisão 10); a PR #51 o grava no perfil, e a cópia no agendamento não faz parte dela (risco 44 do `docs/audit.md`).
+Resolvido na PR #52: o `POST /appointments` copia o endereço do avaliador para o agendamento (seção 11). Os agendamentos criados entre a PR #50 e a PR #52 ficam com `meetingAddress` e `meetingArea` nulos, inclusive os `ACCEPTED` (risco 44 do `docs/audit.md`).
 
 ### Encontros sobrepostos no mesmo anúncio
 
@@ -348,7 +354,7 @@ A exclusion constraint só olha o horário do avaliador. Sem a confirmação do 
 
 O caminho declarado `ACCEPTED` → `AWAITING_PAYMENT` → `PAID` não funciona só com a criação das rotas:
 
-- **Endereço:** o `Appointment_address_chk` exige `meetingAddress` em `AWAITING_PAYMENT` e `PAID`, e nenhuma rota o grava. O local da avaliação vem antes do pagamento.
+- **Endereço:** o `Appointment_address_chk` exige `meetingAddress` em `AWAITING_PAYMENT` e `PAID`. Desde a PR #52 o pedido o grava; um `ACCEPTED` criado antes da PR #52 tem o campo nulo, e a transição para `AWAITING_PAYMENT` precisa decidir o que fazer com ele.
 - **Prazo:** o `Appointment_expires_chk` exige `expiresAt` em `AWAITING_PAYMENT`, e o `ACCEPTED` tem o campo nulo: a transição precisa gravá-lo.
 - **Lock:** a transição para `AWAITING_PAYMENT` mantém a linha na exclusion constraint e segue a regra geral do lock do perfil (seção 3).
 - **Quem confirma:** `CONFIRM` segue permitido só ao vendedor na máquina de estados; decidir se a confirmação dele volta.
@@ -365,17 +371,17 @@ Como nada acontece com um `ACCEPTED` depois do `startsAt`, o desenho do laudo pr
 
 ## 11. Local da avaliação e aprovação do vendedor
 
-Decidido em 2026-12-11 (PR #51); a PR #51 implementa só o endereço no perfil do avaliador. No código da PR #51, o fluxo, os prazos e a antecedência seguem as seções 3 e 4.
+Decidido em 2026-12-11 (PR #51). A PR #51 implementa o endereço no perfil do avaliador, e a PR #52, a cópia dele no agendamento (subseção "Local da avaliação"). No código das PRs #51 e #52, o fluxo, os prazos e a antecedência seguem as seções 3 e 4.
 
 ### Local da avaliação
 
 - **Onde:** no endereço do avaliador, um por avaliador. O comprador e o vendedor vão até ele, então o `serviceRadiusKm` do perfil fica depreciado, sem uso.
 - **No perfil (PR #51):** o `address` é obrigatório no `POST /inspectors/me` e, no `PATCH`, opcional e sempre inteiro. O CHECK `InspectorProfile_address_chk` exige rua, número, bairro e CEP juntos, ou nenhum; o complemento é livre. Um perfil criado antes da PR #51 pode estar sem endereço.
-- **Antes da confirmação:** todos veem só o bairro e a cidade. O `GET /inspectors` traz `neighborhood`, e só o próprio avaliador vê o endereço completo, no `GET /inspectors/me` (PR #51).
-- **Depois de `ACCEPTED`:** o comprador, o vendedor e o avaliador veem o endereço completo. Em `CANCELLED`, `DECLINED` e `EXPIRED`, ele não aparece.
-- **Cópia no pedido:** o agendamento guarda o endereço (`meetingAddress`) e o bairro, a cidade e o estado (`meetingArea`) no momento do pedido. Se o avaliador mudar o perfil, um agendamento feito antes não muda.
-- **Avaliador sem endereço:** não recebe pedido. O `POST /appointments` responde 409 com o code novo `INSPECTOR_ADDRESS_MISSING`, depois da checagem de preço, na PR da cópia do endereço no pedido. O code é próprio, e não o `INSPECTOR_UNAVAILABLE`, para o front poder mostrar uma mensagem específica, já que ele decide pelo code.
-- **Edição do perfil:** a cidade e o estado ficam fora do `address`, então um `PATCH /inspectors/me` que troque só um dos lados pode deixar a cidade diferente da rua e do CEP. Trocar o endereço também mantém o `verified`. A regra para os dois casos se decide na PR da cópia do endereço no pedido (risco 4 do `docs/audit.md`).
+- **Antes da confirmação:** todos veem só o bairro, a cidade e o estado. O `GET /inspectors` traz `neighborhood`, e só o próprio avaliador vê o endereço completo, no `GET /inspectors/me` (PR #51). No agendamento, o `meetingArea` mostra o bairro, a cidade e o estado aos três participantes em qualquer estado, e o `meetingAddress` vem `null` em `REQUESTED` (PR #52).
+- **Depois de `ACCEPTED`:** o comprador, o vendedor e o avaliador veem o endereço completo (`meetingAddress`), de `ACCEPTED` a `COMPLETED`. Em `CANCELLED`, `DECLINED` e `EXPIRED`, ele vem `null`. A regra fica em `MEETING_ADDRESS_VISIBLE` (`src/appointments/appointments.constants.ts`), um `Record` por estado, para que um estado acrescentado ao enum não compile sem essa decisão (PR #52).
+- **Cópia no pedido (PR #52):** o `POST /appointments` grava no agendamento o endereço (`meetingAddress`, um texto só, como `Rua das Oficinas, 123, Galpão 2, Centro, Barretos - SP, CEP 14780-000`, sem o complemento quando ele é nulo) e o bairro, a cidade e o estado (`meetingArea`), lidos do perfil na mesma transação do pedido. Se o avaliador mudar o perfil, um agendamento feito antes não muda.
+- **Avaliador sem endereço:** não recebe pedido. O `POST /appointments` responde 409 `INSPECTOR_ADDRESS_MISSING` "Este avaliador ainda não cadastrou o endereço da avaliação", depois da checagem de preço e antes da do pedido duplicado (PR #52). O code é próprio, e não o `INSPECTOR_UNAVAILABLE`, para o front poder mostrar uma mensagem específica, porque ele decide pelo code.
+- **Edição do perfil (PR #52):** no `PATCH /inspectors/me`, `city`, `state` e `address` vêm os três ou nenhum; só parte deles responde 400 `VALIDATION_FAILED` ("city, state e address precisam ser enviados juntos"), conferido depois do preço e antes de ler o perfil. Trocar o endereço mantém o `verified`, por decisão de produto (risco 4 do `docs/audit.md`).
 
 ### Fluxo do pedido
 
