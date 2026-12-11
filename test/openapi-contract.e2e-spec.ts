@@ -141,6 +141,8 @@ const OPERATION_IDS: [string, string, string][] = [
   ['post', '/appointments/{id}/accept', 'acceptAppointment'],
   ['post', '/appointments/{id}/decline', 'declineAppointment'],
   ['post', '/appointments/{id}/cancel', 'cancelAppointment'],
+  ['post', '/appointments/{id}/seller-accept', 'acceptAppointmentAsSeller'],
+  ['post', '/appointments/{id}/seller-decline', 'declineAppointmentAsSeller'],
 ];
 
 const NAMED_ENUMS: Record<string, string[]> = {
@@ -149,7 +151,14 @@ const NAMED_ENUMS: Record<string, string[]> = {
   AppointmentStatus: Object.values(AppointmentStatus),
   AppointmentActor: Object.values(AppointmentActor),
   // CONFIRM não tem rota, mas fica: enum do contrato não perde valor.
-  AppointmentAction: ['ACCEPT', 'DECLINE', 'CONFIRM', 'CANCEL'],
+  AppointmentAction: [
+    'ACCEPT',
+    'DECLINE',
+    'CONFIRM',
+    'CANCEL',
+    'SELLER_ACCEPT',
+    'SELLER_DECLINE',
+  ],
   AppointmentParticipant: ['BUYER', 'SELLER', 'INSPECTOR'],
   Specialty: Object.values(Specialty),
   FuelType: Object.values(FuelType),
@@ -180,7 +189,8 @@ describe('Contrato OpenAPI (e2e)', () => {
     await closeTestApp(app);
   });
 
-  const op = (method: string, path: string) => doc.paths[path][method];
+  // undefined quando a rota não está no documento: a asserção falha com diff.
+  const op = (method: string, path: string) => doc.paths[path]?.[method];
 
   it('o /docs-json é igual ao openapi.json versionado na raiz do repositório', () => {
     const versioned = JSON.parse(
@@ -254,7 +264,7 @@ describe('Contrato OpenAPI (e2e)', () => {
     it.each(OPERATION_IDS)(
       '%s %s tem operationId %s',
       (method, path, operationId) => {
-        expect(op(method, path).operationId).toBe(operationId);
+        expect(op(method, path)?.operationId).toBe(operationId);
       },
     );
 

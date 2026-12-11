@@ -5,6 +5,7 @@ import { CLOCK } from '../src/common/clock/clock.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { FakeClock } from './support/fake-clock.js';
 import {
+  approveAsSeller,
   hoursFromNow,
   listingPayload,
   registerAndLogin,
@@ -83,12 +84,22 @@ describe('Appointments: prazos (e2e com FakeClock)', () => {
       .send({});
   }
 
-  /** Pedido para daqui a 72h (longe do início, para o prazo ser a janela de 24h). */
-  async function requested(user: TestUser = buyer): Promise<string> {
+  /**
+   * Pedido para daqui a 72h (longe do início, para o prazo ser a janela de
+   * 24h), ainda aguardando o vendedor.
+   */
+  async function awaitingSeller(user: TestUser = buyer): Promise<string> {
     const res = await requestAs(user, hoursFromNow(72, clock.now())).expect(
       201,
     );
     return res.body.id;
+  }
+
+  /** Pedido aprovado pelo vendedor agora: o prazo do avaliador começa agora. */
+  async function requested(user: TestUser = buyer): Promise<string> {
+    const id = await awaitingSeller(user);
+    await approveAsSeller(app, seller, id);
+    return id;
   }
 
   /** Nenhuma rota leva a AWAITING_PAYMENT: o estado é posto direto no banco. */
@@ -109,6 +120,48 @@ describe('Appointments: prazos (e2e com FakeClock)', () => {
     expect(saved).toMatchObject({ status: 'EXPIRED', endedBy: 'SYSTEM' });
     expect(saved.endedAt?.toISOString()).toBe(clock.now().toISOString());
   }
+
+  it('o pedido nasce com prazo de 24h para o vendedor', async () => {
+    const id = await awaitingSeller();
+
+    const saved = await prisma.appointment.findUniqueOrThrow({ where: { id } });
+
+    expect(saved.status).toBe('AWAITING_SELLER');
+    expect(saved.expiresAt?.toISOString()).toBe(
+      hoursFromNow(24, new Date(START)),
+    );
+  });
+
+  it('seller-accept 24h01 depois do pedido responde 409 "prazo expirou" e grava EXPIRED (endedBy SYSTEM)', async () => {
+    const id = await awaitingSeller();
+    clock.advanceMinutes(24 * 60 + 1);
+
+    const res = await act(seller, id, 'seller-accept').expect(409);
+
+    expect(res.body.message).toBe(EXPIRED_MESSAGE);
+    await expectExpiredBySystem(id);
+  });
+
+  it('seller-accept 23h59 depois do pedido aprova, e o prazo do avaliador é de 24h a partir da aprovação', async () => {
+    const id = await awaitingSeller();
+    clock.advanceMinutes(24 * 60 - 1);
+
+    const res = await act(seller, id, 'seller-accept').expect(200);
+
+    expect(res.body.status).toBe('REQUESTED');
+    expect(res.body.expiresAt).toBe(hoursFromNow(24, clock.now()));
+  });
+
+  it('o avaliador ainda aceita depois do prazo original do vendedor, dentro das 24h contadas da aprovação', async () => {
+    const id = await awaitingSeller();
+    clock.advanceHours(20);
+    await approveAsSeller(app, seller, id);
+    clock.advanceHours(5); // 25h depois do pedido, 5h depois da aprovação
+
+    const res = await act(inspector, id, 'accept').expect(200);
+
+    expect(res.body.status).toBe('ACCEPTED');
+  });
 
   it('accept 24h01 depois do pedido responde 409 "prazo expirou" e grava EXPIRED (endedBy SYSTEM)', async () => {
     const id = await requested();
@@ -156,6 +209,7 @@ describe('Appointments: prazos (e2e com FakeClock)', () => {
   it('24h01 depois do aceite, um pedido novo no mesmo horário é recusado na criação: 409 SLOT_UNAVAILABLE', async () => {
     const startsAt = hoursFromNow(72, clock.now());
     const first = await requestAs(buyer, startsAt).expect(201);
+    await approveAsSeller(app, seller, first.body.id);
     await act(inspector, first.body.id, 'accept').expect(200);
     clock.advanceMinutes(24 * 60 + 1);
     const other = await registerAndLogin(app, 'outro@x.com', 'Otto Comprador');
@@ -171,12 +225,14 @@ describe('Appointments: prazos (e2e com FakeClock)', () => {
     const first = await requestAs(buyer, hoursFromNow(72, clock.now())).expect(
       201,
     );
+    await approveAsSeller(app, seller, first.body.id);
     await act(inspector, first.body.id, 'accept').expect(200);
     clock.advanceMinutes(24 * 60 + 1);
     const other = await registerAndLogin(app, 'outro@x.com', 'Otto Comprador');
     const second = await requestAs(other, hoursFromNow(96, clock.now())).expect(
       201,
     );
+    await approveAsSeller(app, seller, second.body.id);
     // A criação recusaria o horário ocupado: ele é igualado direto no banco.
     const { startsAt, endsAt } = await prisma.appointment.findUniqueOrThrow({
       where: { id: first.body.id },
@@ -199,11 +255,13 @@ describe('Appointments: prazos (e2e com FakeClock)', () => {
   it('um AWAITING_PAYMENT vencido do mesmo avaliador não impede outro aceite no mesmo horário (o accept o expira)', async () => {
     const startsAt = hoursFromNow(72, clock.now());
     const first = await requestAs(buyer, startsAt).expect(201);
+    await approveAsSeller(app, seller, first.body.id);
     await act(inspector, first.body.id, 'accept').expect(200);
     await setAwaitingPayment(first.body.id);
     clock.advanceMinutes(31);
     const other = await registerAndLogin(app, 'outro@x.com', 'Otto Comprador');
     const second = await requestAs(other, startsAt).expect(201);
+    await approveAsSeller(app, seller, second.body.id);
 
     const res = await act(inspector, second.body.id, 'accept');
 

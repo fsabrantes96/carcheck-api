@@ -2,8 +2,11 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   NotFoundException,
 } from '@nestjs/common';
+import { attempt } from '../../test/support/attempt.js';
+import type { Attempt } from '../../test/support/attempt.js';
 import { rejectionCode } from '../../test/support/error-code.js';
 import { FakeClock } from '../../test/support/fake-clock.js';
 import {
@@ -181,7 +184,7 @@ describe('AppointmentsService.create', () => {
   }
 
   describe('caminho feliz', () => {
-    it('cria REQUESTED com valores congelados, vendedor copiado do anúncio, fim pela duração e prazo de 24h', async () => {
+    it('cria AWAITING_SELLER com valores congelados, vendedor copiado do anúncio, fim pela duração e prazo de 24h para o vendedor', async () => {
       await service.create('buyer', dto());
 
       expect(prisma.appointment.create).toHaveBeenCalledWith({
@@ -190,7 +193,7 @@ describe('AppointmentsService.create', () => {
           buyerId: 'buyer',
           sellerId: 'seller',
           inspectorUserId: 'inspector',
-          status: 'REQUESTED',
+          status: 'AWAITING_SELLER',
           startsAt: new Date('2030-01-03T12:00:00.000Z'),
           endsAt: new Date('2030-01-03T13:00:00.000Z'),
           expiresAt: new Date('2030-01-02T12:00:00.000Z'),
@@ -514,6 +517,7 @@ describe('AppointmentsService.create', () => {
           inspectorUserId: 'inspector',
           status: {
             in: [
+              'AWAITING_SELLER',
               'REQUESTED',
               'ACCEPTED',
               'AWAITING_PAYMENT',
@@ -704,6 +708,7 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
       sellerId: 'seller',
       inspectorUserId: 'inspector',
       status,
+      startsAt: new Date('2030-01-03T12:00:00.000Z'),
       expiresAt: EXPIRES,
       ...overrides,
     };
@@ -1102,6 +1107,282 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
 
         expect(prisma.$transaction).not.toHaveBeenCalled();
         expect(prisma.appointment.updateMany).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([
+      ['buyer', 'BUYER'],
+      ['inspector', 'INSPECTOR'],
+    ] as const)(
+      'cancel por %s em AWAITING_SELLER grava CANCELLED com endedBy %s',
+      async (user, actor) => {
+        prisma.appointment.findUnique.mockResolvedValue(
+          snapshot('AWAITING_SELLER'),
+        );
+
+        await expect(service.cancel('a1', user)).resolves.toBeDefined();
+        expect(lastWrite()).toEqual({
+          where: {
+            id: 'a1',
+            status: 'AWAITING_SELLER',
+            expiresAt: { gt: new Date(NOW) },
+          },
+          data: { status: 'CANCELLED', endedBy: actor, endedAt: new Date(NOW) },
+        });
+      },
+    );
+
+    it('o vendedor não cancela em AWAITING_SELLER: 409 INVALID_STATE (ele sai pela recusa)', async () => {
+      prisma.appointment.findUnique.mockResolvedValue(
+        snapshot('AWAITING_SELLER'),
+      );
+
+      expect(await rejectionCode(service.cancel('a1', 'seller'))).toBe(
+        'INVALID_STATE',
+      );
+      expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
+    });
+
+    it.each(['accept', 'decline'] as const)(
+      'o avaliador não pode %s em AWAITING_SELLER: 409 INVALID_STATE',
+      async (action) => {
+        prisma.appointment.findUnique.mockResolvedValue(
+          snapshot('AWAITING_SELLER'),
+        );
+
+        expect(await rejectionCode(call[action](service, 'inspector'))).toBe(
+          'INVALID_STATE',
+        );
+        expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  it('as ações leem o startsAt do agendamento (base do prazo da etapa seguinte)', async () => {
+    prisma.appointment.findUnique.mockResolvedValue(snapshot('REQUESTED'));
+
+    await service.decline('a1', 'inspector');
+
+    expect(prisma.appointment.findUnique).toHaveBeenCalledWith({
+      where: { id: 'a1' },
+      select: {
+        id: true,
+        buyerId: true,
+        sellerId: true,
+        inspectorUserId: true,
+        status: true,
+        startsAt: true,
+        expiresAt: true,
+      },
+    });
+  });
+
+  /** A última gravação (updateMany), ou undefined se não houve nenhuma. */
+  function lastWrite(): unknown {
+    return prisma.appointment.updateMany.mock.calls.at(-1)?.[0];
+  }
+
+  /** O resultado do attempt resumido: a exceção HTTP (tipo, status e corpo) ou o que foi lançado. */
+  function outcomeOf(result: Attempt<unknown>): unknown {
+    if (result.ok) return { ok: true };
+    const { error } = result;
+    return error instanceof HttpException
+      ? {
+          type: error.constructor.name,
+          status: error.getStatus(),
+          body: error.getResponse(),
+        }
+      : { thrown: String(error) };
+  }
+
+  describe('aprovação e recusa do vendedor (seller-accept, seller-decline)', () => {
+    // Os métodos são chamados pelo attempt: no commit test eles ainda não existem.
+    const sellerCall = {
+      acceptAsSeller: (s: AppointmentsService, user: string) =>
+        s.acceptAsSeller('a1', user),
+      declineAsSeller: (s: AppointmentsService, user: string) =>
+        s.declineAsSeller('a1', user),
+    };
+    const ACTIONS = Object.keys(sellerCall) as (keyof typeof sellerCall)[];
+
+    beforeEach(() => {
+      prisma.appointment.findUnique.mockResolvedValue(
+        snapshot('AWAITING_SELLER'),
+      );
+    });
+
+    it('a aprovação vai a REQUESTED com sellerAcceptedAt = agora e prazo do avaliador de 24h a partir da aprovação', async () => {
+      await attempt(() => sellerCall.acceptAsSeller(service, 'seller'));
+
+      expect((lastWrite() as { data?: unknown } | undefined)?.data).toEqual({
+        status: 'REQUESTED',
+        sellerAcceptedAt: new Date(NOW),
+        expiresAt: new Date('2030-01-02T12:00:00.000Z'),
+      });
+    });
+
+    it('na aprovação, o prazo do avaliador nunca passa do início da avaliação', async () => {
+      const startsAt = new Date('2030-01-01T20:00:00.000Z');
+      prisma.appointment.findUnique.mockResolvedValue(
+        snapshot('AWAITING_SELLER', { startsAt, expiresAt: startsAt }),
+      );
+
+      await attempt(() => sellerCall.acceptAsSeller(service, 'seller'));
+
+      expect((lastWrite() as { data?: unknown } | undefined)?.data).toEqual({
+        status: 'REQUESTED',
+        sellerAcceptedAt: new Date(NOW),
+        expiresAt: startsAt,
+      });
+    });
+
+    it('a recusa vai a DECLINED com endedBy SELLER e endedAt, sem sellerAcceptedAt', async () => {
+      await attempt(() => sellerCall.declineAsSeller(service, 'seller'));
+
+      expect((lastWrite() as { data?: unknown } | undefined)?.data).toEqual({
+        status: 'DECLINED',
+        endedBy: 'SELLER',
+        endedAt: new Date(NOW),
+      });
+    });
+
+    it.each(ACTIONS)(
+      '%s grava filtrando AWAITING_SELLER e o prazo do vendedor ainda não vencido',
+      async (action) => {
+        await attempt(() => sellerCall[action](service, 'seller'));
+
+        expect((lastWrite() as { where?: unknown } | undefined)?.where).toEqual(
+          {
+            id: 'a1',
+            status: 'AWAITING_SELLER',
+            expiresAt: { gt: new Date(NOW) },
+          },
+        );
+      },
+    );
+
+    it.each(ACTIONS)('%s devolve a resposta do vendedor', async (action) => {
+      expect(
+        await attempt(() => sellerCall[action](service, 'seller')),
+      ).toEqual({
+        ok: true,
+        value: expect.any(SellerAppointmentResponseDto),
+      });
+    });
+
+    it.each(ACTIONS)(
+      '%s não abre transação nem trava o perfil do avaliador (o agendamento não ocupa horário)',
+      async (action) => {
+        await attempt(() => sellerCall[action](service, 'seller'));
+
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+        expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['acceptAsSeller', 'buyer', 'Você não pode aprovar este agendamento'],
+      ['acceptAsSeller', 'inspector', 'Você não pode aprovar este agendamento'],
+      ['declineAsSeller', 'buyer', 'Você não pode recusar este agendamento'],
+      [
+        'declineAsSeller',
+        'inspector',
+        'Você não pode recusar este agendamento',
+      ],
+    ] as const)('%s por %s: 403 FORBIDDEN', async (action, user, message) => {
+      expect(
+        outcomeOf(await attempt(() => sellerCall[action](service, user))),
+      ).toEqual({
+        type: 'ForbiddenException',
+        status: 403,
+        body: { code: 'FORBIDDEN', message },
+      });
+      expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
+    });
+
+    it.each(ACTIONS)(
+      '%s: 404 APPOINTMENT_NOT_FOUND para quem não participa',
+      async (action) => {
+        expect(
+          outcomeOf(
+            await attempt(() => sellerCall[action](service, 'intruso')),
+          ),
+        ).toEqual({
+          type: 'NotFoundException',
+          status: 404,
+          body: {
+            code: 'APPOINTMENT_NOT_FOUND',
+            message: 'Agendamento não encontrado',
+          },
+        });
+      },
+    );
+
+    it.each(ACTIONS)(
+      '%s em REQUESTED (já aprovado): 409 INVALID_STATE',
+      async (action) => {
+        prisma.appointment.findUnique.mockResolvedValue(snapshot('REQUESTED'));
+
+        expect(
+          outcomeOf(await attempt(() => sellerCall[action](service, 'seller'))),
+        ).toEqual({
+          type: 'ConflictException',
+          status: 409,
+          body: {
+            code: 'INVALID_STATE',
+            message: 'Ação não permitida no estado atual',
+          },
+        });
+        expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(ACTIONS)(
+      '%s com o prazo do vendedor vencido: grava EXPIRED fora de transação e responde 409 APPOINTMENT_EXPIRED',
+      async (action) => {
+        clock.set('2030-01-02T12:00:00.000Z'); // exatamente no prazo: já venceu
+
+        expect(
+          outcomeOf(await attempt(() => sellerCall[action](service, 'seller'))),
+        ).toEqual({
+          type: 'ConflictException',
+          status: 409,
+          body: {
+            code: 'APPOINTMENT_EXPIRED',
+            message: 'O prazo para esta ação expirou',
+          },
+        });
+        expect(lastWrite()).toEqual({
+          where: {
+            id: 'a1',
+            status: 'AWAITING_SELLER',
+            expiresAt: { lte: new Date('2030-01-02T12:00:00.000Z') },
+          },
+          data: {
+            status: 'EXPIRED',
+            endedBy: 'SYSTEM',
+            endedAt: new Date('2030-01-02T12:00:00.000Z'),
+          },
+        });
+      },
+    );
+
+    it.each(ACTIONS)(
+      '%s: 409 STATE_CHANGED quando outra requisição mudou o estado',
+      async (action) => {
+        prisma.appointment.updateMany.mockResolvedValue({ count: 0 });
+
+        expect(
+          outcomeOf(await attempt(() => sellerCall[action](service, 'seller'))),
+        ).toEqual({
+          type: 'ConflictException',
+          status: 409,
+          body: {
+            code: 'STATE_CHANGED',
+            message:
+              'O agendamento mudou de estado; recarregue e tente novamente',
+          },
+        });
       },
     );
   });

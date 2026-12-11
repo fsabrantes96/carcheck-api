@@ -1,4 +1,4 @@
-import type { AppointmentStatus } from '../generated/prisma/client.js';
+import { AppointmentStatus } from '../generated/prisma/client.js';
 import {
   deadlineFor,
   dueWhere,
@@ -13,6 +13,7 @@ const farStart = new Date('2030-01-20T12:00:00.000Z');
 
 describe('deadlineFor', () => {
   it.each([
+    ['AWAITING_SELLER', '2030-01-02T12:00:00.000Z'],
     ['REQUESTED', '2030-01-02T12:00:00.000Z'],
     ['AWAITING_PAYMENT', '2030-01-01T12:30:00.000Z'],
   ] as const)(
@@ -22,7 +23,7 @@ describe('deadlineFor', () => {
     },
   );
 
-  it.each(['REQUESTED', 'AWAITING_PAYMENT'] as const)(
+  it.each(['AWAITING_SELLER', 'REQUESTED', 'AWAITING_PAYMENT'] as const)(
     '%s nunca passa do início da avaliação',
     (status) => {
       const soon = new Date('2030-01-01T12:10:00.000Z');
@@ -38,18 +39,8 @@ describe('deadlineFor', () => {
   });
 });
 
-const ALL_STATUSES: AppointmentStatus[] = [
-  'REQUESTED',
-  'ACCEPTED',
-  'AWAITING_PAYMENT',
-  'PAID',
-  'REPORT_SUBMITTED',
-  'DISPUTED',
-  'COMPLETED',
-  'DECLINED',
-  'CANCELLED',
-  'EXPIRED',
-];
+// Do enum gerado: um estado novo no schema entra aqui automaticamente.
+const ALL_STATUSES: AppointmentStatus[] = Object.values(AppointmentStatus);
 
 describe('EXPIRABLE_STATUSES', () => {
   it.each(ALL_STATUSES)(
@@ -70,21 +61,21 @@ describe('isDue', () => {
     expect(isDue('ACCEPTED', past, now)).toBe(false);
   });
 
-  it.each(['REQUESTED', 'AWAITING_PAYMENT'] as const)(
+  it.each(['AWAITING_SELLER', 'REQUESTED', 'AWAITING_PAYMENT'] as const)(
     '%s com prazo no passado está vencido',
     (status) => {
       expect(isDue(status, past, now)).toBe(true);
     },
   );
 
-  it.each(['REQUESTED', 'AWAITING_PAYMENT'] as const)(
+  it.each(['AWAITING_SELLER', 'REQUESTED', 'AWAITING_PAYMENT'] as const)(
     '%s com prazo exatamente agora está vencido (expiresAt <= agora)',
     (status) => {
       expect(isDue(status, new Date(now), now)).toBe(true);
     },
   );
 
-  it.each(['REQUESTED', 'AWAITING_PAYMENT'] as const)(
+  it.each(['AWAITING_SELLER', 'REQUESTED', 'AWAITING_PAYMENT'] as const)(
     '%s com prazo no futuro não está vencido',
     (status) => {
       expect(isDue(status, future, now)).toBe(false);
@@ -103,9 +94,9 @@ describe('isDue', () => {
 });
 
 describe('dueWhere', () => {
-  it('sem status, filtra os dois estados expiráveis com expiresAt <= agora', () => {
+  it('sem status, filtra os três estados expiráveis com expiresAt <= agora', () => {
     expect(dueWhere(now)).toEqual({
-      status: { in: ['REQUESTED', 'AWAITING_PAYMENT'] },
+      status: { in: ['AWAITING_SELLER', 'REQUESTED', 'AWAITING_PAYMENT'] },
       expiresAt: { lte: now },
     });
   });

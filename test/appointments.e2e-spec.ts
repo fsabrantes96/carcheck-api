@@ -4,9 +4,13 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { APPOINTMENT_OPEN_TRIPLET_INDEX } from '../src/appointments/appointments.constants.js';
 import { ErrorCode } from '../src/common/errors/error-code.js';
-import { isPgError } from '../src/common/prisma/prisma-errors.js';
+import {
+  isPgError,
+  isUniqueViolationOn,
+} from '../src/common/prisma/prisma-errors.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
+  approveAsSeller,
   ERROR_KEYS,
   hoursFromNow,
   inspectorProfilePayload,
@@ -124,6 +128,7 @@ describe('Appointments (e2e)', () => {
           startsAt: hoursFromNow(96),
         })
         .expect(201);
+      await approveAsSeller(app, seller, other.body.id);
 
       await request(app.getHttpServer())
         .post(`/appointments/${other.body.id}/accept`)
@@ -144,6 +149,7 @@ describe('Appointments (e2e)', () => {
       async (route) => {
         const listingId = await createListing();
         const created = await requestAppointment(listingId).expect(201);
+        expect(created.body.status).toBe('AWAITING_SELLER');
 
         await request(app.getHttpServer())
           .post(`/listings/${listingId}/${route}`)
@@ -161,6 +167,7 @@ describe('Appointments (e2e)', () => {
     it('DELETE (arquivar) também cancela os agendamentos em aberto (endedBy SELLER)', async () => {
       const listingId = await createListing();
       const created = await requestAppointment(listingId).expect(201);
+      expect(created.body.status).toBe('AWAITING_SELLER');
 
       await request(app.getHttpServer())
         .delete(`/listings/${listingId}`)
@@ -169,6 +176,24 @@ describe('Appointments (e2e)', () => {
 
       const saved = await prisma.appointment.findUniqueOrThrow({
         where: { id: created.body.id },
+      });
+      expect(saved).toMatchObject({ status: 'CANCELLED', endedBy: 'SELLER' });
+    });
+
+    it('pause cancela também um REQUESTED aprovado pelo vendedor (CANCELLED, endedBy SELLER)', async () => {
+      const listingId = await createListing();
+      const id = await requestedAppointment(listingId);
+      expect(
+        (await prisma.appointment.findUniqueOrThrow({ where: { id } })).status,
+      ).toBe('REQUESTED');
+
+      await request(app.getHttpServer())
+        .post(`/listings/${listingId}/pause`)
+        .set(auth(seller))
+        .expect(200);
+
+      const saved = await prisma.appointment.findUniqueOrThrow({
+        where: { id },
       });
       expect(saved).toMatchObject({ status: 'CANCELLED', endedBy: 'SELLER' });
     });
@@ -233,11 +258,22 @@ describe('Appointments (e2e)', () => {
         ]);
 
         expect([201, 404]).toContain(created.status);
+        if (created.status === 201)
+          expect(created.body.status, `rodada ${round}`).toBe(
+            'AWAITING_SELLER',
+          );
         expect(paused.status).toBe(200);
         const open = await prisma.appointment.count({
           where: {
             listingId,
-            status: { in: ['REQUESTED', 'ACCEPTED', 'AWAITING_PAYMENT'] },
+            status: {
+              in: [
+                'AWAITING_SELLER',
+                'REQUESTED',
+                'ACCEPTED',
+                'AWAITING_PAYMENT',
+              ],
+            },
           },
         });
         expect(
@@ -275,18 +311,77 @@ describe('Appointments (e2e)', () => {
       );
     });
 
-    it('recusa gravar um REQUESTED sem expiresAt, por SQL direto', async () => {
-      const id = await requestedAppointment();
+    it.each([
+      ['REQUESTED (aprovado pelo vendedor)', 'REQUESTED'],
+      ['AWAITING_SELLER', 'AWAITING_SELLER'],
+    ] as const)(
+      'recusa gravar um %s sem expiresAt, por SQL direto',
+      async (_label, status) => {
+        const id =
+          status === 'REQUESTED'
+            ? await requestedAppointment()
+            : await awaitingSellerAppointment();
+        expect(
+          (await prisma.appointment.findUniqueOrThrow({ where: { id } }))
+            .status,
+        ).toBe(status);
 
-      const error: unknown = await prisma.$executeRaw`
-        UPDATE "Appointment" SET "expiresAt" = NULL WHERE "id" = ${id}`.then(
-        () => null,
-        (reason: unknown) => reason,
+        const error: unknown = await prisma.$executeRaw`
+          UPDATE "Appointment" SET "expiresAt" = NULL WHERE "id" = ${id}`.then(
+          () => null,
+          (reason: unknown) => reason,
+        );
+
+        expect(isPgError(error, '23514')).toBe(true);
+        expect(inspect(error, { depth: 10 })).toContain(
+          'Appointment_expires_chk',
+        );
+      },
+    );
+  });
+
+  describe('banco: estado padrão e índice do trio em aberto', () => {
+    it('o status padrão da coluna é AWAITING_SELLER', async () => {
+      const [column] = await prisma.$queryRaw<{ column_default: string }[]>`
+        SELECT column_default FROM information_schema.columns
+        WHERE table_name = 'Appointment' AND column_name = 'status'`;
+
+      expect(column.column_default).toBe(
+        `'AWAITING_SELLER'::"AppointmentStatus"`,
       );
+    });
 
-      expect(isPgError(error, '23514')).toBe(true);
-      expect(inspect(error, { depth: 10 })).toContain(
-        'Appointment_expires_chk',
+    it(`${APPOINTMENT_OPEN_TRIPLET_INDEX} barra um segundo AWAITING_SELLER do mesmo comprador, anúncio e avaliador, gravado direto no banco`, async () => {
+      const id = await awaitingSellerAppointment();
+      const original = await prisma.appointment.findUniqueOrThrow({
+        where: { id },
+      });
+      expect(original.status).toBe('AWAITING_SELLER');
+
+      const error: unknown = await prisma.appointment
+        .create({
+          data: {
+            listingId: original.listingId,
+            buyerId: original.buyerId,
+            sellerId: original.sellerId,
+            inspectorUserId: original.inspectorUserId,
+            status: 'AWAITING_SELLER',
+            startsAt: new Date(original.startsAt.getTime() + 86_400_000),
+            endsAt: new Date(original.endsAt.getTime() + 86_400_000),
+            expiresAt: original.expiresAt,
+            priceCents: original.priceCents,
+            platformFeeBps: original.platformFeeBps,
+            platformFeeCents: original.platformFeeCents,
+            inspectorPayoutCents: original.inspectorPayoutCents,
+          },
+        })
+        .then(
+          () => null,
+          (reason: unknown) => reason,
+        );
+
+      expect(isUniqueViolationOn(error, APPOINTMENT_OPEN_TRIPLET_INDEX)).toBe(
+        true,
       );
     });
   });
@@ -375,7 +470,8 @@ describe('Appointments (e2e)', () => {
     return (res?.body as { code?: unknown } | undefined)?.code;
   }
   type Role = keyof typeof KEYS_BY_ROLE;
-  type Action = 'accept' | 'decline' | 'cancel';
+  type Action =
+    'accept' | 'decline' | 'cancel' | 'seller-accept' | 'seller-decline';
 
   function userFor(role: Role): TestUser {
     return { BUYER: buyer, SELLER: seller, INSPECTOR: inspector }[role];
@@ -415,11 +511,21 @@ describe('Appointments (e2e)', () => {
       .set(auth(user));
   }
 
-  async function requestedAppointment(listingId?: string): Promise<string> {
+  /** Pedido recém-criado: aguardando o vendedor (AWAITING_SELLER). */
+  async function awaitingSellerAppointment(
+    listingId?: string,
+  ): Promise<string> {
     const res = await requestAppointment(
       listingId ?? (await createListing()),
     ).expect(201);
     return (res.body as { id: string }).id;
+  }
+
+  /** Pedido aprovado pelo vendedor: aguardando o avaliador (REQUESTED). */
+  async function requestedAppointment(listingId?: string): Promise<string> {
+    const id = await awaitingSellerAppointment(listingId);
+    await approveAsSeller(app, seller, id);
+    return id;
   }
 
   async function acceptedAppointment(): Promise<string> {
@@ -439,14 +545,14 @@ describe('Appointments (e2e)', () => {
   }
 
   describe('fluxo feliz até ACCEPTED', () => {
-    it('o comprador cria o pedido: 201 no formato do comprador, REQUESTED e priceCents 15000', async () => {
+    it('o comprador cria o pedido: 201 no formato do comprador, AWAITING_SELLER e priceCents 15000', async () => {
       const listingId = await createListing();
 
       const res = await requestAppointment(listingId).expect(201);
 
       expect(res.body).toMatchObject({
         myRole: 'BUYER',
-        status: 'REQUESTED',
+        status: 'AWAITING_SELLER',
         priceCents: 15000,
         listing: {
           id: listingId,
@@ -752,6 +858,29 @@ describe('Appointments (e2e)', () => {
       },
     );
 
+    it.each(['BUYER', 'SELLER', 'INSPECTOR'] as const)(
+      '%s não vê o endereço completo em AWAITING_SELLER, só o bairro, a cidade e o estado (detalhe e listagem)',
+      async (role) => {
+        const user = userFor(role);
+        const id = await awaitingSellerAppointment();
+        expect(
+          (await prisma.appointment.findUniqueOrThrow({ where: { id } }))
+            .meetingAddress,
+        ).not.toBeNull();
+
+        const detail = (await getOne(user, id).expect(200)).body;
+        const [item] = (await list(user).expect(200)).body.items;
+
+        for (const body of [detail, item]) {
+          expect(body).toMatchObject({
+            status: 'AWAITING_SELLER',
+            meetingAddress: null,
+            meetingArea: AREA,
+          });
+        }
+      },
+    );
+
     describe('cópia feita no pedido', () => {
       const COPIED_ADDRESS =
         'Rua das Oficinas, 123, Galpão 2, Centro, Barretos - SP, CEP 14780-000';
@@ -761,9 +890,11 @@ describe('Appointments (e2e)', () => {
           201,
         );
         expect(created.body).toMatchObject({
+          status: 'AWAITING_SELLER',
           meetingAddress: null,
           meetingArea: AREA,
         });
+        await approveAsSeller(app, seller, created.body.id);
 
         const accepted = await act(inspector, created.body.id, 'accept').expect(
           200,
@@ -814,6 +945,201 @@ describe('Appointments (e2e)', () => {
 
       expect(res.headers['cache-control']).toBe('no-store');
     });
+  });
+
+  describe('aprovação do vendedor (AWAITING_SELLER)', () => {
+    it('o vendedor aprova: 200 no formato do vendedor, REQUESTED, só CANCEL disponível', async () => {
+      const id = await awaitingSellerAppointment();
+
+      const res = await act(seller, id, 'seller-accept').expect(200);
+
+      expect(res.body).toMatchObject({
+        id,
+        myRole: 'SELLER',
+        status: 'REQUESTED',
+        endedBy: null,
+        meetingAddress: null,
+        availableActions: ['CANCEL'],
+      });
+      expect(Object.keys(res.body).sort()).toEqual(KEYS_BY_ROLE.SELLER);
+    });
+
+    it('a aprovação grava sellerAcceptedAt no banco', async () => {
+      const id = await awaitingSellerAppointment();
+
+      await act(seller, id, 'seller-accept').expect(200);
+
+      const saved = await prisma.appointment.findUniqueOrThrow({
+        where: { id },
+      });
+      expect(saved.status).toBe('REQUESTED');
+      expect(
+        (saved as unknown as { sellerAcceptedAt: unknown }).sellerAcceptedAt,
+      ).toBeInstanceOf(Date);
+    });
+
+    it('depois da aprovação, o avaliador vê o pedido com aceitar, recusar e cancelar', async () => {
+      const id = await requestedAppointment();
+
+      const res = await getOne(inspector, id).expect(200);
+
+      expect(res.body.status).toBe('REQUESTED');
+      expect([...res.body.availableActions].sort()).toEqual([
+        'ACCEPT',
+        'CANCEL',
+        'DECLINE',
+      ]);
+    });
+
+    it('o vendedor recusa: 200 no formato do vendedor, DECLINED com endedBy SELLER e sem ações', async () => {
+      const id = await awaitingSellerAppointment();
+
+      const res = await act(seller, id, 'seller-decline').expect(200);
+
+      expect(res.body).toMatchObject({
+        id,
+        myRole: 'SELLER',
+        status: 'DECLINED',
+        endedBy: 'SELLER',
+        availableActions: [],
+      });
+    });
+
+    it('depois da recusa do vendedor, o comprador pode pedir de novo (mesmo anúncio e avaliador)', async () => {
+      const listingId = await createListing();
+      const id = await awaitingSellerAppointment(listingId);
+      await act(seller, id, 'seller-decline').expect(200);
+
+      const res = await requestAppointment(listingId, hoursFromNow(96));
+
+      expect(res.status).toBe(201);
+      expect(res.body.status).toBe('AWAITING_SELLER');
+    });
+
+    it.each([
+      ['SELLER', ['SELLER_ACCEPT', 'SELLER_DECLINE']],
+      ['BUYER', ['CANCEL']],
+      ['INSPECTOR', ['CANCEL']],
+    ] as const)(
+      'em AWAITING_SELLER, %s vê o pedido com exatamente as ações %j',
+      async (role, actions) => {
+        const id = await awaitingSellerAppointment();
+
+        const res = await getOne(userFor(role), id).expect(200);
+
+        expect(res.body.status).toBe('AWAITING_SELLER');
+        expect([...res.body.availableActions].sort()).toEqual(
+          [...actions].sort(),
+        );
+      },
+    );
+
+    it('o avaliador vê o pedido em AWAITING_SELLER na listagem', async () => {
+      const id = await awaitingSellerAppointment();
+
+      const res = await request(app.getHttpServer())
+        .get('/appointments')
+        .set(auth(inspector))
+        .expect(200);
+
+      expect(res.body.items).toHaveLength(1);
+      expect(res.body.items[0]).toMatchObject({
+        id,
+        myRole: 'INSPECTOR',
+        status: 'AWAITING_SELLER',
+        availableActions: ['CANCEL'],
+      });
+    });
+
+    it('?status=AWAITING_SELLER traz só os que aguardam o vendedor', async () => {
+      const waiting = await awaitingSellerAppointment();
+      const otherListing = await createListing();
+      await requestedAppointment(otherListing);
+
+      const res = await request(app.getHttpServer())
+        .get('/appointments')
+        .query({ status: 'AWAITING_SELLER' })
+        .set(auth(buyer))
+        .expect(200);
+
+      expect(res.body.total).toBe(1);
+      expect(res.body.items[0]).toMatchObject({
+        id: waiting,
+        status: 'AWAITING_SELLER',
+      });
+    });
+
+    it.each(['accept', 'decline'] as const)(
+      'o avaliador não pode %s em AWAITING_SELLER: 409 INVALID_STATE e nada muda',
+      async (action) => {
+        const id = await awaitingSellerAppointment();
+
+        const res = await act(inspector, id, action).expect(409);
+
+        expect(errorCode(res)).toBe(ErrorCode.INVALID_STATE);
+        expect(
+          (await prisma.appointment.findUniqueOrThrow({ where: { id } }))
+            .status,
+        ).toBe('AWAITING_SELLER');
+      },
+    );
+
+    it.each([
+      ['BUYER', 'BUYER'],
+      ['INSPECTOR', 'INSPECTOR'],
+    ] as const)(
+      '%s cancela em AWAITING_SELLER: CANCELLED com endedBy %s',
+      async (role, endedBy) => {
+        const id = await awaitingSellerAppointment();
+
+        const res = await act(userFor(role), id, 'cancel').expect(200);
+
+        expect(res.body).toMatchObject({ status: 'CANCELLED', endedBy });
+      },
+    );
+
+    it('o vendedor não cancela em AWAITING_SELLER: 409 INVALID_STATE (ele recusa)', async () => {
+      const id = await awaitingSellerAppointment();
+      expect((await getOne(seller, id).expect(200)).body.status).toBe(
+        'AWAITING_SELLER',
+      );
+
+      const res = await act(seller, id, 'cancel').expect(409);
+
+      expect(errorCode(res)).toBe(ErrorCode.INVALID_STATE);
+    });
+
+    it.each([
+      ['seller-accept', 'BUYER', 'Você não pode aprovar este agendamento'],
+      ['seller-accept', 'INSPECTOR', 'Você não pode aprovar este agendamento'],
+      ['seller-decline', 'BUYER', 'Você não pode recusar este agendamento'],
+      ['seller-decline', 'INSPECTOR', 'Você não pode recusar este agendamento'],
+    ] as const)(
+      '%s por %s: 403 FORBIDDEN e nada muda',
+      async (action, role, message) => {
+        const id = await awaitingSellerAppointment();
+
+        const res = await act(userFor(role), id, action).expect(403);
+
+        expect(errorCode(res)).toBe(ErrorCode.FORBIDDEN);
+        expect(res.body.message).toBe(message);
+        expect(
+          (await prisma.appointment.findUniqueOrThrow({ where: { id } }))
+            .status,
+        ).toBe('AWAITING_SELLER');
+      },
+    );
+
+    it.each(['seller-accept', 'seller-decline'] as const)(
+      '%s em REQUESTED (já aprovado): 409 INVALID_STATE',
+      async (action) => {
+        const id = await requestedAppointment();
+
+        const res = await act(seller, id, action).expect(409);
+
+        expect(errorCode(res)).toBe(ErrorCode.INVALID_STATE);
+      },
+    );
   });
 
   describe('POST /appointments: regras de confiança', () => {
@@ -971,6 +1297,7 @@ describe('Appointments (e2e)', () => {
         listingId,
         startsAt.toISOString(),
       ).expect(201);
+      await approveAsSeller(app, seller, taken.body.id);
       await act(inspector, taken.body.id, 'accept').expect(200);
 
       const res = await requestAppointment(
@@ -1045,7 +1372,13 @@ describe('Appointments (e2e)', () => {
       expect(Object.keys(res.body).sort()).toEqual(ERROR_KEYS);
     });
 
-    it.each(['accept', 'decline', 'cancel'] as const)(
+    it.each([
+      'accept',
+      'decline',
+      'cancel',
+      'seller-accept',
+      'seller-decline',
+    ] as const)(
       'terceiro (não participante) recebe 404 em %s e nada muda',
       async (action) => {
         const id = await requestedAppointment();
@@ -1135,6 +1468,8 @@ describe('Appointments (e2e)', () => {
           listingId,
           hoursFromNow(0.5, startsAt),
         ).expect(201);
+        await approveAsSeller(app, seller, first.body.id);
+        await approveAsSeller(app, seller, second.body.id);
 
         const responses = await Promise.all([
           act(inspector, first.body.id, 'accept'),
@@ -1170,6 +1505,11 @@ describe('Appointments (e2e)', () => {
       for (let round = 0; round < ROUNDS; round++) {
         await prisma.appointment.deleteMany();
         const id = await requestedAppointment(listingId);
+        expect(
+          (await prisma.appointment.findUniqueOrThrow({ where: { id } }))
+            .status,
+          `rodada ${round}`,
+        ).toBe('REQUESTED');
 
         const [accepted, cancelled] = await Promise.all([
           act(inspector, id, 'accept'),
@@ -1186,6 +1526,46 @@ describe('Appointments (e2e)', () => {
           endedBy: saved.endedBy,
         });
         const conflicts = [accepted, cancelled]
+          .filter((r) => r.status === 409)
+          .map(errorCode);
+        for (const code of conflicts)
+          expect(RACE_CODES, `rodada ${round}`).toContain(code);
+      }
+    });
+
+    it('aprovação do vendedor e cancelamento do comprador simultâneos: estado final coerente com quem venceu', async () => {
+      // O comprador pode cancelar um REQUESTED: se a aprovação terminar antes
+      // de o cancelamento ler, os dois dão 200 e o final é CANCELLED.
+      const allowed = [
+        { approve: 200, cancel: 409, final: 'REQUESTED', endedBy: null },
+        { approve: 409, cancel: 200, final: 'CANCELLED', endedBy: 'BUYER' },
+        { approve: 200, cancel: 200, final: 'CANCELLED', endedBy: 'BUYER' },
+      ];
+      const listingId = await createListing();
+      for (let round = 0; round < ROUNDS; round++) {
+        await prisma.appointment.deleteMany();
+        const id = await awaitingSellerAppointment(listingId);
+        expect(
+          (await prisma.appointment.findUniqueOrThrow({ where: { id } }))
+            .status,
+          `rodada ${round}`,
+        ).toBe('AWAITING_SELLER');
+
+        const [approved, cancelled] = await Promise.all([
+          act(seller, id, 'seller-accept'),
+          act(buyer, id, 'cancel'),
+        ]);
+
+        const saved = await prisma.appointment.findUniqueOrThrow({
+          where: { id },
+        });
+        expect(allowed, `rodada ${round}`).toContainEqual({
+          approve: approved.status,
+          cancel: cancelled.status,
+          final: saved.status,
+          endedBy: saved.endedBy,
+        });
+        const conflicts = [approved, cancelled]
           .filter((r) => r.status === 409)
           .map(errorCode);
         for (const code of conflicts)

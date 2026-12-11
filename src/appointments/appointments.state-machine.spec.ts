@@ -1,3 +1,4 @@
+import { attempt } from '../../test/support/attempt.js';
 import { AppointmentStatus } from '../generated/prisma/client.js';
 import {
   availableActions,
@@ -31,13 +32,24 @@ const WHO_CAN: Record<AppointmentAction, Actor[]> = {
   APPROVE: ['BUYER'],
   OPEN_DISPUTE: ['BUYER'],
   AUTO_RELEASE: ['SYSTEM'],
+  SELLER_ACCEPT: ['SELLER'],
+  SELLER_DECLINE: ['SELLER'],
 };
+
+/** Ações da aprovação do vendedor (seção 11 do desenho). */
+const SELLER_ACTIONS: AppointmentAction[] = ['SELLER_ACCEPT', 'SELLER_DECLINE'];
 
 /** Todas as transições permitidas, uma por linha: [ator, ação, de, para]. */
 const ALLOWED: [Actor, AppointmentAction, Status, Status][] = [
+  ['SELLER', 'SELLER_ACCEPT', 'AWAITING_SELLER', 'REQUESTED'],
+  ['SELLER', 'SELLER_DECLINE', 'AWAITING_SELLER', 'DECLINED'],
+
   ['INSPECTOR', 'ACCEPT', 'REQUESTED', 'ACCEPTED'],
   ['INSPECTOR', 'DECLINE', 'REQUESTED', 'DECLINED'],
 
+  // O vendedor não cancela em AWAITING_SELLER: ele sai pela recusa.
+  ['BUYER', 'CANCEL', 'AWAITING_SELLER', 'CANCELLED'],
+  ['INSPECTOR', 'CANCEL', 'AWAITING_SELLER', 'CANCELLED'],
   ['BUYER', 'CANCEL', 'REQUESTED', 'CANCELLED'],
   ['BUYER', 'CANCEL', 'ACCEPTED', 'CANCELLED'],
   ['BUYER', 'CANCEL', 'AWAITING_PAYMENT', 'CANCELLED'],
@@ -48,6 +60,7 @@ const ALLOWED: [Actor, AppointmentAction, Status, Status][] = [
   ['INSPECTOR', 'CANCEL', 'ACCEPTED', 'CANCELLED'],
   ['INSPECTOR', 'CANCEL', 'AWAITING_PAYMENT', 'CANCELLED'],
 
+  ['SYSTEM', 'EXPIRE', 'AWAITING_SELLER', 'EXPIRED'],
   ['SYSTEM', 'EXPIRE', 'REQUESTED', 'EXPIRED'],
   ['SYSTEM', 'EXPIRE', 'AWAITING_PAYMENT', 'EXPIRED'],
 
@@ -94,10 +107,10 @@ const MATRIX: [Actor, AppointmentAction, Status, Expected][] = ACTORS.flatMap(
 
 describe('máquina de estados do agendamento', () => {
   describe('consistência da especificação escrita no teste', () => {
-    it('cobre 4 atores × 10 ações × 10 estados = 400 combinações', () => {
-      expect(ACTIONS).toHaveLength(10);
-      expect(STATUSES).toHaveLength(10);
-      expect(MATRIX).toHaveLength(400);
+    it('cobre 4 atores × 12 ações × 11 estados = 528 combinações', () => {
+      expect(ACTIONS).toHaveLength(12);
+      expect(STATUSES).toHaveLength(11);
+      expect(MATRIX).toHaveLength(528);
     });
 
     it('toda linha permitida usa um ator que pode executar a ação', () => {
@@ -109,15 +122,20 @@ describe('máquina de estados do agendamento', () => {
   });
 
   describe('decide(): matriz completa', () => {
+    /** Linhas das ações que já existiam antes da aprovação do vendedor. */
+    const ROWS = MATRIX.filter(
+      ([, action]) => !SELLER_ACTIONS.includes(action),
+    );
+
     it.each(
-      MATRIX.filter(
+      ROWS.filter(
         ([, , , e]) => e !== 'FORBIDDEN_ACTOR' && e !== 'INVALID_STATE',
       ),
     )('%s %s em %s → %s', (actor, action, status, expected) => {
       expect(decide(actor, action, status)).toEqual({ ok: true, to: expected });
     });
 
-    it.each(MATRIX.filter(([, , , e]) => e === 'FORBIDDEN_ACTOR'))(
+    it.each(ROWS.filter(([, , , e]) => e === 'FORBIDDEN_ACTOR'))(
       '%s não pode %s (em %s): FORBIDDEN_ACTOR',
       (actor, action, status) => {
         expect(decide(actor, action, status)).toEqual({
@@ -127,7 +145,7 @@ describe('máquina de estados do agendamento', () => {
       },
     );
 
-    it.each(MATRIX.filter(([, , , e]) => e === 'INVALID_STATE'))(
+    it.each(ROWS.filter(([, , , e]) => e === 'INVALID_STATE'))(
       '%s %s em %s: INVALID_STATE',
       (actor, action, status) => {
         expect(decide(actor, action, status)).toEqual({
@@ -136,20 +154,38 @@ describe('máquina de estados do agendamento', () => {
         });
       },
     );
+
+    it.each(MATRIX.filter(([, action]) => SELLER_ACTIONS.includes(action)))(
+      '%s %s em %s → %s (ações do vendedor)',
+      async (actor, action, status, expected) => {
+        const decision =
+          expected === 'FORBIDDEN_ACTOR' || expected === 'INVALID_STATE'
+            ? { ok: false, reason: expected }
+            : { ok: true, to: expected };
+
+        expect(await attempt(() => decide(actor, action, status))).toEqual({
+          ok: true,
+          value: decision,
+        });
+      },
+    );
   });
 
   describe('estados finais e só declarados', () => {
     it.each(['COMPLETED', 'DECLINED', 'CANCELLED', 'EXPIRED'] as Status[])(
       '%s é final: nenhuma ação de nenhum ator sai dele',
-      (status) => {
-        const exits = ACTORS.flatMap((actor) =>
-          ACTIONS.filter((action) => decide(actor, action, status).ok),
+      async (status) => {
+        // ACTIONS inclui as ações do vendedor: decide passa pelo attempt.
+        const exits = await attempt(() =>
+          ACTORS.flatMap((actor) =>
+            ACTIONS.filter((action) => decide(actor, action, status).ok),
+          ),
         );
-        expect(exits).toEqual([]);
+        expect(exits).toEqual({ ok: true, value: [] });
       },
     );
 
-    it('com as ações que têm rota (e a expiração do sistema), a partir de REQUESTED só se alcança REQUESTED, ACCEPTED, DECLINED, CANCELLED e EXPIRED (nunca AWAITING_PAYMENT)', () => {
+    it('com as ações que têm rota (e a expiração do sistema), a partir de AWAITING_SELLER só se alcança AWAITING_SELLER, REQUESTED, ACCEPTED, DECLINED, CANCELLED e EXPIRED (nunca AWAITING_PAYMENT)', () => {
       const actions: [Actor, AppointmentAction][] = [
         ...(['BUYER', 'SELLER', 'INSPECTOR'] as Actor[]).flatMap((actor) =>
           ROUTE_ACTIONS.map((action): [Actor, AppointmentAction] => [
@@ -159,8 +195,8 @@ describe('máquina de estados do agendamento', () => {
         ),
         ['SYSTEM', 'EXPIRE'],
       ];
-      const reached = new Set<Status>(['REQUESTED']);
-      const queue: Status[] = ['REQUESTED'];
+      const reached = new Set<Status>(['AWAITING_SELLER']);
+      const queue: Status[] = ['AWAITING_SELLER'];
       while (queue.length > 0) {
         const current = queue.shift() as Status;
         for (const [actor, action] of actions) {
@@ -173,21 +209,33 @@ describe('máquina de estados do agendamento', () => {
       }
 
       expect([...reached].sort()).toEqual(
-        ['ACCEPTED', 'CANCELLED', 'DECLINED', 'EXPIRED', 'REQUESTED'].sort(),
+        [
+          'ACCEPTED',
+          'AWAITING_SELLER',
+          'CANCELLED',
+          'DECLINED',
+          'EXPIRED',
+          'REQUESTED',
+        ].sort(),
       );
     });
 
-    it('as rotas desta versão são exatamente accept, decline e cancel', () => {
+    it('as rotas desta versão são exatamente accept, decline, cancel, seller-accept e seller-decline', () => {
       expect([...ROUTE_ACTIONS].sort()).toEqual([
         'ACCEPT',
         'CANCEL',
         'DECLINE',
+        'SELLER_ACCEPT',
+        'SELLER_DECLINE',
       ]);
     });
   });
 
   describe('availableActions()', () => {
     it.each([
+      ['SELLER', 'AWAITING_SELLER', ['SELLER_ACCEPT', 'SELLER_DECLINE']],
+      ['INSPECTOR', 'AWAITING_SELLER', ['CANCEL']],
+      ['BUYER', 'AWAITING_SELLER', ['CANCEL']],
       ['INSPECTOR', 'REQUESTED', ['ACCEPT', 'DECLINE', 'CANCEL']],
       ['BUYER', 'REQUESTED', ['CANCEL']],
       ['SELLER', 'REQUESTED', ['CANCEL']],

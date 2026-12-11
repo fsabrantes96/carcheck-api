@@ -5,6 +5,7 @@ import type { App } from 'supertest/types.js';
 import type { ErrorCode } from '../src/common/errors/error-code.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
+  approveAsSeller,
   ERROR_KEYS,
   hoursFromNow,
   inspectorProfilePayload,
@@ -347,6 +348,7 @@ describe('Codes de domínio (e2e)', () => {
     it('SLOT_UNAVAILABLE: horário do avaliador já ocupado (checagem na criação)', async () => {
       const listingId = await createListing();
       const first = await requestAppointment(listingId).expect(201);
+      await approveAsSeller(app, seller, first.body.id);
       await act(inspector, first.body.id, 'accept').expect(200);
       const otherBuyer = await registerAndLogin(app, 'outro@x.com', 'Olga');
 
@@ -367,6 +369,8 @@ describe('Codes de domínio (e2e)', () => {
       const second = await requestAppointment(listingId, otherBuyer).expect(
         201,
       );
+      await approveAsSeller(app, seller, first.body.id);
+      await approveAsSeller(app, seller, second.body.id);
       await act(inspector, first.body.id, 'accept').expect(200);
 
       const res = await act(inspector, second.body.id, 'accept');
@@ -382,6 +386,7 @@ describe('Codes de domínio (e2e)', () => {
     it('INSPECTOR_NOT_VERIFIED: aceitar com o perfil não verificado', async () => {
       const listingId = await createListing();
       const created = await requestAppointment(listingId).expect(201);
+      await approveAsSeller(app, seller, created.body.id);
       await prisma.inspectorProfile.update({
         where: { id: inspector.profileId },
         data: { verified: false },
@@ -416,6 +421,7 @@ describe('Codes de domínio (e2e)', () => {
       it('APPOINTMENT_EXPIRED: "O prazo para esta ação expirou"', async () => {
         const listingId = await createListing();
         const created = await requestAppointment(listingId).expect(201);
+        await approveAsSeller(app, seller, created.body.id);
         await prisma.appointment.update({
           where: { id: created.body.id },
           data: { expiresAt: new Date(Date.now() - 60_000) },
