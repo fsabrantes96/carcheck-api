@@ -728,7 +728,7 @@ describe('Appointments (e2e)', () => {
     }
 
     it.each(['BUYER', 'SELLER', 'INSPECTOR'] as const)(
-      '%s vê só o bairro, a cidade e o estado no pedido, o endereço completo depois do aceite e de novo só o bairro depois do cancelamento',
+      '%s vê só o bairro, a cidade e o estado no pedido, o endereço completo depois do aceite e de novo só o bairro, a cidade e o estado depois do cancelamento',
       async (role) => {
         const user = userFor(role);
         const id = await requestedWithPlace();
