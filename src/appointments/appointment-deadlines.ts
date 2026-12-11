@@ -48,8 +48,9 @@ export function isDue(
 /**
  * Filtro do Prisma para os vencidos. `status` restringe os estados (um só ou
  * uma lista); o padrão são todos os que têm prazo. Só aceita estados de
- * `EXPIRABLE_STATUSES`: qualquer outro (PAID, posteriores, finais) lança
- * RangeError, para nenhuma chamada expirar dinheiro retido por engano.
+ * `EXPIRABLE_STATUSES`: qualquer outro (ACCEPTED, PAID, posteriores, finais)
+ * lança RangeError, para nenhuma chamada expirar por engano um agendamento
+ * confirmado nem dinheiro retido.
  */
 export function dueWhere(
   now: Date,
