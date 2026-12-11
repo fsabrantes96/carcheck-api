@@ -265,6 +265,27 @@ describe('Inspectors (e2e)', () => {
       });
     });
 
+    it('PATCH com city, state e address mantém o perfil verificado', async () => {
+      const id = await createWithAddress();
+      await prisma.inspectorProfile.update({
+        where: { id },
+        data: { verified: true },
+      });
+
+      const res = await patch({
+        city: 'Ribeirão Preto',
+        state: 'SP',
+        address: { ...inspectorAddressPayload, street: 'Avenida Nova' },
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.verified).toBe(true);
+      const saved = await prisma.inspectorProfile.findUniqueOrThrow({
+        where: { id },
+      });
+      expect(saved.verified).toBe(true);
+    });
+
     it('PATCH sem address mantém o endereço', async () => {
       await createWithAddress();
 
