@@ -390,7 +390,7 @@ describe('AppointmentsService.create', () => {
       expect(prisma.appointment.create).not.toHaveBeenCalled();
     });
 
-    it('a checagem branda considera PAID sempre ocupado e ACCEPTED/AWAITING_PAYMENT só se ainda não venceram', async () => {
+    it('a checagem branda considera ACCEPTED e PAID sempre ocupados e AWAITING_PAYMENT só se ainda não venceu', async () => {
       await service.create('buyer', dto());
 
       expect(prisma.appointment.findFirst).toHaveBeenCalledWith({
@@ -399,9 +399,9 @@ describe('AppointmentsService.create', () => {
           startsAt: { lt: new Date('2030-01-03T13:00:00.000Z') },
           endsAt: { gt: new Date('2030-01-03T12:00:00.000Z') },
           OR: [
-            { status: 'PAID' },
+            { status: { in: ['ACCEPTED', 'PAID'] } },
             {
-              status: { in: ['ACCEPTED', 'AWAITING_PAYMENT'] },
+              status: { in: ['AWAITING_PAYMENT'] },
               expiresAt: { gt: new Date(NOW) },
             },
           ],
@@ -595,7 +595,7 @@ describe('AppointmentsService.list e findOne', () => {
   });
 });
 
-describe('AppointmentsService: ações (accept, decline, confirm, cancel)', () => {
+describe('AppointmentsService: ações (accept, decline, cancel)', () => {
   let prisma: PrismaMock;
   let clock: FakeClock;
   let service: AppointmentsService;
@@ -636,8 +636,6 @@ describe('AppointmentsService: ações (accept, decline, confirm, cancel)', () =
   const call = {
     accept: (s: AppointmentsService, user: string) => s.accept('a1', user),
     decline: (s: AppointmentsService, user: string) => s.decline('a1', user),
-    confirm: (s: AppointmentsService, user: string) =>
-      s.confirm('a1', user, { meetingAddress: 'Rua A, 10' }),
     cancel: (s: AppointmentsService, user: string) => s.cancel('a1', user),
   };
 
@@ -645,7 +643,6 @@ describe('AppointmentsService: ações (accept, decline, confirm, cancel)', () =
   const valid = [
     ['accept', 'inspector', 'REQUESTED'],
     ['decline', 'inspector', 'REQUESTED'],
-    ['confirm', 'seller', 'ACCEPTED'],
     ['cancel', 'buyer', 'AWAITING_PAYMENT'],
   ] as const;
 
@@ -678,10 +675,10 @@ describe('AppointmentsService: ações (accept, decline, confirm, cancel)', () =
     });
 
     it('estado mudou antes da gravação: STATE_CHANGED', async () => {
-      prisma.appointment.findUnique.mockResolvedValue(snapshot('ACCEPTED'));
+      prisma.appointment.findUnique.mockResolvedValue(snapshot('REQUESTED'));
       prisma.appointment.updateMany.mockResolvedValue({ count: 0 });
 
-      expect(await rejectionCode(call.confirm(service, 'seller'))).toBe(
+      expect(await rejectionCode(call.decline(service, 'inspector'))).toBe(
         'STATE_CHANGED',
       );
     });
@@ -725,12 +722,8 @@ describe('AppointmentsService: ações (accept, decline, confirm, cancel)', () =
       ['accept', 'buyer', 'Você não pode aceitar este agendamento'],
       ['accept', 'seller', 'Você não pode aceitar este agendamento'],
       ['decline', 'seller', 'Você não pode recusar este agendamento'],
-      ['confirm', 'inspector', 'Você não pode confirmar este agendamento'],
-      ['confirm', 'buyer', 'Você não pode confirmar este agendamento'],
     ] as const)('%s por %s: 403', async (action, user, message) => {
-      prisma.appointment.findUnique.mockResolvedValue(
-        snapshot(action === 'confirm' ? 'ACCEPTED' : 'REQUESTED'),
-      );
+      prisma.appointment.findUnique.mockResolvedValue(snapshot('REQUESTED'));
 
       const promise = call[action](service, user);
 
@@ -753,7 +746,6 @@ describe('AppointmentsService: ações (accept, decline, confirm, cancel)', () =
     it.each([
       ['accept', 'inspector', 'ACCEPTED'],
       ['decline', 'inspector', 'CANCELLED'],
-      ['confirm', 'seller', 'REQUESTED'],
       ['cancel', 'buyer', 'PAID'],
       ['cancel', 'seller', 'EXPIRED'],
     ] as const)(
@@ -829,6 +821,33 @@ describe('AppointmentsService: ações (accept, decline, confirm, cancel)', () =
         });
       },
     );
+
+    it('cancel em ACCEPTED com o antigo prazo vencido cancela, sem gravar EXPIRED', async () => {
+      prisma.appointment.findUnique.mockResolvedValue(snapshot('ACCEPTED'));
+      clock.set('2030-01-03T12:00:00.000Z'); // um dia depois do prazo antigo
+
+      const result: unknown = await call.cancel(service, 'buyer').then(
+        (response: unknown) => response,
+        (error: unknown) => error,
+      );
+
+      expect(result).toBeInstanceOf(BuyerAppointmentResponseDto);
+      expect(prisma.appointment.updateMany).toHaveBeenCalledTimes(1);
+      expect(mainWrite().data).toMatchObject({
+        status: 'CANCELLED',
+        endedBy: 'BUYER',
+      });
+    });
+
+    it('cancel em ACCEPTED grava filtrando só o estado lido, sem prazo', async () => {
+      prisma.appointment.findUnique.mockResolvedValue(
+        snapshot('ACCEPTED', { expiresAt: null }),
+      );
+
+      await call.cancel(service, 'buyer');
+
+      expect(mainWrite().where).toEqual({ id: 'a1', status: 'ACCEPTED' });
+    });
   });
 
   describe('accept', () => {
@@ -836,27 +855,13 @@ describe('AppointmentsService: ações (accept, decline, confirm, cancel)', () =
       prisma.appointment.findUnique.mockResolvedValue(snapshot('REQUESTED'));
     });
 
-    it('vai a ACCEPTED com acceptedAt e novo prazo de 24h para o vendedor', async () => {
+    it('vai a ACCEPTED com acceptedAt e sem prazo (expiresAt null)', async () => {
       await service.accept('a1', 'inspector');
 
       expect(mainWrite().data).toEqual({
         status: 'ACCEPTED',
         acceptedAt: new Date(NOW),
-        expiresAt: new Date('2030-01-02T12:00:00.000Z'),
-      });
-    });
-
-    it('o novo prazo não passa do início da avaliação', async () => {
-      prisma.appointment.findUnique.mockResolvedValue(
-        snapshot('REQUESTED', {
-          startsAt: new Date('2030-01-01T20:00:00.000Z'),
-        }),
-      );
-
-      await service.accept('a1', 'inspector');
-
-      expect(mainWrite().data).toMatchObject({
-        expiresAt: new Date('2030-01-01T20:00:00.000Z'),
+        expiresAt: null,
       });
     });
 
@@ -872,7 +877,7 @@ describe('AppointmentsService: ações (accept, decline, confirm, cancel)', () =
       expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
     });
 
-    it('na mesma transação, expira antes os ACCEPTED e AWAITING_PAYMENT vencidos do mesmo avaliador (nunca PAID)', async () => {
+    it('na mesma transação, expira antes os AWAITING_PAYMENT vencidos do mesmo avaliador (nunca ACCEPTED nem PAID)', async () => {
       await service.accept('a1', 'inspector');
 
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
@@ -880,7 +885,7 @@ describe('AppointmentsService: ações (accept, decline, confirm, cancel)', () =
       expect(prisma.appointment.updateMany.mock.calls[0][0]).toEqual({
         where: {
           inspectorUserId: 'inspector',
-          status: { in: ['ACCEPTED', 'AWAITING_PAYMENT'] },
+          status: { in: ['AWAITING_PAYMENT'] },
           expiresAt: { lte: new Date(NOW) },
         },
         data: { status: 'EXPIRED', endedBy: 'SYSTEM', endedAt: new Date(NOW) },
@@ -959,7 +964,7 @@ describe('AppointmentsService: ações (accept, decline, confirm, cancel)', () =
     });
   });
 
-  describe('decline, confirm e cancel', () => {
+  describe('decline e cancel', () => {
     it('decline vai a DECLINED com endedBy INSPECTOR e endedAt', async () => {
       prisma.appointment.findUnique.mockResolvedValue(snapshot('REQUESTED'));
 
@@ -971,61 +976,6 @@ describe('AppointmentsService: ações (accept, decline, confirm, cancel)', () =
         endedAt: new Date(NOW),
       });
       expect(result).toBeInstanceOf(InspectorAppointmentResponseDto);
-    });
-
-    it('confirm vai a AWAITING_PAYMENT com o endereço, confirmedAt e prazo de 30 min', async () => {
-      prisma.appointment.findUnique.mockResolvedValue(snapshot('ACCEPTED'));
-
-      const result = await service.confirm('a1', 'seller', {
-        meetingAddress: 'Rua A, 10',
-      });
-
-      expect(mainWrite().data).toEqual({
-        status: 'AWAITING_PAYMENT',
-        meetingAddress: 'Rua A, 10',
-        confirmedAt: new Date(NOW),
-        expiresAt: new Date('2030-01-01T12:30:00.000Z'),
-      });
-      expect(result).toBeInstanceOf(SellerAppointmentResponseDto);
-    });
-
-    it('confirm trava o perfil do avaliador com SELECT ... FOR NO KEY UPDATE na transação, antes de gravar', async () => {
-      // O confirm mantém a linha no conjunto da exclusion constraint; sem o
-      // lock, um accept sobreposto do mesmo avaliador pode fechar um ciclo com
-      // ele na checagem da constraint (deadlock 40P01, risco 83). Mesmo desvio
-      // do teste do accept: um tx separado do prisma, para provar qual cliente
-      // roda o lock e a gravação.
-      prisma.appointment.findUnique.mockResolvedValue(snapshot('ACCEPTED'));
-      const tx = setupPrisma();
-      tx.$queryRaw.mockResolvedValue([]);
-      prisma.$transaction.mockImplementation(
-        (fn: (client: PrismaMock) => Promise<unknown>) => fn(tx),
-      );
-
-      await service.confirm('a1', 'seller', { meetingAddress: 'Rua A, 10' });
-
-      // Uma transação só: em duas, o lock seria solto no commit da primeira.
-      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-      // Primeira instrução: nenhuma leitura pelo tx antes (ou depois) do lock.
-      expect(tx.appointment.findUnique).not.toHaveBeenCalled();
-      expect(tx.appointment.findFirst).not.toHaveBeenCalled();
-      expect(tx.inspectorProfile.findUnique).not.toHaveBeenCalled();
-      expect(tx.inspectorProfile.findFirst).not.toHaveBeenCalled();
-      expect(prisma.$queryRaw).not.toHaveBeenCalled();
-      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
-      const [strings, ...values] = tx.$queryRaw.mock.calls[0] as [
-        TemplateStringsArray,
-        ...unknown[],
-      ];
-      expect(strings.join('?')).toMatch(
-        /FROM "InspectorProfile" WHERE "userId" = \?\s+FOR NO KEY UPDATE\s*$/,
-      );
-      expect(values).toEqual(['inspector']);
-      expect(tx.appointment.updateMany).toHaveBeenCalledTimes(1);
-      expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
-      const [lockOrder] = tx.$queryRaw.mock.invocationCallOrder;
-      const [writeOrder] = tx.appointment.updateMany.mock.invocationCallOrder;
-      expect(lockOrder).toBeLessThan(writeOrder);
     });
 
     it.each([

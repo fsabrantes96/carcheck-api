@@ -1,8 +1,10 @@
+import { inspect } from 'node:util';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { APPOINTMENT_OPEN_TRIPLET_INDEX } from '../src/appointments/appointments.constants.js';
 import { ErrorCode } from '../src/common/errors/error-code.js';
+import { isPgError } from '../src/common/prisma/prisma-errors.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   ERROR_KEYS,
@@ -171,6 +173,22 @@ describe('Appointments (e2e)', () => {
       expect(saved).toMatchObject({ status: 'CANCELLED', endedBy: 'SELLER' });
     });
 
+    it('pause cancela também um agendamento ACCEPTED (CANCELLED, endedBy SELLER)', async () => {
+      const listingId = await createListing();
+      const id = await requestedAppointment(listingId);
+      await act(inspector, id, 'accept').expect(200);
+
+      await request(app.getHttpServer())
+        .post(`/listings/${listingId}/pause`)
+        .set(auth(seller))
+        .expect(200);
+
+      const saved = await prisma.appointment.findUniqueOrThrow({
+        where: { id },
+      });
+      expect(saved).toMatchObject({ status: 'CANCELLED', endedBy: 'SELLER' });
+    });
+
     it('responde 409 e não muda nada quando há agendamento PAID', async () => {
       const listingId = await createListing();
       const created = await requestAppointment(listingId).expect(201);
@@ -239,6 +257,25 @@ describe('Appointments (e2e)', () => {
     });
   });
 
+  describe('CHECK Appointment_expires_chk (banco)', () => {
+    it('recusa gravar um ACCEPTED com expiresAt preenchido, por SQL direto', async () => {
+      const id = await requestedAppointment();
+
+      const error: unknown = await prisma.$executeRaw`
+        UPDATE "Appointment"
+        SET "status" = 'ACCEPTED', "expiresAt" = "startsAt"
+        WHERE "id" = ${id}`.then(
+        () => null,
+        (reason: unknown) => reason,
+      );
+
+      expect(isPgError(error, '23514')).toBe(true);
+      expect(inspect(error, { depth: 10 })).toContain(
+        'Appointment_expires_chk',
+      );
+    });
+  });
+
   // Helpers dos blocos abaixo.
 
   const ADDRESS = 'Rua das Flores, 123, Boituva/SP';
@@ -283,7 +320,7 @@ describe('Appointments (e2e)', () => {
     return (res?.body as { code?: unknown } | undefined)?.code;
   }
   type Role = keyof typeof KEYS_BY_ROLE;
-  type Action = 'accept' | 'decline' | 'confirm' | 'cancel';
+  type Action = 'accept' | 'decline' | 'cancel';
 
   function userFor(role: Role): TestUser {
     return { BUYER: buyer, SELLER: seller, INSPECTOR: inspector }[role];
@@ -310,11 +347,11 @@ describe('Appointments (e2e)', () => {
       .send({ listingId, inspectorProfileId, startsAt });
   }
 
-  function act(user: TestUser, id: string, action: Action, body: object = {}) {
+  function act(user: TestUser, id: string, action: Action) {
     return request(app.getHttpServer())
       .post(`/appointments/${id}/${action}`)
       .set(auth(user))
-      .send(body);
+      .send({});
   }
 
   function getOne(user: TestUser, id: string) {
@@ -336,12 +373,6 @@ describe('Appointments (e2e)', () => {
     return id;
   }
 
-  async function awaitingPaymentAppointment(): Promise<string> {
-    const id = await acceptedAppointment();
-    await act(seller, id, 'confirm', { meetingAddress: ADDRESS }).expect(200);
-    return id;
-  }
-
   function expectNoUserIds(body: unknown): void {
     const json = JSON.stringify(body);
     expect(json).not.toContain('"buyerId"');
@@ -352,7 +383,7 @@ describe('Appointments (e2e)', () => {
     expect(json).not.toContain(inspector.id);
   }
 
-  describe('fluxo feliz até AWAITING_PAYMENT', () => {
+  describe('fluxo feliz até ACCEPTED', () => {
     it('o comprador cria o pedido: 201 no formato do comprador, REQUESTED e priceCents 15000', async () => {
       const listingId = await createListing();
 
@@ -394,36 +425,44 @@ describe('Appointments (e2e)', () => {
       expect(Object.keys(res.body).sort()).toEqual(KEYS_BY_ROLE.INSPECTOR);
     });
 
-    it('o vendedor confirma: 200 no formato do vendedor, AWAITING_PAYMENT e endereço sem espaços nas pontas', async () => {
-      const id = await acceptedAppointment();
+    it('o aceite confirma o agendamento sem prazo: expiresAt null na resposta e no banco', async () => {
+      const id = await requestedAppointment();
 
-      const res = await act(seller, id, 'confirm', {
-        meetingAddress: `   ${ADDRESS}   `,
-      }).expect(200);
+      const res = await act(inspector, id, 'accept').expect(200);
 
-      expect(res.body).toMatchObject({
-        myRole: 'SELLER',
-        status: 'AWAITING_PAYMENT',
-        meetingAddress: ADDRESS,
-      });
-      expect(Object.keys(res.body).sort()).toEqual(KEYS_BY_ROLE.SELLER);
+      expect(res.body.expiresAt).toBeNull();
       const saved = await prisma.appointment.findUniqueOrThrow({
         where: { id },
       });
-      expect(saved.meetingAddress).toBe(ADDRESS);
+      expect(saved).toMatchObject({ status: 'ACCEPTED', expiresAt: null });
+    });
+
+    it('POST /appointments/:id/confirm não existe: 404 ROUTE_NOT_FOUND e o agendamento segue ACCEPTED', async () => {
+      const id = await acceptedAppointment();
+
+      const res = await request(app.getHttpServer())
+        .post(`/appointments/${id}/confirm`)
+        .set(auth(seller))
+        .send({ meetingAddress: ADDRESS });
+
+      expect(res.status).toBe(404);
+      expect(errorCode(res)).toBe(ErrorCode.ROUTE_NOT_FOUND);
+      expect(
+        (await prisma.appointment.findUniqueOrThrow({ where: { id } })).status,
+      ).toBe('ACCEPTED');
     });
 
     it.each(['BUYER', 'SELLER', 'INSPECTOR'] as const)(
       'GET /appointments/:id para %s devolve exatamente as chaves do seu papel',
       async (role) => {
-        const id = await awaitingPaymentAppointment();
+        const id = await acceptedAppointment();
 
         const res = await getOne(userFor(role), id).expect(200);
 
         expect(res.body).toMatchObject({
           id,
           myRole: role,
-          status: 'AWAITING_PAYMENT',
+          status: 'ACCEPTED',
         });
         expect(Object.keys(res.body).sort()).toEqual(KEYS_BY_ROLE[role]);
       },
@@ -434,10 +473,7 @@ describe('Appointments (e2e)', () => {
       const created = await requestAppointment(listingId).expect(201);
       const id = (created.body as { id: string }).id;
       const accepted = await act(inspector, id, 'accept').expect(200);
-      const confirmed = await act(seller, id, 'confirm', {
-        meetingAddress: ADDRESS,
-      }).expect(200);
-      const bodies: unknown[] = [created.body, accepted.body, confirmed.body];
+      const bodies: unknown[] = [created.body, accepted.body];
       for (const user of [buyer, seller, inspector]) {
         bodies.push((await getOne(user, id).expect(200)).body);
         bodies.push(
@@ -825,21 +861,6 @@ describe('Appointments (e2e)', () => {
         expect(await prisma.appointment.count()).toBe(0);
       },
     );
-
-    it('confirm com campo extra responde 400 e não muda o estado', async () => {
-      const id = await acceptedAppointment();
-
-      const res = await act(seller, id, 'confirm', {
-        meetingAddress: ADDRESS,
-        status: 'PAID',
-      }).expect(400);
-
-      expect(res.body.message).toBe('Dados inválidos');
-      expect(res.body.errors).toEqual(['property status should not exist']);
-      expect(
-        (await prisma.appointment.findUniqueOrThrow({ where: { id } })).status,
-      ).toBe('ACCEPTED');
-    });
   });
 
   describe('privacidade e estado', () => {
@@ -857,7 +878,7 @@ describe('Appointments (e2e)', () => {
       expect(Object.keys(res.body).sort()).toEqual(ERROR_KEYS);
     });
 
-    it.each(['accept', 'decline', 'confirm', 'cancel'] as const)(
+    it.each(['accept', 'decline', 'cancel'] as const)(
       'terceiro (não participante) recebe 404 em %s e nada muda',
       async (action) => {
         const id = await requestedAppointment();
@@ -867,10 +888,7 @@ describe('Appointments (e2e)', () => {
           'Tereza Terceira',
         );
 
-        // Só o confirm lê o corpo; as outras ações o ignoram.
-        const res = await act(third, id, action, {
-          meetingAddress: ADDRESS,
-        }).expect(404);
+        const res = await act(third, id, action).expect(404);
 
         expect(res.body.message).toBe(NOT_FOUND);
         expect(
@@ -894,32 +912,6 @@ describe('Appointments (e2e)', () => {
         ).toBe('REQUESTED');
       },
     );
-
-    it('o avaliador recebe 403 ao tentar confirmar', async () => {
-      const id = await acceptedAppointment();
-
-      const res = await act(inspector, id, 'confirm', {
-        meetingAddress: ADDRESS,
-      }).expect(403);
-
-      expect(res.body.message).toBe('Você não pode confirmar este agendamento');
-      expect(
-        (await prisma.appointment.findUniqueOrThrow({ where: { id } })).status,
-      ).toBe('ACCEPTED');
-    });
-
-    it('confirm em REQUESTED responde 409 "Ação não permitida no estado atual"', async () => {
-      const id = await requestedAppointment();
-
-      const res = await act(seller, id, 'confirm', {
-        meetingAddress: ADDRESS,
-      }).expect(409);
-
-      expect(res.body.message).toBe('Ação não permitida no estado atual');
-      expect(
-        (await prisma.appointment.findUniqueOrThrow({ where: { id } })).status,
-      ).toBe('REQUESTED');
-    });
 
     it('cancel depois de CANCELLED responde 409 e mantém quem cancelou', async () => {
       const id = await requestedAppointment();

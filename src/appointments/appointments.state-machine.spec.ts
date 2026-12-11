@@ -37,7 +37,6 @@ const WHO_CAN: Record<AppointmentAction, Actor[]> = {
 const ALLOWED: [Actor, AppointmentAction, Status, Status][] = [
   ['INSPECTOR', 'ACCEPT', 'REQUESTED', 'ACCEPTED'],
   ['INSPECTOR', 'DECLINE', 'REQUESTED', 'DECLINED'],
-  ['SELLER', 'CONFIRM', 'ACCEPTED', 'AWAITING_PAYMENT'],
 
   ['BUYER', 'CANCEL', 'REQUESTED', 'CANCELLED'],
   ['BUYER', 'CANCEL', 'ACCEPTED', 'CANCELLED'],
@@ -50,10 +49,10 @@ const ALLOWED: [Actor, AppointmentAction, Status, Status][] = [
   ['INSPECTOR', 'CANCEL', 'AWAITING_PAYMENT', 'CANCELLED'],
 
   ['SYSTEM', 'EXPIRE', 'REQUESTED', 'EXPIRED'],
-  ['SYSTEM', 'EXPIRE', 'ACCEPTED', 'EXPIRED'],
   ['SYSTEM', 'EXPIRE', 'AWAITING_PAYMENT', 'EXPIRED'],
 
-  // Declaradas: nenhuma rota chega nelas nesta branch.
+  // Declaradas: nenhuma rota chega nelas.
+  ['SELLER', 'CONFIRM', 'ACCEPTED', 'AWAITING_PAYMENT'],
   ['SYSTEM', 'MARK_PAID', 'AWAITING_PAYMENT', 'PAID'],
   ['INSPECTOR', 'SUBMIT_REPORT', 'PAID', 'REPORT_SUBMITTED'],
   ['BUYER', 'APPROVE', 'REPORT_SUBMITTED', 'COMPLETED'],
@@ -150,7 +149,7 @@ describe('máquina de estados do agendamento', () => {
       },
     );
 
-    it('com as ações que têm rota (e a expiração do sistema), a partir de REQUESTED só se alcança REQUESTED, ACCEPTED, AWAITING_PAYMENT, DECLINED, CANCELLED e EXPIRED', () => {
+    it('com as ações que têm rota (e a expiração do sistema), a partir de REQUESTED só se alcança REQUESTED, ACCEPTED, DECLINED, CANCELLED e EXPIRED (nunca AWAITING_PAYMENT)', () => {
       const actions: [Actor, AppointmentAction][] = [
         ...(['BUYER', 'SELLER', 'INSPECTOR'] as Actor[]).flatMap((actor) =>
           ROUTE_ACTIONS.map((action): [Actor, AppointmentAction] => [
@@ -174,22 +173,14 @@ describe('máquina de estados do agendamento', () => {
       }
 
       expect([...reached].sort()).toEqual(
-        [
-          'ACCEPTED',
-          'AWAITING_PAYMENT',
-          'CANCELLED',
-          'DECLINED',
-          'EXPIRED',
-          'REQUESTED',
-        ].sort(),
+        ['ACCEPTED', 'CANCELLED', 'DECLINED', 'EXPIRED', 'REQUESTED'].sort(),
       );
     });
 
-    it('as rotas desta versão são exatamente accept, decline, confirm e cancel', () => {
+    it('as rotas desta versão são exatamente accept, decline e cancel', () => {
       expect([...ROUTE_ACTIONS].sort()).toEqual([
         'ACCEPT',
         'CANCEL',
-        'CONFIRM',
         'DECLINE',
       ]);
     });
@@ -200,7 +191,7 @@ describe('máquina de estados do agendamento', () => {
       ['INSPECTOR', 'REQUESTED', ['ACCEPT', 'DECLINE', 'CANCEL']],
       ['BUYER', 'REQUESTED', ['CANCEL']],
       ['SELLER', 'REQUESTED', ['CANCEL']],
-      ['SELLER', 'ACCEPTED', ['CONFIRM', 'CANCEL']],
+      ['SELLER', 'ACCEPTED', ['CANCEL']],
       ['INSPECTOR', 'ACCEPTED', ['CANCEL']],
       ['BUYER', 'AWAITING_PAYMENT', ['CANCEL']],
       // PAID: o avaliador pode SUBMIT_REPORT na tabela, mas não há rota ainda.

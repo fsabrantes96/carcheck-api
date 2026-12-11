@@ -140,7 +140,6 @@ const OPERATION_IDS: [string, string, string][] = [
   ['get', '/appointments/{id}', 'getAppointment'],
   ['post', '/appointments/{id}/accept', 'acceptAppointment'],
   ['post', '/appointments/{id}/decline', 'declineAppointment'],
-  ['post', '/appointments/{id}/confirm', 'confirmAppointment'],
   ['post', '/appointments/{id}/cancel', 'cancelAppointment'],
 ];
 
@@ -149,6 +148,7 @@ const NAMED_ENUMS: Record<string, string[]> = {
   BrazilianState: [],
   AppointmentStatus: Object.values(AppointmentStatus),
   AppointmentActor: Object.values(AppointmentActor),
+  // CONFIRM não tem rota, mas fica: enum do contrato não perde valor.
   AppointmentAction: ['ACCEPT', 'DECLINE', 'CONFIRM', 'CANCEL'],
   AppointmentParticipant: ['BUYER', 'SELLER', 'INSPECTOR'],
   Specialty: Object.values(Specialty),
@@ -362,10 +362,7 @@ describe('Contrato OpenAPI (e2e)', () => {
         'AppointmentActor',
         `Quem executou uma ação no agendamento: comprador, vendedor, avaliador ou o sistema (expiração). ${OPEN_ENUM}`,
       ],
-      [
-        'AppointmentAction',
-        `Ação sobre o agendamento, uma por rota de intenção. ${OPEN_ENUM}`,
-      ],
+      ['AppointmentAction', `Ação sobre o agendamento. ${OPEN_ENUM}`],
       ['Role', `Papel global do usuário na plataforma. ${OPEN_ENUM}`],
       ['AppointmentParticipant', 'Papel de um usuário num agendamento.'],
       ['Specialty', 'Especialidade do avaliador.'],
@@ -757,7 +754,6 @@ describe('Contrato OpenAPI (e2e)', () => {
       ['post', '/listings/{id}/mark-sold'],
       ['post', '/appointments'],
       ['post', '/appointments/{id}/accept'],
-      ['post', '/appointments/{id}/confirm'],
     ])(
       '%s %s (com transação) cita no 409 o conflito de transação (repetir a requisição)',
       (method, path) => {

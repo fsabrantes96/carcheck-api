@@ -14,7 +14,6 @@ const farStart = new Date('2030-01-20T12:00:00.000Z');
 describe('deadlineFor', () => {
   it.each([
     ['REQUESTED', '2030-01-02T12:00:00.000Z'],
-    ['ACCEPTED', '2030-01-02T12:00:00.000Z'],
     ['AWAITING_PAYMENT', '2030-01-01T12:30:00.000Z'],
   ] as const)(
     '%s com início distante: entrada + janela (%s)',
@@ -23,7 +22,7 @@ describe('deadlineFor', () => {
     },
   );
 
-  it.each(['REQUESTED', 'ACCEPTED', 'AWAITING_PAYMENT'] as const)(
+  it.each(['REQUESTED', 'AWAITING_PAYMENT'] as const)(
     '%s nunca passa do início da avaliação',
     (status) => {
       const soon = new Date('2030-01-01T12:10:00.000Z');
@@ -67,21 +66,25 @@ describe('isDue', () => {
   const past = new Date('2030-01-01T11:59:59.999Z');
   const future = new Date('2030-01-01T12:00:00.001Z');
 
-  it.each(['REQUESTED', 'ACCEPTED', 'AWAITING_PAYMENT'] as const)(
+  it('ACCEPTED com o antigo prazo vencido não está vencido (o aceite confirma e não vence)', () => {
+    expect(isDue('ACCEPTED', past, now)).toBe(false);
+  });
+
+  it.each(['REQUESTED', 'AWAITING_PAYMENT'] as const)(
     '%s com prazo no passado está vencido',
     (status) => {
       expect(isDue(status, past, now)).toBe(true);
     },
   );
 
-  it.each(['REQUESTED', 'ACCEPTED', 'AWAITING_PAYMENT'] as const)(
+  it.each(['REQUESTED', 'AWAITING_PAYMENT'] as const)(
     '%s com prazo exatamente agora está vencido (expiresAt <= agora)',
     (status) => {
       expect(isDue(status, new Date(now), now)).toBe(true);
     },
   );
 
-  it.each(['REQUESTED', 'ACCEPTED', 'AWAITING_PAYMENT'] as const)(
+  it.each(['REQUESTED', 'AWAITING_PAYMENT'] as const)(
     '%s com prazo no futuro não está vencido',
     (status) => {
       expect(isDue(status, future, now)).toBe(false);
@@ -100,28 +103,29 @@ describe('isDue', () => {
 });
 
 describe('dueWhere', () => {
-  it('sem status, filtra os três estados expiráveis com expiresAt <= agora', () => {
+  it('sem status, filtra os dois estados expiráveis com expiresAt <= agora', () => {
     expect(dueWhere(now)).toEqual({
-      status: { in: ['REQUESTED', 'ACCEPTED', 'AWAITING_PAYMENT'] },
+      status: { in: ['REQUESTED', 'AWAITING_PAYMENT'] },
       expiresAt: { lte: now },
     });
   });
 
   it('com uma lista, filtra só os estados da lista', () => {
-    expect(dueWhere(now, ['ACCEPTED', 'AWAITING_PAYMENT'])).toEqual({
-      status: { in: ['ACCEPTED', 'AWAITING_PAYMENT'] },
+    expect(dueWhere(now, ['REQUESTED', 'AWAITING_PAYMENT'])).toEqual({
+      status: { in: ['REQUESTED', 'AWAITING_PAYMENT'] },
       expiresAt: { lte: now },
     });
   });
 
   it('com um status só, filtra por igualdade', () => {
-    expect(dueWhere(now, 'ACCEPTED')).toEqual({
-      status: 'ACCEPTED',
+    expect(dueWhere(now, 'REQUESTED')).toEqual({
+      status: 'REQUESTED',
       expiresAt: { lte: now },
     });
   });
 
   it.each([
+    'ACCEPTED',
     'PAID',
     'REPORT_SUBMITTED',
     'DISPUTED',
@@ -130,7 +134,7 @@ describe('dueWhere', () => {
     'CANCELLED',
     'EXPIRED',
   ] as const)(
-    'lança RangeError quando recebe %s, que não expira (nunca expirar dinheiro retido)',
+    'lança RangeError quando recebe %s, que não expira (nunca expirar um confirmado nem dinheiro retido)',
     (status) => {
       expect(() => dueWhere(now, status)).toThrow(RangeError);
       expect(() => dueWhere(now, status)).toThrow(
@@ -140,13 +144,13 @@ describe('dueWhere', () => {
   );
 
   it('lança RangeError quando a lista tem um estado que não expira', () => {
-    expect(() => dueWhere(now, ['ACCEPTED', 'PAID'])).toThrow(
+    expect(() => dueWhere(now, ['AWAITING_PAYMENT', 'PAID'])).toThrow(
       'dueWhere: o estado PAID não expira',
     );
   });
 
   it('não reaproveita a lista recebida (cópia no filtro)', () => {
-    const statuses: AppointmentStatus[] = ['ACCEPTED'];
+    const statuses: AppointmentStatus[] = ['REQUESTED'];
 
     const where = dueWhere(now, statuses);
 

@@ -4,7 +4,6 @@ import type { App } from 'supertest/types.js';
 import {
   DEFAULT_PASSWORD,
   ERROR_KEYS,
-  hoursFromNow,
   inspectorProfilePayload,
   listingPayload,
   registerAndLogin,
@@ -235,36 +234,6 @@ describe('Limites de entrada (e2e)', () => {
         'city must be shorter than or equal to 100 characters',
       ]);
     });
-
-    it('POST /appointments/:id/confirm com endereço de 301 caracteres', async () => {
-      const inspector = await verifiedInspector(app, 'avaliador@x.com');
-      const buyer = await registerAndLogin(app, 'comprador@x.com');
-      const listingId = await createListing();
-      const created = await request(app.getHttpServer())
-        .post('/appointments')
-        .set(auth(buyer))
-        .send({
-          listingId,
-          inspectorProfileId: inspector.profileId,
-          startsAt: hoursFromNow(48),
-        })
-        .expect(201);
-      const id = (created.body as { id: string }).id;
-      await request(app.getHttpServer())
-        .post(`/appointments/${id}/accept`)
-        .set(auth(inspector))
-        .expect(200);
-
-      const res = await request(app.getHttpServer())
-        .post(`/appointments/${id}/confirm`)
-        .set(auth(user))
-        .send({ meetingAddress: 'a'.repeat(301) });
-
-      expectValidation400(res);
-      expect(res.body.errors).toEqual([
-        'meetingAddress must be shorter than or equal to 300 characters',
-      ]);
-    });
   });
 
   describe('limite do corpo (100kb, explícito)', () => {
@@ -393,11 +362,6 @@ describe('Limites de entrada (e2e)', () => {
       ['RegisterDto', 'password', { minLength: 8, maxLength: 72 }],
       ['LoginDto', 'email', { maxLength: 254 }],
       ['LoginDto', 'password', { minLength: 8, maxLength: 72 }],
-      [
-        'ConfirmAppointmentDto',
-        'meetingAddress',
-        { minLength: 5, maxLength: 300 },
-      ],
     ] as const)('%s.%s tem %o', (schema, field, expected) => {
       expect(prop(schema, field)).toMatchObject(expected);
     });

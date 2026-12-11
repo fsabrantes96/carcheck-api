@@ -107,24 +107,31 @@ describe('Appointments: prazos (e2e com FakeClock)', () => {
     await expectExpiredBySystem(id);
   });
 
-  it('confirm 24h01 depois do aceite responde 409 e grava EXPIRED', async () => {
+  it('cancel 24h01 depois do aceite responde 200: o ACCEPTED não vence', async () => {
     const id = await requested();
     clock.advanceHours(1);
     await act(inspector, id, 'accept').expect(200);
     clock.advanceMinutes(24 * 60 + 1);
 
-    const res = await act(seller, id, 'confirm', {
-      meetingAddress: ADDRESS,
-    }).expect(409);
+    const res = await act(buyer, id, 'cancel');
 
-    expect(res.body.message).toBe(EXPIRED_MESSAGE);
-    await expectExpiredBySystem(id);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ status: 'CANCELLED', endedBy: 'BUYER' });
   });
 
-  it('cancel 31 min depois da confirmação responde 409 e grava EXPIRED', async () => {
+  it('cancel de um AWAITING_PAYMENT antigo, 31 min depois, responde 409 e grava EXPIRED', async () => {
     const id = await requested();
     await act(inspector, id, 'accept').expect(200);
-    await act(seller, id, 'confirm', { meetingAddress: ADDRESS }).expect(200);
+    // Nenhuma rota leva a AWAITING_PAYMENT: o estado é posto direto no banco.
+    await prisma.appointment.update({
+      where: { id },
+      data: {
+        status: 'AWAITING_PAYMENT',
+        meetingAddress: ADDRESS,
+        confirmedAt: clock.now(),
+        expiresAt: new Date(clock.now().getTime() + 30 * 60_000),
+      },
+    });
     clock.advanceMinutes(31);
 
     const res = await act(buyer, id, 'cancel').expect(409);
@@ -142,20 +149,46 @@ describe('Appointments: prazos (e2e com FakeClock)', () => {
     expect(res.body.status).toBe('ACCEPTED');
   });
 
-  it('um ACCEPTED vencido do mesmo avaliador não impede outro aceite no mesmo horário (o accept o expira)', async () => {
+  it('24h01 depois do aceite, um pedido novo no mesmo horário é recusado na criação: 409 SLOT_UNAVAILABLE', async () => {
     const startsAt = hoursFromNow(72, clock.now());
     const first = await requestAs(buyer, startsAt).expect(201);
     await act(inspector, first.body.id, 'accept').expect(200);
     clock.advanceMinutes(24 * 60 + 1);
     const other = await registerAndLogin(app, 'outro@x.com', 'Otto Comprador');
-    const second = await requestAs(other, startsAt).expect(201);
 
-    const res = await act(inspector, second.body.id, 'accept').expect(200);
+    const res = await requestAs(other, startsAt);
 
-    expect(res.body.status).toBe('ACCEPTED');
-    await expectExpiredBySystem(first.body.id);
-    expect(
-      await prisma.appointment.count({ where: { status: 'ACCEPTED' } }),
-    ).toBe(1);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('SLOT_UNAVAILABLE');
+    expect(await prisma.appointment.count()).toBe(1);
+  });
+
+  it('24h01 depois do aceite, o ACCEPTED barra outro aceite no mesmo horário e não é expirado por ele', async () => {
+    const first = await requestAs(buyer, hoursFromNow(72, clock.now())).expect(
+      201,
+    );
+    await act(inspector, first.body.id, 'accept').expect(200);
+    clock.advanceMinutes(24 * 60 + 1);
+    const other = await registerAndLogin(app, 'outro@x.com', 'Otto Comprador');
+    const second = await requestAs(other, hoursFromNow(96, clock.now())).expect(
+      201,
+    );
+    // A criação recusaria o horário ocupado: ele é igualado direto no banco.
+    const { startsAt, endsAt } = await prisma.appointment.findUniqueOrThrow({
+      where: { id: first.body.id },
+    });
+    await prisma.appointment.update({
+      where: { id: second.body.id },
+      data: { startsAt, endsAt },
+    });
+
+    const res = await act(inspector, second.body.id, 'accept');
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('SLOT_UNAVAILABLE');
+    const saved = await prisma.appointment.findUniqueOrThrow({
+      where: { id: first.body.id },
+    });
+    expect(saved).toMatchObject({ status: 'ACCEPTED', endedBy: null });
   });
 });
