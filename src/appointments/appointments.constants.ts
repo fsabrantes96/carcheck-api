@@ -21,7 +21,7 @@ export const OPEN_TRIPLET_STATUSES: AppointmentStatus[] = [
 /**
  * Estados em que os participantes veem o endereço completo (meetingAddress):
  * do aceite em diante, e nunca num agendamento encerrado antes da avaliação.
- * É um Record para um estado novo não compilar sem essa decisão.
+ * É um Record para que um estado acrescentado ao enum não compile sem essa decisão.
  */
 export const MEETING_ADDRESS_VISIBLE: Record<AppointmentStatus, boolean> = {
   REQUESTED: false,

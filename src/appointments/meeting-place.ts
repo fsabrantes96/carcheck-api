@@ -1,3 +1,5 @@
+import type { InspectorAddressColumns } from '../inspectors/dto/inspector-address-response.dto.js';
+
 /** O que o pedido lê do perfil do avaliador para copiar o local. */
 export const MEETING_PLACE_SELECT = {
   city: true,
@@ -9,14 +11,9 @@ export const MEETING_PLACE_SELECT = {
   addressZipCode: true,
 } as const;
 
-type InspectorPlace = {
+type InspectorPlace = InspectorAddressColumns & {
   city: string;
   state: string;
-  addressStreet: string | null;
-  addressNumber: string | null;
-  addressComplement: string | null;
-  addressNeighborhood: string | null;
-  addressZipCode: string | null;
 };
 
 /** As colunas do agendamento com a cópia do local. */
