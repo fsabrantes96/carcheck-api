@@ -344,6 +344,7 @@ describe('Appointments (e2e)', () => {
     'inspector',
     'listing',
     'meetingAddress',
+    'meetingArea',
     'myRole',
     'seller',
     'startsAt',
@@ -700,6 +701,69 @@ describe('Appointments (e2e)', () => {
 
         expect(res.body).toMatchObject({ items: [], page: 10000 });
       });
+    });
+  });
+
+  describe('local da avaliação nas respostas', () => {
+    const FULL_ADDRESS = 'Rua das Oficinas, 123, Centro, Barretos - SP';
+    const AREA = { neighborhood: 'Centro', city: 'Barretos', state: 'SP' };
+
+    /** Pedido com o local gravado direto no banco. */
+    async function requestedWithPlace(): Promise<string> {
+      const id = await requestedAppointment();
+      await prisma.appointment.update({
+        where: { id },
+        data: {
+          meetingAddress: FULL_ADDRESS,
+          meetingNeighborhood: AREA.neighborhood,
+          meetingCity: AREA.city,
+          meetingState: AREA.state,
+        },
+      });
+      return id;
+    }
+
+    function list(user: TestUser) {
+      return request(app.getHttpServer()).get('/appointments').set(auth(user));
+    }
+
+    it.each(['BUYER', 'SELLER', 'INSPECTOR'] as const)(
+      '%s vê só o bairro, a cidade e o estado no pedido, o endereço completo depois do aceite e de novo só o bairro depois do cancelamento',
+      async (role) => {
+        const user = userFor(role);
+        const id = await requestedWithPlace();
+        /** O que o detalhe e a listagem mostram do local. */
+        const place = async () => {
+          const detail = (await getOne(user, id).expect(200)).body;
+          const [item] = (await list(user).expect(200)).body.items;
+          return [detail, item].map((body) => ({
+            meetingAddress: body.meetingAddress,
+            meetingArea: body.meetingArea,
+          }));
+        };
+        const hidden = { meetingAddress: null, meetingArea: AREA };
+        const shown = { meetingAddress: FULL_ADDRESS, meetingArea: AREA };
+
+        expect(await place()).toEqual([hidden, hidden]);
+        await act(inspector, id, 'accept').expect(200);
+        expect(await place()).toEqual([shown, shown]);
+        await act(buyer, id, 'cancel').expect(200);
+        expect(await place()).toEqual([hidden, hidden]);
+      },
+    );
+
+    it('GET /appointments responde com Cache-Control: no-store', async () => {
+      const res = await list(buyer).expect(200);
+
+      expect(res.headers['cache-control']).toBe('no-store');
+    });
+
+    it('GET /appointments/:id responde com Cache-Control: no-store', async () => {
+      const id = await requestedAppointment();
+
+      const res = await getOne(buyer, id).expect(200);
+
+      expect(res.headers['cache-control']).toBe('no-store');
     });
   });
 

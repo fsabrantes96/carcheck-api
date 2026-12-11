@@ -537,6 +537,38 @@ describe('Contrato OpenAPI (e2e)', () => {
     });
   });
 
+  describe('local da avaliação no agendamento', () => {
+    it.each([
+      'BuyerAppointmentResponseDto',
+      'SellerAppointmentResponseDto',
+      'InspectorAppointmentResponseDto',
+    ])('%s.meetingArea é AppointmentMeetingAreaDto anulável', (name) => {
+      const schema = doc.components.schemas[name];
+
+      expect(schema.properties?.meetingArea).toMatchObject({
+        allOf: [{ $ref: '#/components/schemas/AppointmentMeetingAreaDto' }],
+        nullable: true,
+      });
+      expect(schema.required).toContain('meetingArea');
+    });
+
+    it('AppointmentMeetingAreaDto tem só neighborhood, city e state (BrazilianState)', () => {
+      const area = doc.components.schemas.AppointmentMeetingAreaDto;
+
+      expect(Object.keys(area?.properties ?? {}).sort()).toEqual([
+        'city',
+        'neighborhood',
+        'state',
+      ]);
+      expect(
+        findSchemas(
+          area,
+          (s) => s.$ref === '#/components/schemas/BrazilianState',
+        ),
+      ).toHaveLength(1);
+    });
+  });
+
   describe('erros que valem para toda rota', () => {
     it('toda operação documenta 429 (limite global do throttler) e 500, no formato de erro', () => {
       for (const [name, operation] of operations(doc)) {
@@ -715,6 +747,19 @@ describe('Contrato OpenAPI (e2e)', () => {
 
       expect(ok.headers?.['Cache-Control']?.description).toContain('no-store');
     });
+
+    it.each(['/appointments', '/appointments/{id}'])(
+      'GET %s documenta o header Cache-Control: no-store no 200',
+      (path) => {
+        const ok = op('get', path).responses['200'] as Response & {
+          headers?: Record<string, { description: string }>;
+        };
+
+        expect(ok.headers?.['Cache-Control']?.description).toEqual(
+          expect.stringContaining('no-store'),
+        );
+      },
+    );
 
     it('GET /auth/me documenta no 401 a conta que não existe mais, sem 404', () => {
       expect(errorSchema(op('get', '/auth/me'), '401')).toEqual(ERROR_REF);
