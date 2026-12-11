@@ -1,8 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { SERVICE_RADIUS_DESCRIPTION } from '../../common/limits.js';
 import { ApiBrazilianState } from '../../common/validation/brazilian-state.js';
 import { Specialty } from '../../generated/prisma/client.js';
+import type { InspectorAddressColumns } from './inspector-address-response.dto.js';
 
-export type InspectorWithUser = {
+export type InspectorWithUser = InspectorAddressColumns & {
   id: string;
   bio: string;
   specialties: Specialty[];
@@ -14,7 +16,10 @@ export type InspectorWithUser = {
   user: { name: string };
 };
 
-/** Perfil público do avaliador (GET /inspectors). Sem comissão nem repasse. */
+/**
+ * Perfil público do avaliador (GET /inspectors). Sem comissão nem repasse; do
+ * endereço, só o bairro.
+ */
 export class InspectorResponseDto {
   @ApiProperty({
     format: 'uuid',
@@ -27,7 +32,18 @@ export class InspectorResponseDto {
   specialties: Specialty[];
   @ApiProperty() city: string;
   @ApiBrazilianState() state: string;
-  @ApiProperty({ type: 'integer', description: 'Raio de atendimento em km' })
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'Bairro do avaliador, ou null se o perfil não tem endereço. O endereço completo não é público',
+  })
+  neighborhood: string | null;
+  @ApiProperty({
+    type: 'integer',
+    deprecated: true,
+    description: SERVICE_RADIUS_DESCRIPTION,
+  })
   serviceRadiusKm: number;
   @ApiProperty({ type: 'integer', description: 'Preço base em centavos' })
   basePriceCents: number;
@@ -51,6 +67,7 @@ export class InspectorResponseDto {
     dto.specialties = profile.specialties;
     dto.city = profile.city;
     dto.state = profile.state;
+    dto.neighborhood = profile.addressNeighborhood;
     dto.serviceRadiusKm = profile.serviceRadiusKm;
     dto.basePriceCents = profile.basePriceCents;
     dto.verified = profile.verified;

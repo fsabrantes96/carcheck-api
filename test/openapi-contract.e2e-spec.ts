@@ -708,6 +708,14 @@ describe('Contrato OpenAPI (e2e)', () => {
       expect(ok.headers?.['Cache-Control']?.description).toContain('no-store');
     });
 
+    it('GET /inspectors/me documenta o header Cache-Control: no-store no 200', () => {
+      const ok = op('get', '/inspectors/me').responses['200'] as Response & {
+        headers?: Record<string, { description: string }>;
+      };
+
+      expect(ok.headers?.['Cache-Control']?.description).toContain('no-store');
+    });
+
     it('GET /auth/me documenta no 401 a conta que não existe mais, sem 404', () => {
       expect(errorSchema(op('get', '/auth/me'), '401')).toEqual(ERROR_REF);
       expect(op('get', '/auth/me').responses['401'].description).toContain(
@@ -851,6 +859,54 @@ describe('Contrato OpenAPI (e2e)', () => {
     ])('%s.%s é integer', (schema, field) => {
       expect(doc.components.schemas[schema].properties?.[field]).toMatchObject({
         type: 'integer',
+      });
+    });
+
+    it.each([
+      'CreateInspectorProfileDto',
+      'UpdateInspectorProfileDto',
+      'InspectorResponseDto',
+      'MyInspectorProfileResponseDto',
+    ])('%s.serviceRadiusKm é deprecated e diz que não é usado', (name) => {
+      const prop = doc.components.schemas[name].properties?.serviceRadiusKm;
+
+      expect(prop).toMatchObject({ type: 'integer', deprecated: true });
+      expect(prop?.description).toContain('Não é usado');
+    });
+
+    it.each([
+      ['street', { minLength: 3, maxLength: 120 }],
+      ['number', { minLength: 1, maxLength: 20 }],
+      ['complement', { maxLength: 60 }],
+      ['neighborhood', { minLength: 2, maxLength: 100 }],
+      ['zipCode', { pattern: String.raw`^\d{5}-?\d{3}$` }],
+    ])('InspectorAddressDto.%s tem %o', (field, expected) => {
+      expect(
+        doc.components.schemas.InspectorAddressDto?.properties?.[field],
+      ).toMatchObject({ type: 'string', ...expected });
+    });
+
+    it('address é obrigatório no POST /inspectors/me e opcional no PATCH', () => {
+      const { CreateInspectorProfileDto, UpdateInspectorProfileDto } =
+        doc.components.schemas;
+
+      expect(CreateInspectorProfileDto.required).toContain('address');
+      expect(UpdateInspectorProfileDto.properties).toHaveProperty('address');
+      expect(UpdateInspectorProfileDto.required ?? []).not.toContain('address');
+    });
+
+    it('o endereço completo só existe em MyInspectorProfileResponseDto; o público tem só neighborhood, anulável', () => {
+      const { InspectorResponseDto, MyInspectorProfileResponseDto } =
+        doc.components.schemas;
+
+      expect(InspectorResponseDto.properties?.neighborhood).toMatchObject({
+        type: 'string',
+        nullable: true,
+      });
+      expect(InspectorResponseDto.properties).not.toHaveProperty('address');
+      expect(MyInspectorProfileResponseDto.properties?.address).toMatchObject({
+        allOf: [{ $ref: '#/components/schemas/InspectorAddressResponseDto' }],
+        nullable: true,
       });
     });
 

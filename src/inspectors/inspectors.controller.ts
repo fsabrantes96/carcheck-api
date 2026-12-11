@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Patch,
   Post,
   Query,
@@ -97,10 +98,18 @@ export class InspectorsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('INSPECTOR')
   @ApiBearerAuth()
+  // Endereço completo: não fica em cache.
+  @Header('Cache-Control', 'no-store')
   @ApiOkResponse({
     type: MyInspectorProfileResponseDto,
     description:
-      'Perfil do avaliador com a comissão atual e o repasse estimado',
+      'Perfil do avaliador com o endereço completo, a comissão atual e o repasse estimado',
+    headers: {
+      'Cache-Control': {
+        description: 'no-store: a resposta não deve ser guardada em cache',
+        schema: { type: 'string' },
+      },
+    },
   })
   @ApiUnauthorizedResponse({
     type: ErrorResponseDto,

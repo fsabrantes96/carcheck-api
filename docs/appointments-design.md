@@ -1,6 +1,6 @@
 # Desenho: agendamento de avaliações (`appointments`)
 
-Desenho aprovado em 2026-11-11, feito com o agente `api-architect` e revisado pelo dono do projeto. As decisões da seção 9 já estão incorporadas ao texto. Riscos ligados a este desenho estão no [`docs/audit.md`](audit.md) (riscos 26 a 49). Atualizado em 2026-11-11 depois da implementação e da revisão do PR B, em 2026-11-12 com o job de expiração do PR C (seção 4) e em 2026-12-10 com o aceite que confirma o agendamento, da PR #50 (decisão 9): onde o texto original divergiu do código, vale o que está aqui.
+Desenho aprovado em 2026-11-11, feito com o agente `api-architect` e revisado pelo dono do projeto. As decisões da seção 9 já estão incorporadas ao texto. Riscos ligados a este desenho estão no [`docs/audit.md`](audit.md) (riscos 26 a 49). Atualizado em 2026-11-11 depois da implementação e da revisão do PR B, em 2026-11-12 com o job de expiração do PR C (seção 4), em 2026-12-10 com o aceite que confirma o agendamento, da PR #50 (decisão 9), e em 2026-12-11 com as decisões 10 a 14, da PR #51 (seção 11, que separa o que está no código do que é só decisão): onde o texto original divergiu do código, vale o que está aqui.
 
 ## Resumo
 
@@ -20,7 +20,7 @@ O comprador pede uma avaliação presencial de um anúncio ACTIVE com um avaliad
 
 **Só declarado no PR B:** os estados `PAID`, `REPORT_SUBMITTED`, `DISPUTED` e `COMPLETED` existem no enum e na tabela de transições, mas nenhuma rota chega neles. Desde a PR #50, o mesmo vale para `AWAITING_PAYMENT` e a ação `CONFIRM`. `REFUNDED` não entra agora (acrescentar valor a enum é barato; remover é caro).
 
-**Fica para depois**, em tabelas próprias com FK para `Appointment`: `Payment`, `InspectionReport` (prazo de 48h), `CheckIn` (GPS com PostGIS), disputa, no-show e histórico de eventos (`AppointmentEvent`).
+**Fica para depois**, em tabelas próprias com FK para `Appointment`: `Payment`, `InspectionReport` (prazo de 48h), `CheckIn` (GPS com PostGIS; fora da versão de teste, decisão 13), disputa, no-show e histórico de eventos (`AppointmentEvent`).
 
 ## 2. Modelo de dados
 
@@ -289,7 +289,7 @@ Base (sem dinheiro e **sem ids de usuário**): `id`, `status`, `myRole`, `listin
 
 - Cada classe tem o próprio `static from(entity)`, campo a campo, sem spread. O Inspector não estende o Buyer.
 - OpenAPI: `oneOf` + `discriminator: myRole` (`@ApiExtraModels` + `getSchemaPath`) nos GETs e no `cancel`; as ações específicas de um papel devolvem tipos concretos.
-- Só `GET /inspectors/me` usa `MyInspectorProfileResponseDto extends InspectorResponseDto`, com `platformFeeBps` e `estimatedPayoutCents` (via `fromOwnProfile`). `POST` e `PATCH /inspectors/me` continuam devolvendo `InspectorResponseDto`. `GET /inspectors` não muda.
+- Só `GET /inspectors/me` usa `MyInspectorProfileResponseDto extends InspectorResponseDto`, com `platformFeeBps` e `estimatedPayoutCents` (via `fromOwnProfile`). `POST` e `PATCH /inspectors/me` continuam devolvendo `InspectorResponseDto`. `GET /inspectors` não traz comissão nem repasse. Desde a PR #51, o `InspectorResponseDto` traz `neighborhood`, e só o `GET /inspectors/me` traz o `address` completo (seção 11).
 
 ## 6. Comissão
 
@@ -326,6 +326,11 @@ Base (sem dinheiro e **sem ids de usuário**): `id`, `status`, `myRole`, `listin
 | 7 | Papel do vendedor | Vê desde `REQUESTED`, confirma com `meetingAddress`, pode cancelar antes do pagamento; sem remarcação (a confirmação foi substituída pela 9) |
 | 8 | Ciclo sem pagamento | Termina em `AWAITING_PAYMENT`; em dev, avançar pelo `prisma studio` (substituída pela 9) |
 | 9 | Versão sem pagamento na plataforma (PR #50) | O aceite do avaliador confirma: `ACCEPTED` é o estado confirmado, sem prazo, e a rota `confirm` sai (substitui a confirmação do vendedor da decisão 7). O pagamento retido continua sendo o modelo final (riscos 46, 47 e 51 do `docs/audit.md`). Nesta versão, o preço, a comissão e o repasse congelados no agendamento são valores de referência: a plataforma não movimenta dinheiro |
+| 10 | Local da avaliação (PR #51) | O endereço do avaliador, um por avaliador, copiado para o agendamento no pedido (seção 11) |
+| 11 | Aprovação do vendedor (PR #51) | O vendedor aprova ou recusa o pedido antes do avaliador, no estado `AWAITING_SELLER` (seção 11) |
+| 12 | Prazos e antecedência (PR #51) | 24h para cada resposta, limitadas ao `startsAt`; antecedência mínima de 48h, decidida para substituir as 24h da decisão 3; no código da PR #51, vale a decisão 3 (seção 11) |
+| 13 | Vendedor na avaliação (PR #51) | Está presente, sem check-in no sistema na versão de teste, e vê o laudo (seção 11) |
+| 14 | Escolha do avaliador pela plataforma (PR #51) | Ideia futura, sem desenho (seção 11) |
 
 **Premissas confirmadas:** `ACCEPT` exige `verified` no momento do aceite; sem campo de motivo; `ARCHIVED` é final e `SOLD` só vai para `ARCHIVED`; `PATCH` em anúncio arquivado responde 409; `POST /appointments` com limite de 10/min.
 
@@ -333,7 +338,7 @@ Base (sem dinheiro e **sem ids de usuário**): `id`, `status`, `myRole`, `listin
 
 ### Local da avaliação
 
-Sem a rota `confirm`, nenhuma rota preenche `meetingAddress`: o avaliador aceita e não recebe o endereço, e o campo fica `null` nos agendamentos aceitos desde a PR #50. A coluna e o campo nas respostas continuam; o registro do endereço fica para uma PR própria (risco 44 do `docs/audit.md`).
+Sem a rota `confirm`, nenhuma rota preenche `meetingAddress`: o campo fica `null` nos agendamentos aceitos desde a PR #50, e a coluna e o campo nas respostas continuam. O local é o endereço do avaliador (decisão 10); a PR #51 o grava no perfil, e a cópia no agendamento não faz parte dela (risco 44 do `docs/audit.md`).
 
 ### Encontros sobrepostos no mesmo anúncio
 
@@ -357,3 +362,38 @@ Como nada acontece com um `ACCEPTED` depois do `startsAt`, o desenho do laudo pr
 - **Fim do ciclo:** um `ACCEPTED` só sai do estado por cancelamento; sem ele, fica assim para sempre.
 - **Anúncio vendido, pausado ou arquivado:** cancela todos os `ACCEPTED` do anúncio, inclusive os de avaliações já feitas, com `endedBy = SELLER`.
 - **Segunda avaliação:** enquanto o `ACCEPTED` existir, o `APPOINTMENT_DUPLICATE` impede o comprador de pedir outra avaliação ao mesmo avaliador no mesmo anúncio.
+
+## 11. Local da avaliação e aprovação do vendedor
+
+Decidido em 2026-12-11 (PR #51); a PR #51 implementa só o endereço no perfil do avaliador. No código da PR #51, o fluxo, os prazos e a antecedência seguem as seções 3 e 4.
+
+### Local da avaliação
+
+- **Onde:** no endereço do avaliador, um por avaliador. O comprador e o vendedor vão até ele, então o `serviceRadiusKm` do perfil fica depreciado, sem uso.
+- **No perfil (PR #51):** o `address` é obrigatório no `POST /inspectors/me` e, no `PATCH`, opcional e sempre inteiro. O CHECK `InspectorProfile_address_chk` exige rua, número, bairro e CEP juntos, ou nenhum; o complemento é livre. Um perfil criado antes da PR #51 pode estar sem endereço.
+- **Antes da confirmação:** todos veem só o bairro e a cidade. O `GET /inspectors` traz `neighborhood`, e só o próprio avaliador vê o endereço completo, no `GET /inspectors/me` (PR #51).
+- **Depois de `ACCEPTED`:** o comprador, o vendedor e o avaliador veem o endereço completo. Em `CANCELLED`, `DECLINED` e `EXPIRED`, ele não aparece.
+- **Cópia no pedido:** o agendamento guarda o endereço (`meetingAddress`) e o bairro, a cidade e o estado (`meetingArea`) no momento do pedido. Se o avaliador mudar o perfil, um agendamento feito antes não muda.
+- **Avaliador sem endereço:** não recebe pedido. O `POST /appointments` responde 409 com o code novo `INSPECTOR_ADDRESS_MISSING`, depois da checagem de preço, na PR da cópia do endereço no pedido. O code é próprio, e não o `INSPECTOR_UNAVAILABLE`, para o front poder mostrar uma mensagem específica, já que ele decide pelo code.
+- **Edição do perfil:** a cidade e o estado ficam fora do `address`, então um `PATCH /inspectors/me` que troque só um dos lados pode deixar a cidade diferente da rua e do CEP. Trocar o endereço também mantém o `verified`. A regra para os dois casos se decide na PR da cópia do endereço no pedido (risco 4 do `docs/audit.md`).
+
+### Fluxo do pedido
+
+1. O comprador escolhe o avaliador e o horário, e o pedido nasce em `AWAITING_SELLER`.
+2. O vendedor aprova (`POST /appointments/:id/seller-accept`) ou recusa (`POST /appointments/:id/seller-decline`), sem campo de motivo. Aprovado, o pedido vai para `REQUESTED`, que significa "aguardando o avaliador".
+3. O avaliador aceita, e o agendamento fica confirmado (`ACCEPTED`), ou recusa.
+
+- **Prazos:** `min(pedido + 24h, startsAt)` para o vendedor e `min(aprovação + 24h, startsAt)` para o avaliador.
+- **Antecedência mínima:** 48h, para caberem as duas respostas. O horizonte máximo segue em 60 dias.
+- **Horário:** nas duas esperas o horário do avaliador fica livre; só o `ACCEPTED` o ocupa.
+- **Avaliador durante `AWAITING_SELLER`:** vê o pedido e só pode cancelar.
+- **Pedido repetido:** depois da recusa do vendedor, o comprador pode pedir de novo. Risco aceito: ele pode insistir com o vendedor.
+
+### Vendedor na avaliação
+
+- O vendedor está presente na avaliação, sem check-in no sistema na versão de teste.
+- O vendedor vê o laudo.
+
+### Ideia futura: a plataforma escolhe o avaliador
+
+No lugar do comprador, a plataforma escolhe entre os avaliadores livres no horário, com peso pela nota, como o Uber distribui as corridas. O motivo é evitar que comprador e avaliador combinem o resultado contra o vendedor. Na versão de teste, a proteção é o vendedor poder recusar o pedido, estar presente e ver o laudo com fotos.

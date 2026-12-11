@@ -57,6 +57,12 @@ const profile = {
   bio: 'Mecânico há 15 anos, especialista em câmbio automático.',
   specialties: ['ENGINE'],
   city: 'Barretos',
+  address: {
+    street: 'Rua das Oficinas',
+    number: '123',
+    neighborhood: 'Centro',
+    zipCode: '14780000',
+  },
   serviceRadiusKm: 30,
   basePriceCents: 15000,
 };
