@@ -154,7 +154,7 @@ ALTER TABLE "Appointment"
 
 **PR #50:** a migration `20261210230000_accepted_without_deadline` trocou o `Appointment_expires_chk` do bloco acima: `REQUESTED` e `AWAITING_PAYMENT` exigem `expiresAt` preenchido, e `ACCEPTED` exige `expiresAt` nulo (os `ACCEPTED` existentes tiveram o prazo zerado). A exclusion constraint não mudou.
 
-**PR #52:** a migration `20261211170633_add_appointment_meeting_area` acrescentou `meetingNeighborhood`, `meetingCity` e `meetingState` (TEXT, anuláveis) e o CHECK `Appointment_meeting_area_chk`: as três preenchidas ou nenhuma (`num_nonnulls(...) IN (0, 3)`). Os agendamentos criados antes da PR #52 ficam com as três nulas e com `meetingAddress` nulo.
+**PR #52:** a migration `20261211170633_add_appointment_meeting_area` acrescentou `meetingNeighborhood`, `meetingCity` e `meetingState` (TEXT, anuláveis) e o CHECK `Appointment_meeting_area_chk`: as três preenchidas ou nenhuma (`num_nonnulls(...) IN (0, 3)`). Os agendamentos criados antes da PR #52 ficam com as três nulas, e o `meetingAddress` deles não muda: nulo, exceto nos confirmados antes da PR #50, que guardam o endereço digitado na confirmação.
 
 **Estados que ocupam o horário:** `ACCEPTED`, `AWAITING_PAYMENT` e `PAID`. `REQUESTED` não ocupa (senão qualquer comprador travaria a agenda do avaliador só pedindo). Depois do laudo o horário já passou; a branch do laudo deve exigir `agora >= startsAt`. Na criação há só uma checagem branda (409); a garantia é a constraint, aplicada no aceite. `ACCEPTED` e `PAID` ocupam o horário **sem prazo** (constante `PERMANENT_SLOT_STATUSES`): nunca são expirados nem tratados como livres, mesmo com `expiresAt` preenchido. Dos estados que ocupam o horário, só `AWAITING_PAYMENT` pode vencer (constante `EXPIRING_SLOT_STATUSES`). `REQUESTED` também vence, mas não ocupa horário; a lista completa dos que vencem é `EXPIRABLE_STATUSES` (seção 4).
 
@@ -344,7 +344,7 @@ Base (sem dinheiro e **sem ids de usuário**): `id`, `status`, `myRole`, `listin
 
 ### Local da avaliação
 
-Resolvido na PR #52: o `POST /appointments` copia o endereço do avaliador para o agendamento (seção 11). Os agendamentos criados entre a PR #50 e a PR #52 ficam com `meetingAddress` e `meetingArea` nulos, inclusive os `ACCEPTED` (risco 44 do `docs/audit.md`).
+Resolvido na PR #52: o `POST /appointments` copia o endereço do avaliador para o agendamento (seção 11). Os agendamentos criados antes da PR #52 ficam com `meetingArea` nulo. O `meetingAddress` fica nulo nos criados entre a PR #50 e a PR #52, inclusive os `ACCEPTED`; os confirmados antes da PR #50 guardam o endereço digitado na confirmação, que a resposta mostra com `meetingArea` nulo (risco 44 do `docs/audit.md`).
 
 ### Encontros sobrepostos no mesmo anúncio
 

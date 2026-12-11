@@ -3475,7 +3475,7 @@
           },
           "meetingArea": {
             "nullable": true,
-            "description": "Bairro, cidade e estado da avaliação, em qualquer estado do agendamento; null num agendamento sem local registrado",
+            "description": "Bairro, cidade e estado da avaliação, em qualquer estado do agendamento. Pode ser null, inclusive com meetingAddress preenchido: os agendamentos criados antes da cópia do local não o têm",
             "type": "object",
             "allOf": [
               {
@@ -3580,7 +3580,7 @@
           },
           "meetingArea": {
             "nullable": true,
-            "description": "Bairro, cidade e estado da avaliação, em qualquer estado do agendamento; null num agendamento sem local registrado",
+            "description": "Bairro, cidade e estado da avaliação, em qualquer estado do agendamento. Pode ser null, inclusive com meetingAddress preenchido: os agendamentos criados antes da cópia do local não o têm",
             "type": "object",
             "allOf": [
               {
@@ -3680,7 +3680,7 @@
           },
           "meetingArea": {
             "nullable": true,
-            "description": "Bairro, cidade e estado da avaliação, em qualquer estado do agendamento; null num agendamento sem local registrado",
+            "description": "Bairro, cidade e estado da avaliação, em qualquer estado do agendamento. Pode ser null, inclusive com meetingAddress preenchido: os agendamentos criados antes da cópia do local não o têm",
             "type": "object",
             "allOf": [
               {

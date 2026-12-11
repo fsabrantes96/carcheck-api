@@ -122,7 +122,7 @@ export abstract class AppointmentBaseResponseDto {
     nullable: true,
     type: AppointmentMeetingAreaDto,
     description:
-      'Bairro, cidade e estado da avaliação, em qualquer estado do agendamento; null num agendamento sem local registrado',
+      'Bairro, cidade e estado da avaliação, em qualquer estado do agendamento. Pode ser null, inclusive com meetingAddress preenchido: os agendamentos criados antes da cópia do local não o têm',
   })
   meetingArea: AppointmentMeetingAreaDto | null;
   @ApiProperty({
