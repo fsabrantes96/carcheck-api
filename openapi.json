@@ -533,7 +533,7 @@
             }
           },
           "400": {
-            "description": "Dados inválidos ou basePriceCents (quando enviado) abaixo de MIN_INSPECTION_PRICE_CENTS",
+            "description": "Dados inválidos (\"city, state e address precisam ser enviados juntos\" quando só parte deles vem no corpo) ou basePriceCents (quando enviado) abaixo de MIN_INSPECTION_PRICE_CENTS",
             "content": {
               "application/json": {
                 "schema": {

@@ -29,6 +29,10 @@ const STABLE_ORDER: Prisma.InspectorProfileOrderByWithRelationInput[] = [
   { id: 'desc' },
 ];
 
+/** No PATCH, o local da avaliação muda inteiro ou não muda. */
+export const PLACE_FIELDS_TOGETHER =
+  'city, state e address precisam ser enviados juntos';
+
 /** O endereço do DTO nas colunas do perfil; complement vazio vira null. */
 function addressColumns(address: InspectorAddressDto): InspectorAddressColumns {
   return {
@@ -127,6 +131,12 @@ export class InspectorsService {
     // mínimo continua editável nos outros campos.
     if (dto.basePriceCents !== undefined)
       this.assertMinimumPrice(dto.basePriceCents);
+    // O local da avaliação muda inteiro: os pedidos copiam os três juntos.
+    const placeFields = [dto.city, dto.state, dto.address].filter(
+      (field) => field !== undefined,
+    );
+    if (placeFields.length !== 0 && placeFields.length !== 3)
+      throw new BadRequestException([PLACE_FIELDS_TOGETHER]);
     const exists = await this.prisma.inspectorProfile.findUnique({
       where: { userId },
     });
