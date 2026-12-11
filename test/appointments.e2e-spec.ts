@@ -60,7 +60,7 @@ describe('Appointments (e2e)', () => {
     return (res.body as { id: string }).id;
   }
 
-  function requestAppointment(listingId: string, startsAt = hoursFromNow(48)) {
+  function requestAppointment(listingId: string, startsAt = hoursFromNow(72)) {
     return request(app.getHttpServer())
       .post('/appointments')
       .set(auth(buyer))
@@ -97,7 +97,7 @@ describe('Appointments (e2e)', () => {
         .send({
           listingId: otherListing,
           inspectorProfileId: inspector.profileId,
-          startsAt: hoursFromNow(48),
+          startsAt: hoursFromNow(72),
         })
         .expect(409);
 
@@ -121,7 +121,7 @@ describe('Appointments (e2e)', () => {
         .send({
           listingId: otherListing,
           inspectorProfileId: inspector.profileId,
-          startsAt: hoursFromNow(72),
+          startsAt: hoursFromNow(96),
         })
         .expect(201);
 
@@ -393,7 +393,7 @@ describe('Appointments (e2e)', () => {
   function requestAs(
     user: TestUser,
     listingId: string,
-    startsAt = hoursFromNow(48),
+    startsAt = hoursFromNow(72),
     inspectorProfileId = inspector.profileId,
   ) {
     return request(app.getHttpServer())
@@ -605,7 +605,7 @@ describe('Appointments (e2e)', () => {
         const res = await requestAs(
           seller,
           buyersListing,
-          hoursFromNow(72),
+          hoursFromNow(96),
         ).expect(201);
         return { asBuyer, asSeller: (res.body as { id: string }).id };
       }
@@ -871,7 +871,7 @@ describe('Appointments (e2e)', () => {
       const res = await requestAs(
         buyer,
         listingId,
-        hoursFromNow(48),
+        hoursFromNow(72),
         profile.body.id,
       );
 
@@ -908,13 +908,13 @@ describe('Appointments (e2e)', () => {
       );
     });
 
-    it('responde 400 com menos de 24 horas de antecedência', async () => {
+    it('responde 400 com menos de 48 horas de antecedência', async () => {
       const listingId = await createListing();
 
       await expectError(
-        await requestAppointment(listingId, hoursFromNow(23)),
+        await requestAppointment(listingId, hoursFromNow(47)),
         400,
-        'O agendamento precisa de pelo menos 24 horas de antecedência',
+        'O agendamento precisa de pelo menos 48 horas de antecedência',
       );
     });
 
@@ -933,7 +933,7 @@ describe('Appointments (e2e)', () => {
 
       const res = await requestAppointment(
         listingId,
-        hoursFromNow(48).replace('Z', ''),
+        hoursFromNow(72).replace('Z', ''),
       ).expect(400);
 
       expect(res.body.message).toBe('Dados inválidos');
@@ -965,7 +965,7 @@ describe('Appointments (e2e)', () => {
         'outro@x.com',
         'Otto Comprador',
       );
-      const startsAt = new Date(hoursFromNow(48));
+      const startsAt = new Date(hoursFromNow(72));
       const taken = await requestAs(
         other,
         listingId,
@@ -987,9 +987,9 @@ describe('Appointments (e2e)', () => {
 
     it(`responde 409 a pedido duplicado em andamento (prova que ${APPOINTMENT_OPEN_TRIPLET_INDEX} é o nome do índice da migration)`, async () => {
       const listingId = await createListing();
-      await requestAppointment(listingId, hoursFromNow(48)).expect(201);
+      await requestAppointment(listingId, hoursFromNow(72)).expect(201);
 
-      const res = await requestAppointment(listingId, hoursFromNow(96));
+      const res = await requestAppointment(listingId, hoursFromNow(120));
 
       expect(res.status).toBe(409);
       expect(res.body.message).toBe(
@@ -1017,7 +1017,7 @@ describe('Appointments (e2e)', () => {
           .send({
             listingId,
             inspectorProfileId: inspector.profileId,
-            startsAt: hoursFromNow(48),
+            startsAt: hoursFromNow(72),
             [field]: value,
           })
           .expect(400);
@@ -1124,7 +1124,7 @@ describe('Appointments (e2e)', () => {
       );
       for (let round = 0; round < ROUNDS; round++) {
         await prisma.appointment.deleteMany();
-        const startsAt = new Date(hoursFromNow(48));
+        const startsAt = new Date(hoursFromNow(72));
         const first = await requestAs(
           buyer,
           listingId,
@@ -1197,7 +1197,7 @@ describe('Appointments (e2e)', () => {
       const listingId = await createListing();
       for (let round = 0; round < ROUNDS; round++) {
         await prisma.appointment.deleteMany();
-        const startsAt = hoursFromNow(48);
+        const startsAt = hoursFromNow(72);
 
         const responses = await Promise.all([
           requestAppointment(listingId, startsAt),

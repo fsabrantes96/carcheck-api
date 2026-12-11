@@ -80,7 +80,7 @@ describe('Codes de domínio (e2e)', () => {
   function requestAppointment(
     listingId: string,
     who: TestUser = buyer,
-    startsAt = hoursFromNow(48),
+    startsAt = hoursFromNow(72),
     inspectorProfileId = inspector.profileId,
   ) {
     return server()
@@ -248,7 +248,7 @@ describe('Codes de domínio (e2e)', () => {
       const res = await requestAppointment(
         listingId,
         buyer,
-        hoursFromNow(48),
+        hoursFromNow(72),
         UNKNOWN_ID,
       );
 
@@ -283,13 +283,13 @@ describe('Codes de domínio (e2e)', () => {
     it('INVALID_SCHEDULE: horário sem a antecedência mínima', async () => {
       const listingId = await createListing();
 
-      const res = await requestAppointment(listingId, buyer, hoursFromNow(1));
+      const res = await requestAppointment(listingId, buyer, hoursFromNow(47));
 
       expectCoded(
         res,
         400,
         'INVALID_SCHEDULE',
-        'O agendamento precisa de pelo menos 24 horas de antecedência',
+        'O agendamento precisa de pelo menos 48 horas de antecedência',
       );
     });
 
@@ -334,7 +334,7 @@ describe('Codes de domínio (e2e)', () => {
       const listingId = await createListing();
       await requestAppointment(listingId).expect(201);
 
-      const res = await requestAppointment(listingId, buyer, hoursFromNow(72));
+      const res = await requestAppointment(listingId, buyer, hoursFromNow(96));
 
       expectCoded(
         res,
