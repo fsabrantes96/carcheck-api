@@ -32,6 +32,7 @@ import {
   EXPIRING_SLOT_STATUSES,
   MAX_ADVANCE_DAYS,
   OPEN_TRIPLET_STATUSES,
+  PERMANENT_SLOT_STATUSES,
 } from './appointments.constants.js';
 import { decide, participantOf } from './appointments.state-machine.js';
 import type {
@@ -42,9 +43,7 @@ import {
   appointmentResponseFor,
   BuyerAppointmentResponseDto,
   InspectorAppointmentResponseDto,
-  SellerAppointmentResponseDto,
 } from './dto/appointment-response.dto.js';
-import type { ConfirmAppointmentDto } from './dto/confirm-appointment.dto.js';
 import type { AppointmentResponseDto } from './dto/appointment-response.dto.js';
 import type { ListAppointmentsQueryDto } from './dto/list-appointments-query.dto.js';
 import type { PaginatedAppointmentsResponseDto } from './dto/paginated-appointments-response.dto.js';
@@ -65,13 +64,11 @@ const PARTICIPANT_FIELD: Record<
 };
 
 /** Verbo da mensagem de 403 de cada ação com rota. */
-const ACTION_VERB: Record<'ACCEPT' | 'DECLINE' | 'CONFIRM' | 'CANCEL', string> =
-  {
-    ACCEPT: 'aceitar',
-    DECLINE: 'recusar',
-    CONFIRM: 'confirmar',
-    CANCEL: 'cancelar',
-  };
+const ACTION_VERB: Record<'ACCEPT' | 'DECLINE' | 'CANCEL', string> = {
+  ACCEPT: 'aceitar',
+  DECLINE: 'recusar',
+  CANCEL: 'cancelar',
+};
 
 type RouteAction = keyof typeof ACTION_VERB;
 
@@ -82,7 +79,6 @@ type TransitionSnapshot = {
   sellerId: string;
   inspectorUserId: string;
   status: AppointmentStatus;
-  startsAt: Date;
   expiresAt: Date | null;
 };
 
@@ -196,14 +192,14 @@ export class AppointmentsService {
           );
 
         // Checagem branda: a garantia é a exclusion constraint, aplicada no
-        // aceite. PAID ocupa sempre; ACCEPTED/AWAITING_PAYMENT só se não venceram.
+        // aceite. ACCEPTED e PAID ocupam sempre; AWAITING_PAYMENT só se não venceu.
         const busy = await tx.appointment.findFirst({
           where: {
             inspectorUserId: inspector.userId,
             startsAt: { lt: endsAt },
             endsAt: { gt: startsAt },
             OR: [
-              { status: 'PAID' },
+              { status: { in: PERMANENT_SLOT_STATUSES } },
               {
                 status: { in: EXPIRING_SLOT_STATUSES },
                 expiresAt: { gt: now },
@@ -322,7 +318,10 @@ export class AppointmentsService {
     return appointmentResponseFor(role, appointment);
   }
 
-  /** Avaliador aceita: ocupa o horário (a exclusion constraint é a garantia final). */
+  /**
+   * Avaliador aceita: o agendamento fica confirmado, sem prazo, e ocupa o
+   * horário (a exclusion constraint é a garantia final).
+   */
   async accept(
     id: string,
     userId: string,
@@ -358,7 +357,7 @@ export class AppointmentsService {
 
       // Libera horários presos por agendamentos do mesmo avaliador que já
       // venceram e o job ainda não varreu; senão a constraint daria um falso 409.
-      // Nunca toca em PAID (EXPIRE não sai de PAID).
+      // Nunca toca em ACCEPTED nem em PAID (EXPIRE não sai deles).
       await tx.appointment.updateMany({
         // Só os que ocupam horário: REQUESTED de outros compradores não entra.
         where: {
@@ -372,7 +371,7 @@ export class AppointmentsService {
       await this.write(tx, snapshot, now, {
         status: 'ACCEPTED',
         acceptedAt: now,
-        expiresAt: deadlineFor('ACCEPTED', now, snapshot.startsAt),
+        expiresAt: null,
       });
     });
 
@@ -391,35 +390,6 @@ export class AppointmentsService {
       endedAt: now,
     });
     return InspectorAppointmentResponseDto.from(await this.load(id));
-  }
-
-  /** Vendedor confirma local e horário; abre a janela de pagamento. */
-  async confirm(
-    id: string,
-    userId: string,
-    dto: ConfirmAppointmentDto,
-  ): Promise<SellerAppointmentResponseDto> {
-    const { snapshot, now } = await this.prepare(id, userId, 'CONFIRM');
-
-    await this.prisma.$transaction(async (tx) => {
-      // O confirm mantém a linha no conjunto da exclusion constraint (versão
-      // nova da linha, checada de novo). Sem este lock, um accept sobreposto do
-      // mesmo avaliador pode esperar este UPDATE na checagem enquanto este
-      // espera o accept (deadlock 40P01, risco 83). Mesmo lock e mesmo modo do
-      // accept, sempre como primeira instrução da transação.
-      await tx.$queryRaw`
-        SELECT 1 FROM "InspectorProfile" WHERE "userId" = ${snapshot.inspectorUserId}
-        FOR NO KEY UPDATE`;
-
-      await this.write(tx, snapshot, now, {
-        status: 'AWAITING_PAYMENT',
-        meetingAddress: dto.meetingAddress,
-        confirmedAt: now,
-        expiresAt: deadlineFor('AWAITING_PAYMENT', now, snapshot.startsAt),
-      });
-    });
-
-    return SellerAppointmentResponseDto.from(await this.load(id));
   }
 
   /** Qualquer participante cancela antes do pagamento. */
@@ -450,7 +420,6 @@ export class AppointmentsService {
           sellerId: true,
           inspectorUserId: true,
           status: true,
-          startsAt: true,
           expiresAt: true,
         },
       });

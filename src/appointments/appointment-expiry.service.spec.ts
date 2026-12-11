@@ -21,18 +21,19 @@ describe('AppointmentExpiryService', () => {
       expect(prisma.appointment.updateMany).toHaveBeenCalledTimes(1);
       expect(prisma.appointment.updateMany).toHaveBeenCalledWith({
         where: {
-          status: { in: ['REQUESTED', 'ACCEPTED', 'AWAITING_PAYMENT'] },
+          status: { in: ['REQUESTED', 'AWAITING_PAYMENT'] },
           expiresAt: { lte: now },
         },
         data: { status: 'EXPIRED', endedBy: 'SYSTEM', endedAt: now },
       });
     });
 
-    it('nunca inclui PAID nem estados posteriores no filtro', async () => {
+    it('nunca inclui ACCEPTED, PAID nem estados posteriores no filtro', async () => {
       await service.expireDue(now);
 
       const { where } = prisma.appointment.updateMany.mock.calls[0][0];
       for (const status of [
+        'ACCEPTED',
         'PAID',
         'REPORT_SUBMITTED',
         'DISPUTED',

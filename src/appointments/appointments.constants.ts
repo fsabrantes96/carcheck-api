@@ -23,23 +23,27 @@ export const MAX_ADVANCE_DAYS = 60;
 
 /** Prazos de cada etapa (docs/appointments-design.md, seção 4). */
 export const INSPECTOR_RESPONSE_WINDOW_MINUTES = 24 * 60;
-export const SELLER_CONFIRM_WINDOW_MINUTES = 24 * 60;
 export const PAYMENT_WINDOW_MINUTES = 30;
 
-/**
+/*
  * Ocupam o horário do avaliador: ACCEPTED, AWAITING_PAYMENT e PAID (mesmos da
- * exclusion constraint). Destes, os que ocupam horário E podem vencer são os
- * abaixo. PAID ocupa o horário sem prazo:
- * nunca é expirado nem tratado como livre, mesmo com expiresAt preenchido.
+ * exclusion constraint), divididos abaixo em sem prazo e com prazo.
  */
-export const EXPIRING_SLOT_STATUSES: AppointmentStatus[] = [
+
+/**
+ * Ocupam o horário sem prazo: nunca são expirados nem tratados como livres,
+ * mesmo com expiresAt preenchido.
+ */
+export const PERMANENT_SLOT_STATUSES: AppointmentStatus[] = [
   'ACCEPTED',
-  'AWAITING_PAYMENT',
+  'PAID',
 ];
+
+/** Ocupam o horário E podem vencer. */
+export const EXPIRING_SLOT_STATUSES: AppointmentStatus[] = ['AWAITING_PAYMENT'];
 
 /** Estados com prazo de expiração (expiresAt obrigatório). */
 export const EXPIRABLE_STATUSES: AppointmentStatus[] = [
   'REQUESTED',
-  'ACCEPTED',
   'AWAITING_PAYMENT',
 ];

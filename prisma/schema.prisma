@@ -114,8 +114,8 @@ model VehicleDetails {
 
 enum AppointmentStatus {
   REQUESTED // comprador pediu
-  ACCEPTED // avaliador aceitou; aguarda o vendedor
-  AWAITING_PAYMENT // vendedor confirmou local e horário
+  ACCEPTED // avaliador aceitou: confirmado, sem prazo
+  AWAITING_PAYMENT // declarado (branch de pagamento)
   PAID // declarado (branch de pagamento)
   REPORT_SUBMITTED // declarado (branch de laudo)
   DISPUTED // declarado (branch de disputa)
@@ -135,7 +135,8 @@ enum AppointmentActor {
 /// Agendamento de avaliação. Desenho em docs/appointments-design.md.
 /// ATENÇÃO: constraints fora do Prisma (exclusion constraint do horário do
 /// avaliador, índice único parcial do trio em aberto e CHECKs) ficam no SQL
-/// da migration add_appointments. Não as remova sem atualizar o desenho.
+/// da migration add_appointments (o CHECK de expiresAt, na
+/// accepted_without_deadline). Não as remova sem atualizar o desenho.
 model Appointment {
   id                   String            @id @default(uuid())
   listingId            String
@@ -150,7 +151,7 @@ model Appointment {
   startsAt             DateTime          @db.Timestamptz(3)
   endsAt               DateTime          @db.Timestamptz(3)
   expiresAt            DateTime?         @db.Timestamptz(3)
-  meetingAddress       String? // preenchido pelo vendedor no confirm
+  meetingAddress       String? // sem rota que o preencha nesta versão
   priceCents           Int // congelado = InspectorProfile.basePriceCents
   platformFeeBps       Int // congelado = PLATFORM_FEE_BPS
   platformFeeCents     Int

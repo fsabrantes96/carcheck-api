@@ -6,7 +6,7 @@ import {
 } from '../../generated/prisma/client.js';
 import {
   availableActions,
-  ROUTE_ACTIONS,
+  CONTRACT_ACTIONS,
 } from '../appointments.state-machine.js';
 import type {
   AppointmentAction,
@@ -73,7 +73,8 @@ export abstract class AppointmentBaseResponseDto {
   @ApiProperty({
     nullable: true,
     type: Date,
-    description: 'Prazo da etapa atual',
+    description:
+      'Prazo da etapa atual; null quando ela não tem prazo (ex.: ACCEPTED)',
   })
   expiresAt: Date | null;
   @ApiProperty({ nullable: true, type: String }) meetingAddress: string | null;
@@ -85,7 +86,7 @@ export abstract class AppointmentBaseResponseDto {
   })
   endedBy: AppointmentActor | null;
   @ApiProperty({
-    enum: ROUTE_ACTIONS,
+    enum: CONTRACT_ACTIONS,
     enumName: 'AppointmentAction',
     isArray: true,
     description: 'Ações que quem chama pode executar agora',

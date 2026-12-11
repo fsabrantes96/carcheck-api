@@ -134,13 +134,24 @@ describe('respostas do agendamento por perfil', () => {
     expect(keys(dto.buyer)).toEqual(['name']);
   });
 
-  it('availableActions depende do papel (ACCEPTED: vendedor confirma ou cancela; avaliador só cancela)', () => {
+  it('availableActions depende do papel (REQUESTED: avaliador aceita, recusa ou cancela; vendedor só cancela)', () => {
+    const requested = {
+      ...entity,
+      status: 'REQUESTED',
+    } as AppointmentWithRelations;
+
     expect(
-      SellerAppointmentResponseDto.from(entity).availableActions.sort(),
-    ).toEqual(['CANCEL', 'CONFIRM']);
+      InspectorAppointmentResponseDto.from(requested).availableActions.sort(),
+    ).toEqual(['ACCEPT', 'CANCEL', 'DECLINE']);
     expect(
-      InspectorAppointmentResponseDto.from(entity).availableActions,
+      SellerAppointmentResponseDto.from(requested).availableActions,
     ).toEqual(['CANCEL']);
+  });
+
+  it('em ACCEPTED o vendedor só cancela: CONFIRM não é oferecido', () => {
+    expect(SellerAppointmentResponseDto.from(entity).availableActions).toEqual([
+      'CANCEL',
+    ]);
   });
 
   it.each([

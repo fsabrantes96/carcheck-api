@@ -32,7 +32,7 @@ import {
 describe('Appointments: job de expiração (e2e com FakeClock)', () => {
   const START = '2030-01-01T12:00:00.000Z';
   const ADDRESS = 'Rua das Flores, 123, Boituva/SP';
-  /** Passa todos os prazos criados em START (24h, 24h e 30min). */
+  /** Passa todos os prazos criados em START (24h e 30min). */
   const AFTER_ALL_DEADLINES_MINUTES = 24 * 60 + 1;
 
   let app: INestApplication<App>;
@@ -79,17 +79,18 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
     return { Authorization: `Bearer ${user.token}` };
   }
 
-  function act(user: TestUser, id: string, action: string, body: object = {}) {
+  function act(user: TestUser, id: string, action: string) {
     return request(app.getHttpServer())
       .post(`/appointments/${id}/${action}`)
       .set(auth(user))
-      .send(body);
+      .send({});
   }
 
   type OpenState = 'REQUESTED' | 'ACCEPTED' | 'AWAITING_PAYMENT';
 
   /**
-   * Agendamento no estado pedido, criado pelas rotas. `hoursAhead` separa os
+   * Agendamento no estado pedido, criado pelas rotas (AWAITING_PAYMENT é posto
+   * direto no banco: nenhuma rota leva a ele). `hoursAhead` separa os
    * horários (a exclusion constraint barra ACCEPTED sobrepostos). Cada
    * chamada cadastra um comprador novo (índice do trio em aberto) e o
    * devolve: use sempre o `buyer` retornado.
@@ -116,7 +117,15 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
     const id: string = res.body.id;
     if (state !== 'REQUESTED') await act(inspector, id, 'accept').expect(200);
     if (state === 'AWAITING_PAYMENT')
-      await act(seller, id, 'confirm', { meetingAddress: ADDRESS }).expect(200);
+      await prisma.appointment.update({
+        where: { id },
+        data: {
+          status: 'AWAITING_PAYMENT',
+          meetingAddress: ADDRESS,
+          confirmedAt: clock.now(),
+          expiresAt: new Date(clock.now().getTime() + 30 * 60_000),
+        },
+      });
     return { id, buyer: owner };
   }
 
@@ -125,7 +134,21 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
   }
 
   describe('expireDue', () => {
-    it.each(['REQUESTED', 'ACCEPTED', 'AWAITING_PAYMENT'] as const)(
+    it('ACCEPTED não vence: depois do antigo prazo de 24h, o job não o expira', async () => {
+      const { id } = await appointmentIn('ACCEPTED');
+      clock.advanceMinutes(AFTER_ALL_DEADLINES_MINUTES);
+
+      const count = await expiry.expireDue(clock.now());
+
+      expect(count).toBe(0);
+      expect(await load(id)).toMatchObject({
+        status: 'ACCEPTED',
+        endedBy: null,
+        endedAt: null,
+      });
+    });
+
+    it.each(['REQUESTED', 'AWAITING_PAYMENT'] as const)(
       '%s vencido passa para EXPIRED com endedBy SYSTEM e endedAt = agora',
       async (state) => {
         const { id } = await appointmentIn(state);
@@ -202,7 +225,7 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
     });
 
     it('rodar duas vezes seguidas: a segunda devolve 0 e não altera o encerramento', async () => {
-      const { id } = await appointmentIn('ACCEPTED');
+      const { id } = await appointmentIn('REQUESTED');
       clock.advanceMinutes(AFTER_ALL_DEADLINES_MINUTES);
       const firstRun = clock.now();
 
@@ -217,58 +240,74 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
   });
 
   describe('horário liberado', () => {
-    it.each(['ACCEPTED', 'AWAITING_PAYMENT'] as const)(
-      'um %s vencido bloqueia o horário até o job; depois dele, o mesmo horário com o mesmo avaliador é aceito pela constraint',
-      async (state) => {
-        const { id } = await appointmentIn(state);
-        const original = await load(id);
-        const other = await registerAndLogin(
-          app,
-          'concorrente@x.com',
-          'Carla Concorrente',
-        );
-        clock.advanceMinutes(AFTER_ALL_DEADLINES_MINUTES);
-        // Insere direto no banco, sem passar pelo accept (que limparia os
-        // vencidos sozinho): só a exclusion constraint decide.
-        const insertSameSlot = () =>
-          prisma.appointment.create({
-            data: {
-              listingId: original.listingId,
-              buyerId: other.id,
-              sellerId: original.sellerId,
-              inspectorUserId: original.inspectorUserId,
-              status: 'ACCEPTED',
-              startsAt: original.startsAt,
-              endsAt: original.endsAt,
-              expiresAt: original.startsAt,
-              acceptedAt: clock.now(),
-              priceCents: original.priceCents,
-              platformFeeBps: original.platformFeeBps,
-              platformFeeCents: original.platformFeeCents,
-              inspectorPayoutCents: original.inspectorPayoutCents,
-            },
-          });
-
-        const blocked: unknown = await insertSameSlot().then(
+    /**
+     * Agendamento no estado pedido, com todos os prazos passados, e uma função
+     * que insere outro no mesmo horário direto no banco, sem passar pelo accept
+     * (que limparia os vencidos sozinho): só a exclusion constraint decide. O
+     * inserido é PAID, que ocupa o horário e não depende de prazo.
+     */
+    async function overdueWithSameSlot(state: OpenState) {
+      const { id } = await appointmentIn(state);
+      const original = await load(id);
+      const other = await registerAndLogin(
+        app,
+        'concorrente@x.com',
+        'Carla Concorrente',
+      );
+      clock.advanceMinutes(AFTER_ALL_DEADLINES_MINUTES);
+      const insertSameSlot = () =>
+        prisma.appointment.create({
+          data: {
+            listingId: original.listingId,
+            buyerId: other.id,
+            sellerId: original.sellerId,
+            inspectorUserId: original.inspectorUserId,
+            status: 'PAID',
+            meetingAddress: ADDRESS,
+            startsAt: original.startsAt,
+            endsAt: original.endsAt,
+            acceptedAt: clock.now(),
+            priceCents: original.priceCents,
+            platformFeeBps: original.platformFeeBps,
+            platformFeeCents: original.platformFeeCents,
+            inspectorPayoutCents: original.inspectorPayoutCents,
+          },
+        });
+      const blockedByConstraint = async () => {
+        const error: unknown = await insertSameSlot().then(
           () => null,
-          (error: unknown) => error,
+          (reason: unknown) => reason,
         );
-        expect(isPgError(blocked, PG_EXCLUSION_VIOLATION)).toBe(true);
+        return isPgError(error, PG_EXCLUSION_VIOLATION);
+      };
+      return { id, insertSameSlot, blockedByConstraint };
+    }
 
-        expect(await expiry.expireDue(clock.now())).toBe(1);
+    it('um AWAITING_PAYMENT vencido bloqueia o horário até o job; depois dele, o mesmo horário com o mesmo avaliador é aceito pela constraint', async () => {
+      const { id, insertSameSlot, blockedByConstraint } =
+        await overdueWithSameSlot('AWAITING_PAYMENT');
+      expect(await blockedByConstraint()).toBe(true);
 
-        const created = await insertSameSlot();
-        expect(created.status).toBe('ACCEPTED');
-        expect((await load(id)).status).toBe('EXPIRED');
-      },
-    );
+      expect(await expiry.expireDue(clock.now())).toBe(1);
+
+      const created = await insertSameSlot();
+      expect(created.status).toBe('PAID');
+      expect((await load(id)).status).toBe('EXPIRED');
+    });
+
+    it('um ACCEPTED continua bloqueando o horário depois do antigo prazo de 24h e do job', async () => {
+      const { blockedByConstraint } = await overdueWithSameSlot('ACCEPTED');
+
+      await expiry.expireDue(clock.now());
+
+      expect(await blockedByConstraint()).toBe(true);
+    });
   });
 
   describe('depois de expirado pelo job', () => {
     it.each([
       ['accept', 'REQUESTED', 'inspector'],
       ['decline', 'REQUESTED', 'inspector'],
-      ['confirm', 'ACCEPTED', 'seller'],
       ['cancel', 'AWAITING_PAYMENT', 'buyer'],
     ] as const)(
       '%s (em agendamento que era %s) responde 409 "Ação não permitida no estado atual" no formato global',
@@ -276,14 +315,9 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
         const appointment = await appointmentIn(state);
         clock.advanceMinutes(AFTER_ALL_DEADLINES_MINUTES);
         await expiry.expireDue(clock.now());
-        const actor = { inspector, seller, buyer: appointment.buyer }[who];
+        const actor = { inspector, buyer: appointment.buyer }[who];
 
-        const res = await act(
-          actor,
-          appointment.id,
-          action,
-          action === 'confirm' ? { meetingAddress: ADDRESS } : {},
-        );
+        const res = await act(actor, appointment.id, action);
 
         expect(res.status).toBe(409);
         expect(Object.keys(res.body).sort()).toEqual(ERROR_KEYS);

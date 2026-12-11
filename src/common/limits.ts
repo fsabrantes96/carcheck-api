@@ -73,10 +73,6 @@ export const INSPECTION_PRICE_MIN_CENTS = 0;
 /** R$ 5.000,00. Também é o teto de MIN_INSPECTION_PRICE_CENTS no validateEnv. */
 export const INSPECTION_PRICE_MAX_CENTS = 500_000;
 
-// Agendamento
-export const MEETING_ADDRESS_MIN_LENGTH = 5;
-export const MEETING_ADDRESS_MAX_LENGTH = 300;
-
 // Paginação
 export const PAGE_MIN = 1;
 export const PAGE_LIMIT_MIN = 1;

@@ -1904,7 +1904,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Aceito (REQUESTED → ACCEPTED); ocupa o horário do avaliador",
+            "description": "Aceito (REQUESTED → ACCEPTED): agendamento confirmado, sem prazo; ocupa o horário do avaliador",
             "content": {
               "application/json": {
                 "schema": {
@@ -2061,142 +2061,6 @@
           },
           "409": {
             "description": "Estado não permite, prazo expirado ou estado mudou",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Muitas requisições. Tente novamente em instantes. Limite: 100 requisições por minuto por IP.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Erro interno do servidor",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "appointments"
-        ]
-      }
-    },
-    "/appointments/{id}/confirm": {
-      "post": {
-        "operationId": "confirmAppointment",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ConfirmAppointmentDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Confirmado (ACCEPTED → AWAITING_PAYMENT); abre a janela de 30 min para pagar",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SellerAppointmentResponseDto"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Identificador inválido: o id precisa ser uuid, ou meetingAddress ausente ou fora de 5 a 300 caracteres, ou corpo malformado",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Token ausente, inválido ou expirado",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Você não pode confirmar este agendamento (só o vendedor)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Agendamento não encontrado (ou você não participa dele)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Estado não permite, prazo expirado ou estado mudou, ou \"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Corpo da requisição muito grande (acima de 100kb)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Formato da requisição não suportado: Content-Type diferente de application/json ou application/x-www-form-urlencoded, ou Content-Encoding/charset não suportado. Vem antes da autenticação",
             "content": {
               "application/json": {
                 "schema": {
@@ -3393,7 +3257,7 @@
           "CONFIRM",
           "CANCEL"
         ],
-        "description": "Ação sobre o agendamento, uma por rota de intenção. A lista pode crescer; trate valor desconhecido sem quebrar."
+        "description": "Ação sobre o agendamento. A lista pode crescer; trate valor desconhecido sem quebrar."
       },
       "BuyerAppointmentResponseDto": {
         "type": "object",
@@ -3433,7 +3297,7 @@
             "format": "date-time",
             "type": "string",
             "nullable": true,
-            "description": "Prazo da etapa atual"
+            "description": "Prazo da etapa atual; null quando ela não tem prazo (ex.: ACCEPTED)"
           },
           "meetingAddress": {
             "type": "string",
@@ -3526,7 +3390,7 @@
             "format": "date-time",
             "type": "string",
             "nullable": true,
-            "description": "Prazo da etapa atual"
+            "description": "Prazo da etapa atual; null quando ela não tem prazo (ex.: ACCEPTED)"
           },
           "meetingAddress": {
             "type": "string",
@@ -3614,7 +3478,7 @@
             "format": "date-time",
             "type": "string",
             "nullable": true,
-            "description": "Prazo da etapa atual"
+            "description": "Prazo da etapa atual; null quando ela não tem prazo (ex.: ACCEPTED)"
           },
           "meetingAddress": {
             "type": "string",
@@ -3743,20 +3607,6 @@
           "total",
           "page",
           "limit"
-        ]
-      },
-      "ConfirmAppointmentDto": {
-        "type": "object",
-        "properties": {
-          "meetingAddress": {
-            "type": "string",
-            "example": "Rua das Flores, 123, Boituva/SP",
-            "minLength": 5,
-            "maxLength": 300
-          }
-        },
-        "required": [
-          "meetingAddress"
         ]
       },
       "AppointmentResponseDto": {

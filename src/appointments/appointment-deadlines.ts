@@ -3,15 +3,13 @@ import {
   EXPIRABLE_STATUSES,
   INSPECTOR_RESPONSE_WINDOW_MINUTES,
   PAYMENT_WINDOW_MINUTES,
-  SELLER_CONFIRM_WINDOW_MINUTES,
 } from './appointments.constants.js';
 
 /** Estados que têm prazo para a próxima etapa. */
-export type ExpirableStatus = 'REQUESTED' | 'ACCEPTED' | 'AWAITING_PAYMENT';
+export type ExpirableStatus = 'REQUESTED' | 'AWAITING_PAYMENT';
 
 const WINDOW_MINUTES: Record<ExpirableStatus, number> = {
   REQUESTED: INSPECTOR_RESPONSE_WINDOW_MINUTES, // avaliador responde
-  ACCEPTED: SELLER_CONFIRM_WINDOW_MINUTES, // vendedor confirma
   AWAITING_PAYMENT: PAYMENT_WINDOW_MINUTES, // comprador paga
 };
 
@@ -50,8 +48,9 @@ export function isDue(
 /**
  * Filtro do Prisma para os vencidos. `status` restringe os estados (um só ou
  * uma lista); o padrão são todos os que têm prazo. Só aceita estados de
- * `EXPIRABLE_STATUSES`: qualquer outro (PAID, posteriores, finais) lança
- * RangeError, para nenhuma chamada expirar dinheiro retido por engano.
+ * `EXPIRABLE_STATUSES`: qualquer outro (ACCEPTED, PAID, posteriores, finais)
+ * lança RangeError, para nenhuma chamada expirar por engano um agendamento
+ * confirmado nem dinheiro retido.
  */
 export function dueWhere(
   now: Date,
