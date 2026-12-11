@@ -120,6 +120,30 @@ describe('Inspectors (e2e)', () => {
     expect(saved.roles).toEqual(['USER', 'INSPECTOR']);
   });
 
+  it.each([
+    'bio',
+    'specialties',
+    'city',
+    'state',
+    'serviceRadiusKm',
+    'basePriceCents',
+  ])(
+    'PATCH /inspectors/me com %s null responde 400 VALIDATION_FAILED (nunca 500)',
+    async (field) => {
+      await createProfile().expect(201);
+
+      const res = await request(app.getHttpServer())
+        .patch('/inspectors/me')
+        .set('Authorization', `Bearer ${user.token}`)
+        .send({ [field]: null });
+
+      expect({ status: res.status, code: res.body.code }).toEqual({
+        status: 400,
+        code: 'VALIDATION_FAILED',
+      });
+    },
+  );
+
   describe('comissão por perfil', () => {
     it('GET /inspectors/me traz platformFeeBps 1000 e estimatedPayoutCents 13500', async () => {
       await createProfile().expect(201);
