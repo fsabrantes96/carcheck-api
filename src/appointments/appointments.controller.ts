@@ -101,7 +101,7 @@ export class AppointmentsController {
   })
   @ApiConflictResponse({
     type: ErrorResponseDto,
-    description: `Avaliador indisponível para o anúncio, preço abaixo do mínimo, horário ocupado ou pedido em andamento duplicado, ${TRANSACTION_CONFLICT_DESCRIPTION}`,
+    description: `Avaliador indisponível para o anúncio, preço abaixo do mínimo, avaliador sem endereço cadastrado, horário ocupado ou pedido em andamento duplicado, ${TRANSACTION_CONFLICT_DESCRIPTION}`,
   })
   @ApiTooManyRequestsResponse({
     type: ErrorResponseDto,

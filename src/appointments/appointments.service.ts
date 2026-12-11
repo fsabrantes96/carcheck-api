@@ -48,6 +48,7 @@ import type { AppointmentResponseDto } from './dto/appointment-response.dto.js';
 import type { ListAppointmentsQueryDto } from './dto/list-appointments-query.dto.js';
 import type { PaginatedAppointmentsResponseDto } from './dto/paginated-appointments-response.dto.js';
 import type { CreateAppointmentDto } from './dto/create-appointment.dto.js';
+import { MEETING_PLACE_SELECT, meetingPlaceFrom } from './meeting-place.js';
 
 const NOT_FOUND_MESSAGE = 'Agendamento não encontrado';
 const DUPLICATE_MESSAGE =
@@ -143,7 +144,11 @@ export class AppointmentsService {
 
         const inspector = await tx.inspectorProfile.findFirst({
           where: { id: dto.inspectorProfileId, verified: true },
-          select: { userId: true, basePriceCents: true },
+          select: {
+            userId: true,
+            basePriceCents: true,
+            ...MEETING_PLACE_SELECT,
+          },
         });
         if (!inspector)
           throw new NotFoundException(
@@ -170,6 +175,16 @@ export class AppointmentsService {
             withCode(
               ErrorCode.INSPECTOR_UNAVAILABLE,
               'Este avaliador está indisponível no momento',
+            ),
+          );
+        }
+
+        const meetingPlace = meetingPlaceFrom(inspector);
+        if (!meetingPlace) {
+          throw new ConflictException(
+            withCode(
+              ErrorCode.INSPECTOR_ADDRESS_MISSING,
+              'Este avaliador ainda não cadastrou o endereço da avaliação',
             ),
           );
         }
@@ -235,6 +250,7 @@ export class AppointmentsService {
             platformFeeBps: this.rules.platformFeeBps,
             platformFeeCents: fee.platformFeeCents,
             inspectorPayoutCents: fee.inspectorPayoutCents,
+            ...meetingPlace,
           },
           select: { id: true },
         });

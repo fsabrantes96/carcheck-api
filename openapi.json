@@ -1646,7 +1646,7 @@
             }
           },
           "409": {
-            "description": "Avaliador indisponível para o anúncio, preço abaixo do mínimo, horário ocupado ou pedido em andamento duplicado, ou \"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
+            "description": "Avaliador indisponível para o anúncio, preço abaixo do mínimo, avaliador sem endereço cadastrado, horário ocupado ou pedido em andamento duplicado, ou \"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2274,7 +2274,8 @@
           "INSPECTOR_UNAVAILABLE",
           "INSPECTOR_NOT_VERIFIED",
           "PRICE_BELOW_MINIMUM",
-          "INVALID_SCHEDULE"
+          "INVALID_SCHEDULE",
+          "INSPECTOR_ADDRESS_MISSING"
         ],
         "description": "Código do erro, estável e legível por máquina. O cliente decide por ele, não pela mensagem, que é texto para pessoas e pode mudar. A lista pode crescer; trate code desconhecido pelo status HTTP."
       },

@@ -159,7 +159,7 @@ model Appointment {
   startsAt             DateTime          @db.Timestamptz(3)
   endsAt               DateTime          @db.Timestamptz(3)
   expiresAt            DateTime?         @db.Timestamptz(3)
-  meetingAddress       String? // sem rota que o preencha nesta versão
+  meetingAddress       String? // cópia do endereço do avaliador, feita no pedido
   meetingNeighborhood  String? // as três juntas ou nenhuma (Appointment_meeting_area_chk)
   meetingCity          String?
   meetingState         String?
