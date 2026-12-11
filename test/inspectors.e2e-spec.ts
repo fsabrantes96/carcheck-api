@@ -225,6 +225,15 @@ describe('Inspectors (e2e)', () => {
       expect(mine.body.address).toEqual(ADDRESS);
     });
 
+    it('GET /inspectors/me responde com Cache-Control: no-store (o endereço completo não fica em cache)', async () => {
+      await createWithAddress();
+
+      const res = await getMine();
+
+      expect(res.status).toBe(200);
+      expect(res.headers['cache-control']).toBe('no-store');
+    });
+
     it('POST com campo desconhecido no address responde 400', async () => {
       const res = await post({ ...inspectorAddressPayload, country: 'Brasil' });
 
