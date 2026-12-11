@@ -100,6 +100,13 @@ src/
 - Response DTO para toda saída (nunca expor a entity)
 - O contrato é gerado pelo código (Swagger), nunca escrito à mão, e versionado em `openapi.json`
 
+## Perfil do avaliador
+
+- O endereço (`address`) é obrigatório no `POST /inspectors/me`. No `PATCH /inspectors/me` ele é opcional, mas vem sempre inteiro.
+- Só o bairro é público (`neighborhood`, em `GET /inspectors`). O endereço completo aparece só para o próprio avaliador, em `GET /inspectors/me`.
+- Campo `null` no `PATCH /inspectors/me` responde 400 (`VALIDATION_FAILED`); campo ausente não muda.
+- O `serviceRadiusKm` está depreciado: é obrigatório no cadastro, mas não é usado.
+
 ## Ciclo de vida do anúncio
 
 | De | Ação | Para |
@@ -141,7 +148,7 @@ Variáveis novas (ver `.env.example`): `PLATFORM_FEE_BPS` (obrigatória), `MIN_I
 - [x] Setup (NestJS + Prisma + Docker)
 - [x] Cadastro de usuário
 - [x] Login com JWT e guards
-- [x] Perfil de avaliador
+- [x] Perfil de avaliador, com endereço (só o bairro é público)
 - [x] Anúncios de veículos (CRUD + filtros)
 - [x] Ciclo de vida do anúncio (pausar, reativar, vender, arquivar)
 - [x] Agendamento de avaliação (pedido, aceite, recusa e cancelamento; o aceite do avaliador confirma)
