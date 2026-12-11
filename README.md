@@ -124,15 +124,15 @@ Fluxo desta versão (desenho completo em [docs/appointments-design.md](docs/appo
 | — | `POST /appointments` | `REQUESTED` | comprador (qualquer usuário logado) |
 | `REQUESTED` | `POST /appointments/:id/accept` | `ACCEPTED` | avaliador |
 | `REQUESTED` | `POST /appointments/:id/decline` | `DECLINED` | avaliador |
-| `ACCEPTED` | `POST /appointments/:id/confirm` (com `meetingAddress`) | `AWAITING_PAYMENT` | vendedor |
-| `REQUESTED`, `ACCEPTED`, `AWAITING_PAYMENT` | `POST /appointments/:id/cancel` | `CANCELLED` | qualquer participante |
+| `REQUESTED`, `ACCEPTED` | `POST /appointments/:id/cancel` | `CANCELLED` | qualquer participante |
 
 - Só sobre anúncio ACTIVE e com avaliador verificado; comprador, vendedor e avaliador são pessoas diferentes.
-- Antecedência mínima de 24h e máxima de 60 dias; cada etapa tem prazo (24h para o avaliador, 24h para o vendedor, 30 min para pagar).
+- O aceite do avaliador confirma o agendamento (`ACCEPTED`).
+- Antecedência mínima de 24h e máxima de 60 dias; o pedido sem resposta vence em 24h, e o aceito não vence.
 - O horário do avaliador fica ocupado a partir do aceite, com garantia no banco (exclusion constraint).
 - Quem não participa recebe 404; o comprador vê só o preço, o avaliador vê preço, comissão e repasse, o vendedor não vê valores.
-- `PAID`, `REPORT_SUBMITTED`, `DISPUTED` e `COMPLETED` já existem no banco, mas nenhuma rota chega neles ainda.
-- Um job roda a cada minuto e marca como `EXPIRED` os agendamentos com prazo vencido, liberando o horário do avaliador. Desligue com `JOBS_ENABLED=false`.
+- `AWAITING_PAYMENT`, `PAID`, `REPORT_SUBMITTED`, `DISPUTED` e `COMPLETED` já existem no banco, mas nenhuma rota chega neles ainda.
+- Um job roda a cada minuto e marca como `EXPIRED` os agendamentos com prazo vencido. Desligue com `JOBS_ENABLED=false`.
 
 Variáveis novas (ver `.env.example`): `PLATFORM_FEE_BPS` (obrigatória), `MIN_INSPECTION_PRICE_CENTS`, `APPOINTMENT_DURATION_MINUTES`, `APPOINTMENT_MIN_NOTICE_HOURS` e `JOBS_ENABLED`.
 
@@ -144,7 +144,7 @@ Variáveis novas (ver `.env.example`): `PLATFORM_FEE_BPS` (obrigatória), `MIN_I
 - [x] Perfil de avaliador
 - [x] Anúncios de veículos (CRUD + filtros)
 - [x] Ciclo de vida do anúncio (pausar, reativar, vender, arquivar)
-- [x] Agendamento de avaliação (pedido, aceite, recusa, confirmação e cancelamento; termina em "aguardando pagamento")
+- [x] Agendamento de avaliação (pedido, aceite, recusa e cancelamento; o aceite do avaliador confirma)
 - [x] Expiração automática dos prazos (job a cada minuto)
 - [x] Contrato de erros (`code` em toda resposta de erro, mensagens em pt-BR, `no-store`)
 - [x] Contrato para o front (operationId explícito, enums nomeados, listagem de avaliadores paginada, `roles` no `/auth/me`)
