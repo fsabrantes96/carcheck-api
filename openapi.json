@@ -1179,7 +1179,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Anúncio arquivado (status ARCHIVED); não é apagado do banco. Os agendamentos em aberto do anúncio (REQUESTED, ACCEPTED, AWAITING_PAYMENT) são cancelados (CANCELLED, endedBy SELLER)."
+            "description": "Anúncio arquivado (status ARCHIVED); não é apagado do banco. Os agendamentos em aberto do anúncio (AWAITING_SELLER, REQUESTED, ACCEPTED, AWAITING_PAYMENT) são cancelados (CANCELLED, endedBy SELLER)."
           },
           "400": {
             "description": "Identificador inválido: o id precisa ser uuid",
@@ -1278,7 +1278,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Anúncio pausado (ACTIVE → PAUSED). Os agendamentos em aberto do anúncio (REQUESTED, ACCEPTED, AWAITING_PAYMENT) são cancelados (CANCELLED, endedBy SELLER).",
+            "description": "Anúncio pausado (ACTIVE → PAUSED). Os agendamentos em aberto do anúncio (AWAITING_SELLER, REQUESTED, ACCEPTED, AWAITING_PAYMENT) são cancelados (CANCELLED, endedBy SELLER).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1490,7 +1490,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Anúncio marcado como vendido (ACTIVE ou PAUSED → SOLD). Os agendamentos em aberto do anúncio (REQUESTED, ACCEPTED, AWAITING_PAYMENT) são cancelados (CANCELLED, endedBy SELLER).",
+            "description": "Anúncio marcado como vendido (ACTIVE ou PAUSED → SOLD). Os agendamentos em aberto do anúncio (AWAITING_SELLER, REQUESTED, ACCEPTED, AWAITING_PAYMENT) são cancelados (CANCELLED, endedBy SELLER).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1596,7 +1596,7 @@
         },
         "responses": {
           "201": {
-            "description": "Pedido criado (REQUESTED); quem pede vira o comprador",
+            "description": "Pedido criado (AWAITING_SELLER: aguarda a aprovação do vendedor); quem pede vira o comprador",
             "content": {
               "application/json": {
                 "schema": {
@@ -1912,6 +1912,218 @@
         ]
       }
     },
+    "/appointments/{id}/seller-accept": {
+      "post": {
+        "operationId": "acceptAppointmentAsSeller",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Aprovado pelo vendedor (AWAITING_SELLER → REQUESTED): o pedido segue para o avaliador, com prazo próprio contado da aprovação",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SellerAppointmentResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Identificador inválido: o id precisa ser uuid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente, inválido ou expirado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Você não pode aprovar este agendamento (só o vendedor)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agendamento não encontrado (ou você não participa dele)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Estado não permite (só em AWAITING_SELLER), prazo expirado ou estado mudou",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 100 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "appointments"
+        ]
+      }
+    },
+    "/appointments/{id}/seller-decline": {
+      "post": {
+        "operationId": "declineAppointmentAsSeller",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recusado pelo vendedor, sem motivo (AWAITING_SELLER → DECLINED, endedBy SELLER)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SellerAppointmentResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Identificador inválido: o id precisa ser uuid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente, inválido ou expirado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Você não pode recusar este agendamento (só o vendedor)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agendamento não encontrado (ou você não participa dele)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Estado não permite (só em AWAITING_SELLER), prazo expirado ou estado mudou",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 100 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "appointments"
+        ]
+      }
+    },
     "/appointments/{id}/accept": {
       "post": {
         "operationId": "acceptAppointment",
@@ -2034,7 +2246,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Recusado (REQUESTED → DECLINED)",
+            "description": "Recusado pelo avaliador (REQUESTED → DECLINED, endedBy INSPECTOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2180,7 +2392,7 @@
             }
           },
           "409": {
-            "description": "Estado não permite (ex.: já pago ou encerrado), prazo expirado ou estado mudou",
+            "description": "Estado não permite (ex.: já pago ou encerrado, ou o vendedor em AWAITING_SELLER, que recusa em vez de cancelar), prazo expirado ou estado mudou",
             "content": {
               "application/json": {
                 "schema": {
@@ -3307,6 +3519,7 @@
       "AppointmentStatus": {
         "type": "string",
         "enum": [
+          "AWAITING_SELLER",
           "REQUESTED",
           "ACCEPTED",
           "AWAITING_PAYMENT",
@@ -3424,7 +3637,9 @@
           "ACCEPT",
           "DECLINE",
           "CONFIRM",
-          "CANCEL"
+          "CANCEL",
+          "SELLER_ACCEPT",
+          "SELLER_DECLINE"
         ],
         "description": "Ação sobre o agendamento. A lista pode crescer; trate valor desconhecido sem quebrar."
       },

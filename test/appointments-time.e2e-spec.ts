@@ -207,7 +207,7 @@ describe('Appointments: prazos (e2e com FakeClock)', () => {
   });
 
   it('24h01 depois do aceite, um pedido novo no mesmo horário é recusado na criação: 409 SLOT_UNAVAILABLE', async () => {
-    const startsAt = hoursFromNow(72, clock.now());
+    const startsAt = hoursFromNow(96, clock.now());
     const first = await requestAs(buyer, startsAt).expect(201);
     await approveAsSeller(app, seller, first.body.id);
     await act(inspector, first.body.id, 'accept').expect(200);

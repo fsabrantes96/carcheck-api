@@ -792,6 +792,8 @@ describe('Contrato OpenAPI (e2e)', () => {
     });
 
     it.each([
+      ['post', '/appointments/{id}/seller-accept'],
+      ['post', '/appointments/{id}/seller-decline'],
       ['post', '/appointments/{id}/decline'],
       ['post', '/appointments/{id}/cancel'],
     ])(

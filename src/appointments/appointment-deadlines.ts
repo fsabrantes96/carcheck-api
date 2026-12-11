@@ -3,12 +3,14 @@ import {
   EXPIRABLE_STATUSES,
   INSPECTOR_RESPONSE_WINDOW_MINUTES,
   PAYMENT_WINDOW_MINUTES,
+  SELLER_RESPONSE_WINDOW_MINUTES,
 } from './appointments.constants.js';
+import type { ExpirableStatus } from './appointments.constants.js';
 
-/** Estados que têm prazo para a próxima etapa. */
-export type ExpirableStatus = 'REQUESTED' | 'AWAITING_PAYMENT';
+export type { ExpirableStatus };
 
 const WINDOW_MINUTES: Record<ExpirableStatus, number> = {
+  AWAITING_SELLER: SELLER_RESPONSE_WINDOW_MINUTES, // vendedor responde
   REQUESTED: INSPECTOR_RESPONSE_WINDOW_MINUTES, // avaliador responde
   AWAITING_PAYMENT: PAYMENT_WINDOW_MINUTES, // comprador paga
 };

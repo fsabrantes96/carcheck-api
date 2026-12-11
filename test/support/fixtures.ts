@@ -105,8 +105,8 @@ export async function approveAsSeller(
   app: INestApplication<App>,
   seller: TestUser,
   appointmentId: string,
-): Promise<void> {
-  await request(app.getHttpServer())
+): Promise<request.Response> {
+  return request(app.getHttpServer())
     .post(`/appointments/${appointmentId}/seller-accept`)
     .set('Authorization', `Bearer ${seller.token}`)
     .expect(200);

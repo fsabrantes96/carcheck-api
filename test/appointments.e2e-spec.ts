@@ -633,8 +633,10 @@ describe('Appointments (e2e)', () => {
       const listingId = await createListing();
       const created = await requestAppointment(listingId).expect(201);
       const id = (created.body as { id: string }).id;
+      expect(created.body.status).toBe('AWAITING_SELLER');
+      const approved = await approveAsSeller(app, seller, id);
       const accepted = await act(inspector, id, 'accept').expect(200);
-      const bodies: unknown[] = [created.body, accepted.body];
+      const bodies: unknown[] = [created.body, approved.body, accepted.body];
       for (const user of [buyer, seller, inspector]) {
         bodies.push((await getOne(user, id).expect(200)).body);
         bodies.push(

@@ -45,6 +45,7 @@ import {
   appointmentResponseRef,
   BuyerAppointmentResponseDto,
   InspectorAppointmentResponseDto,
+  SellerAppointmentResponseDto,
 } from './dto/appointment-response.dto.js';
 import type { AppointmentResponseDto } from './dto/appointment-response.dto.js';
 import { ListAppointmentsQueryDto } from './dto/list-appointments-query.dto.js';
@@ -82,7 +83,8 @@ export class AppointmentsController {
   @Throttle(APPOINTMENT_CREATE_THROTTLE)
   @ApiCreatedResponse({
     type: BuyerAppointmentResponseDto,
-    description: 'Pedido criado (REQUESTED); quem pede vira o comprador',
+    description:
+      'Pedido criado (AWAITING_SELLER: aguarda a aprovação do vendedor); quem pede vira o comprador',
   })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,
@@ -157,6 +159,72 @@ export class AppointmentsController {
     return this.appointments.findOne(id, user.sub);
   }
 
+  @Post(':id/seller-accept')
+  @ApiOperationId('acceptAppointmentAsSeller')
+  @ApiUuidParam()
+  @HttpCode(200)
+  @ApiOkResponse({
+    type: SellerAppointmentResponseDto,
+    description:
+      'Aprovado pelo vendedor (AWAITING_SELLER → REQUESTED): o pedido segue para o avaliador, com prazo próprio contado da aprovação',
+  })
+  @ApiBadRequestResponse({
+    type: ErrorResponseDto,
+    description: INVALID_UUID_DESCRIPTION,
+  })
+  @ApiForbiddenResponse({
+    type: ErrorResponseDto,
+    description: 'Você não pode aprovar este agendamento (só o vendedor)',
+  })
+  @ApiNotFoundResponse({
+    type: ErrorResponseDto,
+    description: 'Agendamento não encontrado (ou você não participa dele)',
+  })
+  @ApiConflictResponse({
+    type: ErrorResponseDto,
+    description:
+      'Estado não permite (só em AWAITING_SELLER), prazo expirado ou estado mudou',
+  })
+  acceptAsSeller(
+    @Param('id', parseIdPipe) id: string,
+    @CurrentUser() user: JwtPayload,
+  ): Promise<SellerAppointmentResponseDto> {
+    return this.appointments.acceptAsSeller(id, user.sub);
+  }
+
+  @Post(':id/seller-decline')
+  @ApiOperationId('declineAppointmentAsSeller')
+  @ApiUuidParam()
+  @HttpCode(200)
+  @ApiOkResponse({
+    type: SellerAppointmentResponseDto,
+    description:
+      'Recusado pelo vendedor, sem motivo (AWAITING_SELLER → DECLINED, endedBy SELLER)',
+  })
+  @ApiBadRequestResponse({
+    type: ErrorResponseDto,
+    description: INVALID_UUID_DESCRIPTION,
+  })
+  @ApiForbiddenResponse({
+    type: ErrorResponseDto,
+    description: 'Você não pode recusar este agendamento (só o vendedor)',
+  })
+  @ApiNotFoundResponse({
+    type: ErrorResponseDto,
+    description: 'Agendamento não encontrado (ou você não participa dele)',
+  })
+  @ApiConflictResponse({
+    type: ErrorResponseDto,
+    description:
+      'Estado não permite (só em AWAITING_SELLER), prazo expirado ou estado mudou',
+  })
+  declineAsSeller(
+    @Param('id', parseIdPipe) id: string,
+    @CurrentUser() user: JwtPayload,
+  ): Promise<SellerAppointmentResponseDto> {
+    return this.appointments.declineAsSeller(id, user.sub);
+  }
+
   @Post(':id/accept')
   @ApiOperationId('acceptAppointment')
   @ApiUuidParam()
@@ -195,7 +263,8 @@ export class AppointmentsController {
   @HttpCode(200)
   @ApiOkResponse({
     type: InspectorAppointmentResponseDto,
-    description: 'Recusado (REQUESTED → DECLINED)',
+    description:
+      'Recusado pelo avaliador (REQUESTED → DECLINED, endedBy INSPECTOR)',
   })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,
@@ -239,7 +308,7 @@ export class AppointmentsController {
   @ApiConflictResponse({
     type: ErrorResponseDto,
     description:
-      'Estado não permite (ex.: já pago ou encerrado), prazo expirado ou estado mudou',
+      'Estado não permite (ex.: já pago ou encerrado, ou o vendedor em AWAITING_SELLER, que recusa em vez de cancelar), prazo expirado ou estado mudou',
   })
   cancel(
     @Param('id', parseIdPipe) id: string,

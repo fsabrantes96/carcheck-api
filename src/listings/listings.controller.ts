@@ -22,6 +22,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { LISTING_CANCELLABLE_STATUSES } from '../appointments/appointments.constants.js';
 import { ErrorResponseDto } from '../common/dto/error-response.dto.js';
 import { parseIdPipe } from '../common/validation/parse-id.pipe.js';
 import {
@@ -48,8 +49,7 @@ import { ListingsService } from './listings.service.js';
 
 const NOT_OWNER = 'Este anúncio não pertence a você';
 const NOT_FOUND = 'Anúncio não encontrado';
-const CANCELS_OPEN_APPOINTMENTS =
-  'Os agendamentos em aberto do anúncio (REQUESTED, ACCEPTED, AWAITING_PAYMENT) são cancelados (CANCELLED, endedBy SELLER).';
+const CANCELS_OPEN_APPOINTMENTS = `Os agendamentos em aberto do anúncio (${LISTING_CANCELLABLE_STATUSES.join(', ')}) são cancelados (CANCELLED, endedBy SELLER).`;
 
 @ApiTags('listings')
 @ApiCommonErrorResponses()

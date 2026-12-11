@@ -20,21 +20,31 @@ export type AppointmentAction =
   | 'SUBMIT_REPORT' // declarado (branch de laudo)
   | 'APPROVE' // declarado (branch de laudo)
   | 'OPEN_DISPUTE' // declarado (branch de disputa)
-  | 'AUTO_RELEASE'; // declarado (branch de laudo)
+  | 'AUTO_RELEASE' // declarado (branch de laudo)
+  | 'SELLER_ACCEPT' // o vendedor aprova o pedido (seção 11)
+  | 'SELLER_DECLINE'; // o vendedor recusa o pedido, sem motivo (seção 11)
 
-const TRANSITIONS: Record<
-  AppointmentAction,
-  { from: readonly Status[]; to: Status }
-> = {
+type Transition = {
+  from: readonly Status[];
+  to: Status;
+  /** Estados de `from` em que um ator com permissão ainda assim não pode agir (409). */
+  notFor?: Partial<Record<Actor, readonly Status[]>>;
+};
+
+const TRANSITIONS: Record<AppointmentAction, Transition> = {
+  SELLER_ACCEPT: { from: ['AWAITING_SELLER'], to: 'REQUESTED' },
+  SELLER_DECLINE: { from: ['AWAITING_SELLER'], to: 'DECLINED' },
   ACCEPT: { from: ['REQUESTED'], to: 'ACCEPTED' },
   DECLINE: { from: ['REQUESTED'], to: 'DECLINED' },
   CONFIRM: { from: ['ACCEPTED'], to: 'AWAITING_PAYMENT' },
   CANCEL: {
-    from: ['REQUESTED', 'ACCEPTED', 'AWAITING_PAYMENT'],
+    from: ['AWAITING_SELLER', 'REQUESTED', 'ACCEPTED', 'AWAITING_PAYMENT'],
     to: 'CANCELLED',
+    // Em AWAITING_SELLER o vendedor não cancela: ele sai pela recusa.
+    notFor: { SELLER: ['AWAITING_SELLER'] },
   },
   EXPIRE: {
-    from: ['REQUESTED', 'AWAITING_PAYMENT'],
+    from: ['AWAITING_SELLER', 'REQUESTED', 'AWAITING_PAYMENT'],
     to: 'EXPIRED',
   },
   MARK_PAID: { from: ['AWAITING_PAYMENT'], to: 'PAID' },
@@ -55,10 +65,14 @@ const PERMISSIONS: Record<AppointmentAction, readonly Actor[]> = {
   APPROVE: ['BUYER'],
   OPEN_DISPUTE: ['BUYER'],
   AUTO_RELEASE: ['SYSTEM'],
+  SELLER_ACCEPT: ['SELLER'],
+  SELLER_DECLINE: ['SELLER'],
 };
 
 /** Ações que têm rota nesta versão da API (o resto só está declarado). */
 export const ROUTE_ACTIONS: readonly AppointmentAction[] = [
+  'SELLER_ACCEPT',
+  'SELLER_DECLINE',
   'ACCEPT',
   'DECLINE',
   'CANCEL',
@@ -73,6 +87,8 @@ export const CONTRACT_ACTIONS: readonly AppointmentAction[] = [
   'DECLINE',
   'CONFIRM',
   'CANCEL',
+  'SELLER_ACCEPT',
+  'SELLER_DECLINE',
 ];
 
 export type Decision =
@@ -92,7 +108,7 @@ export function decide(
   if (!PERMISSIONS[action].includes(actor))
     return { ok: false, reason: 'FORBIDDEN_ACTOR' };
   const rule = TRANSITIONS[action];
-  if (!rule.from.includes(current))
+  if (!rule.from.includes(current) || rule.notFor?.[actor]?.includes(current))
     return { ok: false, reason: 'INVALID_STATE' };
   return { ok: true, to: rule.to };
 }
