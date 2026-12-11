@@ -477,7 +477,7 @@ describe('InspectorsService', () => {
         },
       );
 
-      it('confere o preço antes', async () => {
+      it('responde o 400 do preço mínimo antes do de city, state e address', async () => {
         const error = await updateError({ city, basePriceCents: 100 });
 
         expect(error?.getResponse()).toMatchObject({
