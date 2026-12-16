@@ -163,7 +163,7 @@ describe('Appointments: prazos (e2e com FakeClock)', () => {
     expect(res.body.status).toBe('ACCEPTED');
   });
 
-  it('accept 24h01 depois do pedido responde 409 "prazo expirou" e grava EXPIRED (endedBy SYSTEM)', async () => {
+  it('accept 24h01 depois da aprovação responde 409 "prazo expirou" e grava EXPIRED (endedBy SYSTEM)', async () => {
     const id = await requested();
     clock.advanceMinutes(24 * 60 + 1);
 
@@ -197,7 +197,7 @@ describe('Appointments: prazos (e2e com FakeClock)', () => {
     await expectExpiredBySystem(id);
   });
 
-  it('accept 23h59 depois do pedido ainda é aceito', async () => {
+  it('accept 23h59 depois da aprovação ainda é aceito', async () => {
     const id = await requested();
     clock.advanceMinutes(24 * 60 - 1);
 

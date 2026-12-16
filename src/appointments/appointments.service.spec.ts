@@ -1196,7 +1196,7 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
   }
 
   describe('aprovação e recusa do vendedor (seller-accept, seller-decline)', () => {
-    // Os métodos são chamados pelo attempt: no commit test eles ainda não existem.
+    // Os métodos são chamados pelo attempt, que devolve o resultado ou o erro como valor.
     const sellerCall = {
       acceptAsSeller: (s: AppointmentsService, user: string) =>
         s.acceptAsSeller('a1', user),

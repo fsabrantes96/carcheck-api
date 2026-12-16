@@ -978,9 +978,7 @@ describe('Appointments (e2e)', () => {
         where: { id },
       });
       expect(saved.status).toBe('REQUESTED');
-      expect(
-        (saved as unknown as { sellerAcceptedAt: unknown }).sellerAcceptedAt,
-      ).toBeInstanceOf(Date);
+      expect(saved.sellerAcceptedAt).toBeInstanceOf(Date);
     });
 
     it('depois da aprovação, o avaliador vê o pedido com aceitar, recusar e cancelar', async () => {
