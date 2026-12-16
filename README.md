@@ -128,14 +128,16 @@ Fluxo desta versão (desenho completo em [docs/appointments-design.md](docs/appo
 
 | De | Ação | Para | Quem |
 | --- | --- | --- | --- |
-| — | `POST /appointments` | `REQUESTED` | comprador (qualquer usuário logado) |
+| — | `POST /appointments` | `AWAITING_SELLER` | comprador (qualquer usuário logado) |
+| `AWAITING_SELLER` | `POST /appointments/:id/seller-accept` | `REQUESTED` | vendedor |
+| `AWAITING_SELLER` | `POST /appointments/:id/seller-decline` | `DECLINED` | vendedor |
 | `REQUESTED` | `POST /appointments/:id/accept` | `ACCEPTED` | avaliador |
 | `REQUESTED` | `POST /appointments/:id/decline` | `DECLINED` | avaliador |
-| `REQUESTED`, `ACCEPTED` | `POST /appointments/:id/cancel` | `CANCELLED` | qualquer participante |
+| `AWAITING_SELLER`, `REQUESTED`, `ACCEPTED` | `POST /appointments/:id/cancel` | `CANCELLED` | qualquer participante (o vendedor, só depois de aprovar) |
 
 - Só sobre anúncio ACTIVE e com avaliador verificado; comprador, vendedor e avaliador são pessoas diferentes.
-- O aceite do avaliador confirma o agendamento (`ACCEPTED`).
-- Antecedência mínima de 24h e máxima de 60 dias; o pedido sem resposta vence em 24h, e o aceito não vence.
+- O vendedor aprova ou recusa o pedido antes do avaliador; o aceite do avaliador confirma o agendamento (`ACCEPTED`).
+- Antecedência mínima de 48h e máxima de 60 dias; o vendedor e o avaliador têm 24h cada para responder (nunca além do horário marcado), e o agendamento aceito não vence.
 - O horário do avaliador fica ocupado a partir do aceite, com garantia no banco (exclusion constraint).
 - Quem não participa recebe 404; o comprador vê só o preço, o avaliador vê preço, comissão e repasse, o vendedor não vê valores.
 - O pedido copia o endereço do avaliador; um avaliador sem endereço no perfil não recebe pedidos (409 `INSPECTOR_ADDRESS_MISSING`).
@@ -154,6 +156,7 @@ Variáveis novas (ver `.env.example`): `PLATFORM_FEE_BPS` (obrigatória), `MIN_I
 - [x] Anúncios de veículos (CRUD + filtros)
 - [x] Ciclo de vida do anúncio (pausar, reativar, vender, arquivar)
 - [x] Agendamento de avaliação (pedido, aceite, recusa e cancelamento; o aceite do avaliador confirma)
+- [x] Aprovação do vendedor antes do avaliador
 - [x] Endereço da avaliação no agendamento (cópia do endereço do avaliador no pedido)
 - [x] Expiração automática dos prazos (job a cada minuto)
 - [x] Contrato de erros (`code` em toda resposta de erro, mensagens em pt-BR, `no-store`)
