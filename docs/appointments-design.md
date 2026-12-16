@@ -100,7 +100,7 @@ model Appointment {
 
   // Constraints fora do Prisma (EXCLUDE, índice único parcial, CHECKs):
   // ver prisma/migrations/<ts>_add_appointments/migration.sql
-  // (o CHECK de expiresAt, na <ts>_accepted_without_deadline)
+  // (o índice do trio em aberto e o CHECK de expiresAt, na <ts>_seller_approval)
   @@index([buyerId, createdAt])
   @@index([sellerId, createdAt])
   @@index([inspectorUserId, startsAt])
