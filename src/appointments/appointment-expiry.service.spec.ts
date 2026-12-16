@@ -21,7 +21,7 @@ describe('AppointmentExpiryService', () => {
       expect(prisma.appointment.updateMany).toHaveBeenCalledTimes(1);
       expect(prisma.appointment.updateMany).toHaveBeenCalledWith({
         where: {
-          status: { in: ['REQUESTED', 'AWAITING_PAYMENT'] },
+          status: { in: ['AWAITING_SELLER', 'REQUESTED', 'AWAITING_PAYMENT'] },
           expiresAt: { lte: now },
         },
         data: { status: 'EXPIRED', endedBy: 'SYSTEM', endedAt: now },

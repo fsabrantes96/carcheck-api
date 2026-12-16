@@ -6,6 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { LISTING_CANCELLABLE_STATUSES } from '../appointments/appointments.constants.js';
 import { CLOCK, SystemClock } from '../common/clock/clock.js';
 import type { Clock } from '../common/clock/clock.js';
 import { ErrorCode, withCode } from '../common/errors/error-code.js';
@@ -320,7 +321,7 @@ export class ListingsService {
       await tx.appointment.updateMany({
         where: {
           listingId: id,
-          status: { in: ['REQUESTED', 'ACCEPTED', 'AWAITING_PAYMENT'] },
+          status: { in: [...LISTING_CANCELLABLE_STATUSES] },
         },
         data: {
           status: 'CANCELLED',

@@ -2,7 +2,8 @@ import type { AppointmentStatus } from '../generated/prisma/client.js';
 
 /**
  * Nome do índice único parcial do trio em aberto (comprador, anúncio,
- * avaliador), criado à mão na migration add_appointments. O service
+ * avaliador), criado à mão na migration seller_approval (antes, na
+ * add_appointments). O service
  * reconhece o P2002 por este nome; o e2e do pedido duplicado prova que ele
  * bate com o da migration.
  */
@@ -10,6 +11,7 @@ export const APPOINTMENT_OPEN_TRIPLET_INDEX = 'Appointment_open_triplet_key';
 
 /** Estados "em andamento" do índice único parcial do trio (mesma lista da migration). */
 export const OPEN_TRIPLET_STATUSES: AppointmentStatus[] = [
+  'AWAITING_SELLER',
   'REQUESTED',
   'ACCEPTED',
   'AWAITING_PAYMENT',
@@ -24,6 +26,7 @@ export const OPEN_TRIPLET_STATUSES: AppointmentStatus[] = [
  * É um Record para que um estado acrescentado ao enum não compile sem essa decisão.
  */
 export const MEETING_ADDRESS_VISIBLE: Record<AppointmentStatus, boolean> = {
+  AWAITING_SELLER: false,
   REQUESTED: false,
   ACCEPTED: true,
   AWAITING_PAYMENT: true,
@@ -39,7 +42,8 @@ export const MEETING_ADDRESS_VISIBLE: Record<AppointmentStatus, boolean> = {
 /** Horizonte máximo para agendar, em dias. */
 export const MAX_ADVANCE_DAYS = 60;
 
-/** Prazos de cada etapa (docs/appointments-design.md, seção 4). */
+/** Prazos de cada etapa (docs/appointments-design.md, seções 4 e 11). */
+export const SELLER_RESPONSE_WINDOW_MINUTES = 24 * 60;
 export const INSPECTOR_RESPONSE_WINDOW_MINUTES = 24 * 60;
 export const PAYMENT_WINDOW_MINUTES = 30;
 
@@ -60,8 +64,29 @@ export const PERMANENT_SLOT_STATUSES: AppointmentStatus[] = [
 /** Ocupam o horário E podem vencer. */
 export const EXPIRING_SLOT_STATUSES: AppointmentStatus[] = ['AWAITING_PAYMENT'];
 
-/** Estados com prazo de expiração (expiresAt obrigatório). */
-export const EXPIRABLE_STATUSES: AppointmentStatus[] = [
+const EXPIRABLE = [
+  'AWAITING_SELLER',
   'REQUESTED',
+  'AWAITING_PAYMENT',
+] as const satisfies readonly AppointmentStatus[];
+
+/** Estados que têm prazo para a próxima etapa (derivado de EXPIRABLE_STATUSES). */
+export type ExpirableStatus = (typeof EXPIRABLE)[number];
+
+/**
+ * Estados com prazo de expiração (expiresAt obrigatório; mesma lista do
+ * Appointment_expires_chk).
+ */
+export const EXPIRABLE_STATUSES: readonly AppointmentStatus[] = EXPIRABLE;
+
+/**
+ * Estados que a transição do anúncio (pausar, vender, arquivar) cancela: os
+ * mesmos em que algum participante pode cancelar (o spec confere contra a
+ * máquina de estados).
+ */
+export const LISTING_CANCELLABLE_STATUSES: readonly AppointmentStatus[] = [
+  'AWAITING_SELLER',
+  'REQUESTED',
+  'ACCEPTED',
   'AWAITING_PAYMENT',
 ];

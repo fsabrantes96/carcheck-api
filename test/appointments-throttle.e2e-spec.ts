@@ -62,7 +62,7 @@ describe('Rate limit real de POST /appointments (e2e)', () => {
     const body = {
       listingId: listing.body.id,
       inspectorProfileId: inspector.profileId,
-      startsAt: hoursFromNow(48),
+      startsAt: hoursFromNow(72),
     };
     const send = () =>
       request(app.getHttpServer())

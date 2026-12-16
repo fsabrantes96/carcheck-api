@@ -5,6 +5,7 @@ import type { App } from 'supertest/types.js';
 import type { ErrorCode } from '../src/common/errors/error-code.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
+  approveAsSeller,
   ERROR_KEYS,
   hoursFromNow,
   inspectorProfilePayload,
@@ -80,7 +81,7 @@ describe('Codes de domínio (e2e)', () => {
   function requestAppointment(
     listingId: string,
     who: TestUser = buyer,
-    startsAt = hoursFromNow(48),
+    startsAt = hoursFromNow(72),
     inspectorProfileId = inspector.profileId,
   ) {
     return server()
@@ -248,7 +249,7 @@ describe('Codes de domínio (e2e)', () => {
       const res = await requestAppointment(
         listingId,
         buyer,
-        hoursFromNow(48),
+        hoursFromNow(72),
         UNKNOWN_ID,
       );
 
@@ -283,13 +284,13 @@ describe('Codes de domínio (e2e)', () => {
     it('INVALID_SCHEDULE: horário sem a antecedência mínima', async () => {
       const listingId = await createListing();
 
-      const res = await requestAppointment(listingId, buyer, hoursFromNow(1));
+      const res = await requestAppointment(listingId, buyer, hoursFromNow(47));
 
       expectCoded(
         res,
         400,
         'INVALID_SCHEDULE',
-        'O agendamento precisa de pelo menos 24 horas de antecedência',
+        'O agendamento precisa de pelo menos 48 horas de antecedência',
       );
     });
 
@@ -334,7 +335,7 @@ describe('Codes de domínio (e2e)', () => {
       const listingId = await createListing();
       await requestAppointment(listingId).expect(201);
 
-      const res = await requestAppointment(listingId, buyer, hoursFromNow(72));
+      const res = await requestAppointment(listingId, buyer, hoursFromNow(96));
 
       expectCoded(
         res,
@@ -347,6 +348,7 @@ describe('Codes de domínio (e2e)', () => {
     it('SLOT_UNAVAILABLE: horário do avaliador já ocupado (checagem na criação)', async () => {
       const listingId = await createListing();
       const first = await requestAppointment(listingId).expect(201);
+      await approveAsSeller(app, seller, first.body.id);
       await act(inspector, first.body.id, 'accept').expect(200);
       const otherBuyer = await registerAndLogin(app, 'outro@x.com', 'Olga');
 
@@ -367,6 +369,8 @@ describe('Codes de domínio (e2e)', () => {
       const second = await requestAppointment(listingId, otherBuyer).expect(
         201,
       );
+      await approveAsSeller(app, seller, first.body.id);
+      await approveAsSeller(app, seller, second.body.id);
       await act(inspector, first.body.id, 'accept').expect(200);
 
       const res = await act(inspector, second.body.id, 'accept');
@@ -382,6 +386,7 @@ describe('Codes de domínio (e2e)', () => {
     it('INSPECTOR_NOT_VERIFIED: aceitar com o perfil não verificado', async () => {
       const listingId = await createListing();
       const created = await requestAppointment(listingId).expect(201);
+      await approveAsSeller(app, seller, created.body.id);
       await prisma.inspectorProfile.update({
         where: { id: inspector.profileId },
         data: { verified: false },
@@ -416,6 +421,7 @@ describe('Codes de domínio (e2e)', () => {
       it('APPOINTMENT_EXPIRED: "O prazo para esta ação expirou"', async () => {
         const listingId = await createListing();
         const created = await requestAppointment(listingId).expect(201);
+        await approveAsSeller(app, seller, created.body.id);
         await prisma.appointment.update({
           where: { id: created.body.id },
           data: { expiresAt: new Date(Date.now() - 60_000) },

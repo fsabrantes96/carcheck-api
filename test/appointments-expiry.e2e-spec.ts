@@ -11,6 +11,7 @@ import {
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { FakeClock } from './support/fake-clock.js';
 import {
+  approveAsSeller,
   ERROR_KEYS,
   hoursFromNow,
   listingPayload,
@@ -86,11 +87,14 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
       .send({});
   }
 
-  type OpenState = 'REQUESTED' | 'ACCEPTED' | 'AWAITING_PAYMENT';
+  type OpenState =
+    'AWAITING_SELLER' | 'REQUESTED' | 'ACCEPTED' | 'AWAITING_PAYMENT';
 
   /**
    * Agendamento no estado pedido, criado pelas rotas (AWAITING_PAYMENT é posto
-   * direto no banco: nenhuma rota leva a ele). `hoursAhead` separa os
+   * direto no banco: nenhuma rota leva a ele). Do REQUESTED em diante, o
+   * vendedor aprova em START, então o prazo do avaliador vence em START + 24h,
+   * como o do vendedor. `hoursAhead` separa os
    * horários (a exclusion constraint barra ACCEPTED sobrepostos). Cada
    * chamada cadastra um comprador novo (índice do trio em aberto) e o
    * devolve: use sempre o `buyer` retornado.
@@ -115,6 +119,8 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
       })
       .expect(201);
     const id: string = res.body.id;
+    if (state === 'AWAITING_SELLER') return { id, buyer: owner };
+    await approveAsSeller(app, seller, id);
     if (state !== 'REQUESTED') await act(inspector, id, 'accept').expect(200);
     if (state === 'AWAITING_PAYMENT')
       await prisma.appointment.update({
@@ -148,10 +154,11 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
       });
     });
 
-    it.each(['REQUESTED', 'AWAITING_PAYMENT'] as const)(
+    it.each(['AWAITING_SELLER', 'REQUESTED', 'AWAITING_PAYMENT'] as const)(
       '%s vencido passa para EXPIRED com endedBy SYSTEM e endedAt = agora',
       async (state) => {
         const { id } = await appointmentIn(state);
+        expect((await load(id)).status).toBe(state);
         clock.advanceMinutes(AFTER_ALL_DEADLINES_MINUTES);
 
         const count = await expiry.expireDue(clock.now());
@@ -164,14 +171,28 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
     );
 
     it('não muda agendamentos com prazo no futuro', async () => {
+      const waiting = await appointmentIn('AWAITING_SELLER', 144);
       const requested = await appointmentIn('REQUESTED', 72);
       const accepted = await appointmentIn('ACCEPTED', 96);
       const awaiting = await appointmentIn('AWAITING_PAYMENT', 120);
+      expect(
+        await Promise.all(
+          [waiting, requested, accepted, awaiting].map(
+            async ({ id }) => (await load(id)).status,
+          ),
+        ),
+      ).toEqual([
+        'AWAITING_SELLER',
+        'REQUESTED',
+        'ACCEPTED',
+        'AWAITING_PAYMENT',
+      ]);
       clock.advanceMinutes(29); // o prazo mais curto (pagamento) é de 30 min
 
       const count = await expiry.expireDue(clock.now());
 
       expect(count).toBe(0);
+      expect((await load(waiting.id)).status).toBe('AWAITING_SELLER');
       expect((await load(requested.id)).status).toBe('REQUESTED');
       expect((await load(accepted.id)).status).toBe('ACCEPTED');
       expect((await load(awaiting.id)).status).toBe('AWAITING_PAYMENT');
@@ -200,6 +221,7 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
       const cancelled = await appointmentIn('ACCEPTED', 96);
       await act(cancelled.buyer, cancelled.id, 'cancel').expect(200);
       const declined = await appointmentIn('REQUESTED', 72);
+      expect((await load(declined.id)).status).toBe('REQUESTED');
       await act(inspector, declined.id, 'decline').expect(200);
       const expired = await appointmentIn('AWAITING_PAYMENT', 120);
       clock.advanceMinutes(31);
@@ -226,6 +248,7 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
 
     it('rodar duas vezes seguidas: a segunda devolve 0 e não altera o encerramento', async () => {
       const { id } = await appointmentIn('REQUESTED');
+      expect((await load(id)).status).toBe('REQUESTED');
       clock.advanceMinutes(AFTER_ALL_DEADLINES_MINUTES);
       const firstRun = clock.now();
 
@@ -306,6 +329,8 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
 
   describe('depois de expirado pelo job', () => {
     it.each([
+      ['seller-accept', 'AWAITING_SELLER', 'seller'],
+      ['seller-decline', 'AWAITING_SELLER', 'seller'],
       ['accept', 'REQUESTED', 'inspector'],
       ['decline', 'REQUESTED', 'inspector'],
       ['cancel', 'AWAITING_PAYMENT', 'buyer'],
@@ -313,9 +338,10 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
       '%s (em agendamento que era %s) responde 409 "Ação não permitida no estado atual" no formato global',
       async (action, state, who) => {
         const appointment = await appointmentIn(state);
+        expect((await load(appointment.id)).status).toBe(state);
         clock.advanceMinutes(AFTER_ALL_DEADLINES_MINUTES);
         await expiry.expireDue(clock.now());
-        const actor = { inspector, buyer: appointment.buyer }[who];
+        const actor = { inspector, seller, buyer: appointment.buyer }[who];
 
         const res = await act(actor, appointment.id, action);
 
@@ -337,6 +363,7 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
       'o detalhe mostra EXPIRED para o %s, sem ações disponíveis',
       async (who, role) => {
         const { id, buyer } = await appointmentIn('REQUESTED');
+        expect((await load(id)).status).toBe('REQUESTED');
         clock.advanceMinutes(AFTER_ALL_DEADLINES_MINUTES);
         await expiry.expireDue(clock.now());
         const actor = { buyer, seller, inspector }[who];
@@ -357,6 +384,7 @@ describe('Appointments: job de expiração (e2e com FakeClock)', () => {
 
     it('a listagem filtrada por EXPIRED traz o agendamento expirado pelo job', async () => {
       const { id, buyer } = await appointmentIn('REQUESTED');
+      expect((await load(id)).status).toBe('REQUESTED');
       clock.advanceMinutes(AFTER_ALL_DEADLINES_MINUTES);
       await expiry.expireDue(clock.now());
 

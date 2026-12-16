@@ -19,6 +19,9 @@ export default defineConfig({
       JWT_SECRET: 'segredo-apenas-para-e2e',
       JWT_EXPIRES_IN_SECONDS: '3600',
       PLATFORM_FEE_BPS: '1000',
+      // Fixa a antecedência mínima: sem isto, os e2e locais leriam o .env e o
+      // CI usaria o padrão, e os dois poderiam divergir.
+      APPOINTMENT_MIN_NOTICE_HOURS: '48',
       // Sem cron nos e2e: os testes chamam AppointmentExpiryService.expireDue direto.
       JOBS_ENABLED: 'false',
     },

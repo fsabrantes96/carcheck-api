@@ -50,7 +50,7 @@ describe('BusinessRulesModule', () => {
       platformFeeBps: 750,
       minInspectionPriceCents: 5000,
       appointmentDurationMinutes: 60,
-      appointmentMinNoticeHours: 24,
+      appointmentMinNoticeHours: 48,
     });
   });
 

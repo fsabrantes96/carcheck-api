@@ -120,14 +120,15 @@ model VehicleDetails {
 }
 
 enum AppointmentStatus {
-  REQUESTED // comprador pediu
+  AWAITING_SELLER // comprador pediu: aguardando o vendedor
+  REQUESTED // vendedor aprovou: aguardando o avaliador
   ACCEPTED // avaliador aceitou: confirmado, sem prazo
   AWAITING_PAYMENT // declarado (branch de pagamento)
   PAID // declarado (branch de pagamento)
   REPORT_SUBMITTED // declarado (branch de laudo)
   DISPUTED // declarado (branch de disputa)
   COMPLETED // declarado
-  DECLINED // final: o avaliador recusou
+  DECLINED // final: o vendedor ou o avaliador recusou (endedBy diz quem)
   CANCELLED // final
   EXPIRED // final
 }
@@ -142,8 +143,8 @@ enum AppointmentActor {
 /// Agendamento de avaliação. Desenho em docs/appointments-design.md.
 /// ATENÇÃO: constraints fora do Prisma (exclusion constraint do horário do
 /// avaliador, índice único parcial do trio em aberto e CHECKs) ficam no SQL
-/// da migration add_appointments (o CHECK de expiresAt, na
-/// accepted_without_deadline, e o Appointment_meeting_area_chk, na
+/// da migration add_appointments (o índice do trio e o CHECK de expiresAt,
+/// na seller_approval, e o Appointment_meeting_area_chk, na
 /// add_appointment_meeting_area). Não as remova sem atualizar o desenho.
 model Appointment {
   id                   String            @id @default(uuid())
@@ -155,7 +156,7 @@ model Appointment {
   seller               User              @relation("AppointmentSeller", fields: [sellerId], references: [id], onDelete: Restrict)
   inspectorUserId      String // User.id do avaliador (não o id do perfil)
   inspector            User              @relation("AppointmentInspector", fields: [inspectorUserId], references: [id], onDelete: Restrict)
-  status               AppointmentStatus @default(REQUESTED)
+  status               AppointmentStatus @default(AWAITING_SELLER)
   startsAt             DateTime          @db.Timestamptz(3)
   endsAt               DateTime          @db.Timestamptz(3)
   expiresAt            DateTime?         @db.Timestamptz(3)
@@ -167,6 +168,7 @@ model Appointment {
   platformFeeBps       Int // congelado = PLATFORM_FEE_BPS
   platformFeeCents     Int
   inspectorPayoutCents Int
+  sellerAcceptedAt     DateTime?         @db.Timestamptz(3)
   acceptedAt           DateTime?         @db.Timestamptz(3)
   confirmedAt          DateTime?         @db.Timestamptz(3)
   endedAt              DateTime?         @db.Timestamptz(3)

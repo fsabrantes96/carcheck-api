@@ -53,7 +53,8 @@ const RULES: Record<keyof BusinessEnv, IntRule> = {
   APPOINTMENT_MIN_NOTICE_HOURS: {
     min: 0,
     max: MAX_ADVANCE_HOURS - 1,
-    default: 24,
+    // 48h: cabem o prazo do vendedor (24h) e o do avaliador (24h).
+    default: 48,
     hint: `antecedência mínima em horas, inteiro entre 0 e ${MAX_ADVANCE_HOURS - 1} (menor que o horizonte de 60 dias)`,
   },
 };

@@ -1,10 +1,10 @@
 # Desenho: agendamento de avaliações (`appointments`)
 
-Desenho aprovado em 2026-11-11, feito com o agente `api-architect` e revisado pelo dono do projeto. As decisões da seção 9 já estão incorporadas ao texto. Riscos ligados a este desenho estão no [`docs/audit.md`](audit.md) (riscos 26 a 49). Atualizado em 2026-11-11 depois da implementação e da revisão do PR B, em 2026-11-12 com o job de expiração do PR C (seção 4), em 2026-12-10 com o aceite que confirma o agendamento, da PR #50 (decisão 9), em 2026-12-11 com as decisões 10 a 14, da PR #51 (seção 11, que separa o que está no código do que é só decisão), e em 2026-12-11 com a cópia do endereço do avaliador no agendamento, da PR #52 (seção 11): onde o texto original divergiu do código, vale o que está aqui.
+Desenho aprovado em 2026-11-11, feito com o agente `api-architect` e revisado pelo dono do projeto. As decisões da seção 9 já estão incorporadas ao texto. Riscos ligados a este desenho estão no [`docs/audit.md`](audit.md) (riscos 26 a 49). Atualizado em 2026-11-11 depois da implementação e da revisão do PR B, em 2026-11-12 com o job de expiração do PR C (seção 4), em 2026-12-10 com o aceite que confirma o agendamento, da PR #50 (decisão 9), em 2026-12-11 com as decisões 10 a 14, da PR #51 (seção 11, que separa o que está no código do que é só decisão), em 2026-12-11 com a cópia do endereço do avaliador no agendamento, da PR #52 (seção 11), e em 2026-12-11 e 2026-12-16 com a aprovação do vendedor, da PR #53 (seção 11): onde o texto original divergiu do código, vale o que está aqui.
 
 ## Resumo
 
-O comprador pede uma avaliação presencial de um anúncio ACTIVE com um avaliador verificado. Nesta versão, o aceite do avaliador confirma o agendamento: `REQUESTED` → `ACCEPTED`, sem prazo, sem confirmação do vendedor e sem pagamento na plataforma (decisão 9). O fluxo final planejado segue com pagamento retido, laudo e liberação. Os valores são congelados na criação. O desenho depende de três garantias:
+O comprador pede uma avaliação presencial de um anúncio ACTIVE com um avaliador verificado. Nesta versão, o vendedor aprova o pedido (`AWAITING_SELLER` → `REQUESTED`, decisão 11) e o aceite do avaliador confirma o agendamento: `REQUESTED` → `ACCEPTED`, sem prazo e sem pagamento na plataforma (decisão 9). O fluxo final planejado segue com pagamento retido, laudo e liberação. Os valores são congelados na criação. O desenho depende de três garantias:
 
 - **reserva dupla do horário do avaliador** barrada no banco (exclusion constraint);
 - **ciclo de vida do anúncio** com regras (arquivar em vez de apagar, transições de status explícitas);
@@ -42,20 +42,21 @@ O comprador pede uma avaliação presencial de um anúncio ACTIVE com um avaliad
 - A gravação usa `updateMany` com o status lido no `where`.
 - `PATCH` em anúncio arquivado responde `409 "Anúncio arquivado não pode ser alterado"`.
 - Anúncio arquivado não aparece em `GET /listings`, `GET /listings/:id` nem `GET /listings/mine`.
-- **PR B:** `pause`, `mark-sold` e `DELETE` (arquivar) cancelam os agendamentos `REQUESTED`, `ACCEPTED` e `AWAITING_PAYMENT` do anúncio, na mesma transação e depois do `UPDATE` do anúncio, com `endedBy = SELLER` (a ação é do vendedor; `SYSTEM` fica só para a expiração). Se houver agendamento `PAID`, respondem `409 "O anúncio tem avaliação paga em andamento; não é possível pausar, vender ou arquivar"` e nada muda (vale também para `PAUSED → SOLD/ARCHIVED`).
+- **PR B:** `pause`, `mark-sold` e `DELETE` (arquivar) cancelam os agendamentos `AWAITING_SELLER`, `REQUESTED`, `ACCEPTED` e `AWAITING_PAYMENT` do anúncio, na mesma transação e depois do `UPDATE` do anúncio, com `endedBy = SELLER` (a ação é do vendedor; `SYSTEM` fica só para a expiração). Se houver agendamento `PAID`, respondem `409 "O anúncio tem avaliação paga em andamento; não é possível pausar, vender ou arquivar"` e nada muda (vale também para `PAUSED → SOLD/ARCHIVED`).
 
 ### Appointment (PR B)
 
 ```prisma
 enum AppointmentStatus {
-  REQUESTED         // comprador pediu
+  AWAITING_SELLER   // comprador pediu: aguardando o vendedor
+  REQUESTED         // vendedor aprovou: aguardando o avaliador
   ACCEPTED          // avaliador aceitou: confirmado, sem prazo
   AWAITING_PAYMENT  // declarado (branch de pagamento)
   PAID              // declarado (branch de pagamento)
   REPORT_SUBMITTED  // declarado (branch de laudo)
   DISPUTED          // declarado (branch de disputa)
   COMPLETED         // declarado
-  DECLINED          // final: o avaliador recusou
+  DECLINED          // final: o vendedor ou o avaliador recusou
   CANCELLED         // final
   EXPIRED           // final
 }
@@ -77,7 +78,7 @@ model Appointment {
   seller               User              @relation("AppointmentSeller", fields: [sellerId], references: [id], onDelete: Restrict)
   inspectorUserId      String            // User.id do avaliador (não o id do perfil)
   inspector            User              @relation("AppointmentInspector", fields: [inspectorUserId], references: [id], onDelete: Restrict)
-  status               AppointmentStatus @default(REQUESTED)
+  status               AppointmentStatus @default(AWAITING_SELLER)
   startsAt             DateTime          @db.Timestamptz(3)
   endsAt               DateTime          @db.Timestamptz(3)
   expiresAt            DateTime?         @db.Timestamptz(3)
@@ -89,6 +90,7 @@ model Appointment {
   platformFeeBps       Int               // congelado = PLATFORM_FEE_BPS
   platformFeeCents     Int
   inspectorPayoutCents Int
+  sellerAcceptedAt     DateTime?         @db.Timestamptz(3) // aprovação do vendedor (PR #53)
   acceptedAt           DateTime?         @db.Timestamptz(3)
   confirmedAt          DateTime?         @db.Timestamptz(3)
   endedAt              DateTime?         @db.Timestamptz(3)
@@ -98,7 +100,7 @@ model Appointment {
 
   // Constraints fora do Prisma (EXCLUDE, índice único parcial, CHECKs):
   // ver prisma/migrations/<ts>_add_appointments/migration.sql
-  // (o CHECK de expiresAt, na <ts>_accepted_without_deadline)
+  // (o índice do trio em aberto e o CHECK de expiresAt, na <ts>_seller_approval)
   @@index([buyerId, createdAt])
   @@index([sellerId, createdAt])
   @@index([inspectorUserId, startsAt])
@@ -156,7 +158,9 @@ ALTER TABLE "Appointment"
 
 **PR #52:** a migration `20261211170633_add_appointment_meeting_area` acrescentou `meetingNeighborhood`, `meetingCity` e `meetingState` (TEXT, anuláveis) e o CHECK `Appointment_meeting_area_chk`: as três preenchidas ou nenhuma (`num_nonnulls(...) IN (0, 3)`). Os agendamentos criados antes da PR #52 ficam com as três nulas, e o `meetingAddress` deles não muda: nulo, exceto nos confirmados antes da PR #50, que guardam o endereço digitado na confirmação.
 
-**Estados que ocupam o horário:** `ACCEPTED`, `AWAITING_PAYMENT` e `PAID`. `REQUESTED` não ocupa (senão qualquer comprador travaria a agenda do avaliador só pedindo). Depois do laudo o horário já passou; a branch do laudo deve exigir `agora >= startsAt`. Na criação há só uma checagem branda (409); a garantia é a constraint, aplicada no aceite. `ACCEPTED` e `PAID` ocupam o horário **sem prazo** (constante `PERMANENT_SLOT_STATUSES`): nunca são expirados nem tratados como livres, mesmo com `expiresAt` preenchido. Dos estados que ocupam o horário, só `AWAITING_PAYMENT` pode vencer (constante `EXPIRING_SLOT_STATUSES`). `REQUESTED` também vence, mas não ocupa horário; a lista completa dos que vencem é `EXPIRABLE_STATUSES` (seção 4).
+**PR #53:** duas migrations. A `20261211210852_add_awaiting_seller_status` só acrescenta `AWAITING_SELLER` ao enum, antes de `REQUESTED` (o valor novo de um enum não pode ser usado na mesma transação que o cria). A `20261211210952_seller_approval` cria `sellerAcceptedAt`, troca o padrão de `status` para `AWAITING_SELLER` e inclui o estado novo no `Appointment_open_triplet_key` e no `Appointment_expires_chk` (exige `expiresAt`), criando cada um com nome provisório antes de remover o antigo. Ela tem vários comandos: aplicar com a API parada (risco 26 do `docs/audit.md`). A exclusion constraint não mudou. Os agendamentos que já estavam em `REQUESTED` seguem para o avaliador sem aprovação do vendedor.
+
+**Estados que ocupam o horário:** `ACCEPTED`, `AWAITING_PAYMENT` e `PAID`. `AWAITING_SELLER` e `REQUESTED` não ocupam (senão qualquer comprador travaria a agenda do avaliador só pedindo). Depois do laudo o horário já passou; a branch do laudo deve exigir `agora >= startsAt`. Na criação há só uma checagem branda (409); a garantia é a constraint, aplicada no aceite. `ACCEPTED` e `PAID` ocupam o horário **sem prazo** (constante `PERMANENT_SLOT_STATUSES`): nunca são expirados nem tratados como livres, mesmo com `expiresAt` preenchido. Dos estados que ocupam o horário, só `AWAITING_PAYMENT` pode vencer (constante `EXPIRING_SLOT_STATUSES`). `AWAITING_SELLER` e `REQUESTED` também vencem, mas não ocupam horário; a lista completa dos que vencem é `EXPIRABLE_STATUSES` (seção 4).
 
 ### Verificado no PR B (2026-11-11, Prisma 7.10.1 com `@prisma/adapter-pg`)
 
@@ -171,35 +175,39 @@ Arquivo `src/appointments/appointments.state-machine.ts`, só com funções pura
 
 | De | Ação | Para | Condições extras (no service) |
 | --- | --- | --- | --- |
-| (nenhum) | `REQUEST` (`POST /appointments`) | `REQUESTED` | anúncio ACTIVE; avaliador `verified`; partes distintas; antecedência mínima; sem duplicado; preço mínimo; avaliador com endereço no perfil (PR #52) |
+| (nenhum) | `REQUEST` (`POST /appointments`) | `AWAITING_SELLER` | anúncio ACTIVE; avaliador `verified`; partes distintas; antecedência mínima; sem duplicado; preço mínimo; avaliador com endereço no perfil (PR #52) |
+| `AWAITING_SELLER` | `SELLER_ACCEPT` | `REQUESTED` | `expiresAt > agora`; grava `sellerAcceptedAt` e o prazo do avaliador |
+| `AWAITING_SELLER` | `SELLER_DECLINE` | `DECLINED` | `expiresAt > agora` |
 | `REQUESTED` | `ACCEPT` | `ACCEPTED` | `expiresAt > agora`; avaliador **continua** `verified`; EXCLUDE (horário) |
 | `REQUESTED` | `DECLINE` | `DECLINED` | `expiresAt > agora` |
 | `ACCEPTED` | `CONFIRM` _(declarado)_ | `AWAITING_PAYMENT` | `meetingAddress` e `expiresAt` preenchidos (CHECKs); lock do perfil |
-| `REQUESTED`, `ACCEPTED`, `AWAITING_PAYMENT` | `CANCEL` | `CANCELLED` | nenhuma |
-| `REQUESTED`, `AWAITING_PAYMENT` | `EXPIRE` | `EXPIRED` | `expiresAt <= agora` |
+| `AWAITING_SELLER`, `REQUESTED`, `ACCEPTED`, `AWAITING_PAYMENT` | `CANCEL` | `CANCELLED` | o vendedor não cancela em `AWAITING_SELLER` (409): ele recusa |
+| `AWAITING_SELLER`, `REQUESTED`, `AWAITING_PAYMENT` | `EXPIRE` | `EXPIRED` | `expiresAt <= agora` |
 | `AWAITING_PAYMENT` | `MARK_PAID` _(declarado)_ | `PAID` | webhook do provedor |
 | `PAID` | `SUBMIT_REPORT` _(declarado)_ | `REPORT_SUBMITTED` | `agora >= startsAt` |
 | `REPORT_SUBMITTED` | `APPROVE` _(declarado)_ | `COMPLETED` | nenhuma |
 | `REPORT_SUBMITTED` | `OPEN_DISPUTE` _(declarado)_ | `DISPUTED` | dentro de 48h |
 | `REPORT_SUBMITTED` | `AUTO_RELEASE` _(declarado)_ | `COMPLETED` | 48h sem resposta |
 
-| Ação            | BUYER | SELLER | INSPECTOR | SYSTEM |
-| --------------- | ----- | ------ | --------- | ------ |
-| `ACCEPT`        | não   | não    | sim       | não    |
-| `DECLINE`       | não   | não    | sim       | não    |
-| `CONFIRM`       | não   | sim    | não       | não    |
-| `CANCEL`        | sim   | sim    | sim       | não    |
-| `EXPIRE`        | não   | não    | não       | sim    |
-| `MARK_PAID`     | não   | não    | não       | sim    |
-| `SUBMIT_REPORT` | não   | não    | sim       | não    |
-| `APPROVE`       | sim   | não    | não       | não    |
-| `OPEN_DISPUTE`  | sim   | não    | não       | não    |
-| `AUTO_RELEASE`  | não   | não    | não       | sim    |
+| Ação             | BUYER | SELLER | INSPECTOR | SYSTEM |
+| ---------------- | ----- | ------ | --------- | ------ |
+| `SELLER_ACCEPT`  | não   | sim    | não       | não    |
+| `SELLER_DECLINE` | não   | sim    | não       | não    |
+| `ACCEPT`         | não   | não    | sim       | não    |
+| `DECLINE`        | não   | não    | sim       | não    |
+| `CONFIRM`        | não   | sim    | não       | não    |
+| `CANCEL`         | sim   | sim    | sim       | não    |
+| `EXPIRE`         | não   | não    | não       | sim    |
+| `MARK_PAID`      | não   | não    | não       | sim    |
+| `SUBMIT_REPORT`  | não   | não    | sim       | não    |
+| `APPROVE`        | sim   | não    | não       | não    |
+| `OPEN_DISPUTE`   | sim   | não    | não       | não    |
+| `AUTO_RELEASE`   | não   | não    | não       | sim    |
 
 - O avaliador pode dar `CANCEL` em `REQUESTED` (efeito igual a recusar, mas vira `CANCELLED`); o front mostra "Recusar" nesse estado.
 - `CANCEL` em `PAID` proibido até existir política de reembolso.
 - Finais: `COMPLETED`, `DECLINED`, `CANCELLED`, `EXPIRED`. `DISPUTED` fica sem saída até a branch de disputa (resolução por ADMIN).
-- `endedBy`: quem cancelou (`BUYER`, `SELLER` ou `INSPECTOR`); `INSPECTOR` em `DECLINE`; `SELLER` quando o cancelamento vem da transição do anúncio; `SYSTEM` só em `EXPIRE`.
+- `endedBy`: quem cancelou (`BUYER`, `SELLER` ou `INSPECTOR`); `INSPECTOR` em `DECLINE`; `SELLER` em `SELLER_DECLINE` e quando o cancelamento vem da transição do anúncio; `SYSTEM` só em `EXPIRE`.
 - Sem campo de motivo na recusa ou no cancelamento. Sem remarcação: cancela e pede de novo.
 - A resposta traz `availableActions` (ações com rota que `decide()` permite ao papel de quem chama no estado atual). O `CONFIRM`, sem rota, continua no enum do contrato, que só cresce, mas nunca aparece na lista.
 
@@ -220,26 +228,27 @@ Horários vêm de um relógio injetável (`CLOCK`), nunca do `now()` do banco.
 
 | Estado             | `expiresAt`                          |
 | ------------------ | ------------------------------------ |
-| `REQUESTED`        | `min(agora + 24h, startsAt)`         |
+| `AWAITING_SELLER`  | `min(pedido + 24h, startsAt)`        |
+| `REQUESTED`        | `min(aprovação + 24h, startsAt)`     |
 | `ACCEPTED`         | `null` (confirmado, não vence)       |
 | `AWAITING_PAYMENT` | `min(confirmedAt + 30min, startsAt)` |
 | `PAID`             | `null` (no-show depois)              |
 | `REPORT_SUBMITTED` | `submittedAt + 48h` (depois)         |
 
-- **Antecedência mínima:** `APPOINTMENT_MIN_NOTICE_HOURS`, padrão **24h** (substitui a regra de 1h). Horizonte máximo de 60 dias.
+- **Antecedência mínima:** `APPOINTMENT_MIN_NOTICE_HOURS`, padrão **48h** (decisão 12, PR #53). Horizonte máximo de 60 dias.
 - **Estratégia:** preguiçosa nas ações (PR B) + job a cada minuto com um único `updateMany` condicional e idempotente (PR C, abaixo). O job só faz faxina; a correção vem do `where` com `expiresAt > agora`.
-- **Regra única de vencimento:** estado em `EXPIRABLE_STATUSES` (`REQUESTED`, `AWAITING_PAYMENT`, os mesmos de onde o `EXPIRE` sai na máquina de estados) **e** `expiresAt <= agora`. Fica nas funções puras de `src/appointments/appointment-deadlines.ts`: `isDue` (registro já lido), `dueWhere` (filtro do Prisma) e `expiredData` (`status: EXPIRED`, `endedBy: SYSTEM`, `endedAt: agora`). As ações, a limpeza do `ACCEPT` e o job usam essas funções; não reescreva a comparação. `dueWhere` lança `RangeError` se receber um estado fora de `EXPIRABLE_STATUSES` (ACCEPTED, PAID, posteriores, finais). O lado "ainda no prazo" (`expiresAt > agora`, no `write` das ações e na checagem branda da criação) continua escrito no service; a regra única cobre o lado "vencido".
-- **Horário ocupado por vencido:** dentro da transação do `ACCEPT`, antes do `updateMany`, expirar os agendamentos `AWAITING_PAYMENT` daquele avaliador que já venceram (nunca `ACCEPTED` nem `PAID`). Aqui a lista é passada explicitamente (`dueWhere(agora, EXPIRING_SLOT_STATUSES)`): só importa quem ocupa o horário, e `REQUESTED` de outros compradores não pode ser expirado por esse aceite. A checagem branda da criação considera `ACCEPTED` e `PAID` sempre ocupados e ignora `AWAITING_PAYMENT` com `expiresAt <= agora`.
+- **Regra única de vencimento:** estado em `EXPIRABLE_STATUSES` (`AWAITING_SELLER`, `REQUESTED`, `AWAITING_PAYMENT`, os mesmos de onde o `EXPIRE` sai na máquina de estados) **e** `expiresAt <= agora`. Fica nas funções puras de `src/appointments/appointment-deadlines.ts`: `isDue` (registro já lido), `dueWhere` (filtro do Prisma) e `expiredData` (`status: EXPIRED`, `endedBy: SYSTEM`, `endedAt: agora`). As ações, a limpeza do `ACCEPT` e o job usam essas funções; não reescreva a comparação. `dueWhere` lança `RangeError` se receber um estado fora de `EXPIRABLE_STATUSES` (ACCEPTED, PAID, posteriores, finais). O lado "ainda no prazo" (`expiresAt > agora`, no `write` das ações e na checagem branda da criação) continua escrito no service; a regra única cobre o lado "vencido".
+- **Horário ocupado por vencido:** dentro da transação do `ACCEPT`, antes do `updateMany`, expirar os agendamentos `AWAITING_PAYMENT` daquele avaliador que já venceram (nunca `ACCEPTED` nem `PAID`). Aqui a lista é passada explicitamente (`dueWhere(agora, EXPIRING_SLOT_STATUSES)`): só importa quem ocupa o horário, e `AWAITING_SELLER` ou `REQUESTED` de outros compradores não podem ser expirados por esse aceite. A checagem branda da criação considera `ACCEPTED` e `PAID` sempre ocupados e ignora `AWAITING_PAYMENT` com `expiresAt <= agora`.
 - **Prazos** são calculados por `deadlineFor(status, entradaNoEstado, startsAt)` (`src/appointments/appointment-deadlines.ts`).
 - **Leitura:** `GET` não aplica a expiração preguiçosa. Com o job ligado, um agendamento vencido aparece no estado antigo por no máximo cerca de um minuto (até a próxima execução); com `JOBS_ENABLED=false`, até alguém agir sobre ele (risco 37).
 - **Pedidos concorrentes no mesmo horário:** quando o avaliador aceita um, os outros dão 409 se ele tentar aceitá-los e expiram sozinhos (sem recusa automática por enquanto).
 
 ### Job de expiração (PR C)
 
-- **O que faz:** `AppointmentExpiryService.expireDue(agora)` (`src/appointments/appointment-expiry.service.ts`) grava `EXPIRED` em todos os agendamentos vencidos pela regra única (`REQUESTED`, `AWAITING_PAYMENT` com `expiresAt <= agora`), com `endedBy = SYSTEM` e `endedAt = agora`, e devolve quantos expirou. Nunca toca em `ACCEPTED`, em `PAID` nem em estados posteriores (mesmo com `expiresAt` preenchido, risco 47), em agendamentos sem prazo ou com prazo no futuro, nem nos já encerrados.
+- **O que faz:** `AppointmentExpiryService.expireDue(agora)` (`src/appointments/appointment-expiry.service.ts`) grava `EXPIRED` em todos os agendamentos vencidos pela regra única (`AWAITING_SELLER`, `REQUESTED`, `AWAITING_PAYMENT` com `expiresAt <= agora`), com `endedBy = SYSTEM` e `endedAt = agora`, e devolve quantos expirou. Nunca toca em `ACCEPTED`, em `PAID` nem em estados posteriores (mesmo com `expiresAt` preenchido, risco 47), em agendamentos sem prazo ou com prazo no futuro, nem nos já encerrados.
 - **Frequência:** `AppointmentExpiryCron` (`src/appointments/appointment-expiry.cron.ts`), `@Cron` a cada minuto (nome `appointments.expire-due`). A classe só chama o serviço com a hora do `CLOCK`.
 - **Atomicidade:** um único `updateMany` com a condição completa no `where`, sem ler antes. Se alguém agir no mesmo instante, as duas gravações filtram pelo estado e o Postgres serializa as duas na mesma linha: a segunda não encontra mais a condição e não grava (a ação responde 409; o job não conta aquela linha). O job nunca sobrescreve um estado que já mudou. Rodar de novo devolve 0 (idempotente).
-- **Horário liberado:** `EXPIRED` está fora do filtro da exclusion constraint (`ACCEPTED`, `AWAITING_PAYMENT`, `PAID`), então expirar um `AWAITING_PAYMENT` libera o horário sem mexer na constraint (`REQUESTED` não ocupa horário).
+- **Horário liberado:** `EXPIRED` está fora do filtro da exclusion constraint (`ACCEPTED`, `AWAITING_PAYMENT`, `PAID`), então expirar um `AWAITING_PAYMENT` libera o horário sem mexer na constraint (`AWAITING_SELLER` e `REQUESTED` não ocupam horário).
 - **Respostas das ações em torno do job:** depois do job, `409 "Ação não permitida no estado atual"` (o estado já é `EXPIRED`); antes do job, `409 "O prazo para esta ação expirou"` (a ação grava o `EXPIRED`); se o job grava entre a leitura e a gravação da ação, `409 "O agendamento mudou de estado; recarregue e tente novamente"`.
 - **Sem execuções sobrepostas na mesma instância:** uma flag em memória pula a execução se a anterior ainda estiver rodando, com um aviso (`warn`) no log. Não há timeout: uma consulta presa deixa o job parado naquela instância, e o aviso a cada minuto é o sinal. As ações continuam corretas nesse caso (expiração preguiçosa).
 - **Erros:** capturados e registrados com o `Logger` do Nest; a aplicação não cai e o job tenta de novo no minuto seguinte. A contagem só vai para o log quando é maior que zero.
@@ -255,11 +264,13 @@ Todas com `@UseGuards(JwtAuthGuard)`, **sem `RolesGuard`** (vale o papel no agen
 | `POST /appointments` | autenticado (vira BUYER); limite próprio de 10/min | `CreateAppointmentDto { listingId, inspectorProfileId, startsAt }` | 201 `BuyerAppointmentResponseDto` |
 | `GET /appointments` | participante | `ListAppointmentsQueryDto { as?, status?, page<=10000, limit<=50 }` | 200 paginado, `items` com `oneOf` |
 | `GET /appointments/:id` | participante | — | 200 `oneOf` |
+| `POST /appointments/:id/seller-accept` | SELLER | — | 200 `SellerAppointmentResponseDto` |
+| `POST /appointments/:id/seller-decline` | SELLER | — | 200 `SellerAppointmentResponseDto` |
 | `POST /appointments/:id/accept` | INSPECTOR | — | 200 `InspectorAppointmentResponseDto` |
 | `POST /appointments/:id/decline` | INSPECTOR | — | 200 `InspectorAppointmentResponseDto` |
 | `POST /appointments/:id/cancel` | BUYER, SELLER, INSPECTOR | — | 200 `oneOf` |
 
-O vendedor vê o pedido desde `REQUESTED`.
+O vendedor vê o pedido desde `AWAITING_SELLER`.
 
 ### Erros de `POST /appointments` (ordem de checagem)
 
@@ -267,7 +278,7 @@ O vendedor vê o pedido desde `REQUESTED`.
 | --- | --- | --- |
 | Campo inválido ou desconhecido; `startsAt` sem fuso | 400 | "Dados inválidos" + `errors` (fuso: "startsAt precisa ter fuso horário (Z ou ±hh:mm)") |
 | `startsAt` ISO 8601 que não vira data válida (ex.: semana `2030-W02-4T14:00:00Z`, dia ordinal `2030-010T14:00:00Z`) | 400 | "startsAt inválido: use data e hora no formato aaaa-mm-ddThh:mm:ss com fuso (Z ou ±hh:mm)" |
-| `startsAt` antes de agora + antecedência mínima | 400 | "O agendamento precisa de pelo menos 24 horas de antecedência" (valor vindo da configuração) |
+| `startsAt` antes de agora + antecedência mínima | 400 | "O agendamento precisa de pelo menos 48 horas de antecedência" (valor vindo da configuração) |
 | `startsAt` além de 60 dias | 400 | "O agendamento pode ser feito com no máximo 60 dias de antecedência" |
 | Anúncio não existe ou não está ACTIVE | 404 | "Anúncio não encontrado" |
 | Comprador é o vendedor | 403 | "Você não pode agendar avaliação do seu próprio anúncio" |
@@ -325,16 +336,16 @@ Base (sem dinheiro e **sem ids de usuário**): `id`, `status`, `myRole`, `listin
 | --- | --- | --- |
 | 1 | Pedidos que disputam o horário quando o avaliador aceita um | Os outros dão 409 no aceite e expiram sozinhos |
 | 2 | Duração do slot | Fixa, `APPOINTMENT_DURATION_MINUTES` = 60 |
-| 3 | Antecedência mínima × prazos | `expiresAt = min(janela, startsAt)`; antecedência mínima configurável `APPOINTMENT_MIN_NOTICE_HOURS`, padrão 24h |
+| 3 | Antecedência mínima × prazos | `expiresAt = min(janela, startsAt)`; antecedência mínima configurável `APPOINTMENT_MIN_NOTICE_HOURS`, padrão 24h (o padrão foi substituído pela 12) |
 | 4 | Anúncio sai de ACTIVE com agendamento aberto | Cancela os não pagos; 409 se houver `PAID` |
 | 5 | `sellerId` na resposta pública | Removido no PR A (junto com `status`, que só o DTO do dono traz) |
 | 6 | Custo do provedor de pagamento | `MIN_INSPECTION_PRICE_CENTS` = 5000, validado também no perfil do avaliador |
-| 7 | Papel do vendedor | Vê desde `REQUESTED`, confirma com `meetingAddress`, pode cancelar antes do pagamento; sem remarcação (a confirmação foi substituída pela 9) |
+| 7 | Papel do vendedor | Vê desde `REQUESTED`, confirma com `meetingAddress`, pode cancelar antes do pagamento; sem remarcação (a confirmação foi substituída pela 9, e o primeiro contato, pela 11) |
 | 8 | Ciclo sem pagamento | Termina em `AWAITING_PAYMENT`; em dev, avançar pelo `prisma studio` (substituída pela 9) |
 | 9 | Versão sem pagamento na plataforma (PR #50) | O aceite do avaliador confirma: `ACCEPTED` é o estado confirmado, sem prazo, e a rota `confirm` sai (substitui a confirmação do vendedor da decisão 7). O pagamento retido continua sendo o modelo final (riscos 46, 47 e 51 do `docs/audit.md`). Nesta versão, o preço, a comissão e o repasse congelados no agendamento são valores de referência: a plataforma não movimenta dinheiro |
 | 10 | Local da avaliação (PR #51) | O endereço do avaliador, um por avaliador, copiado para o agendamento no pedido (seção 11; a cópia é da PR #52) |
-| 11 | Aprovação do vendedor (PR #51) | O vendedor aprova ou recusa o pedido antes do avaliador, no estado `AWAITING_SELLER` (seção 11) |
-| 12 | Prazos e antecedência (PR #51) | 24h para cada resposta, limitadas ao `startsAt`; antecedência mínima de 48h, decidida para substituir as 24h da decisão 3; no código da PR #51, vale a decisão 3 (seção 11) |
+| 11 | Aprovação do vendedor (PR #51) | O vendedor aprova ou recusa o pedido antes do avaliador, no estado `AWAITING_SELLER` (seção 11; implementada na PR #53) |
+| 12 | Prazos e antecedência (PR #51) | 24h para cada resposta, limitadas ao `startsAt`; antecedência mínima de 48h, no lugar das 24h da decisão 3 (seção 11; implementada na PR #53) |
 | 13 | Vendedor na avaliação (PR #51) | Está presente, sem check-in no sistema na versão de teste, e vê o laudo (seção 11) |
 | 14 | Escolha do avaliador pela plataforma (PR #51) | Ideia futura, sem desenho (seção 11) |
 
@@ -348,7 +359,7 @@ Resolvido na PR #52: o `POST /appointments` copia o endereço do avaliador para 
 
 ### Encontros sobrepostos no mesmo anúncio
 
-A exclusion constraint só olha o horário do avaliador. Sem a confirmação do vendedor (decisão 9), dois avaliadores podem aceitar pedidos do mesmo anúncio no mesmo horário, e o vendedor fica com dois encontros confirmados sem ter agido. Ele vê os dois e pode cancelar um.
+A exclusion constraint só olha o horário do avaliador. Dois avaliadores podem aceitar pedidos do mesmo anúncio no mesmo horário, e o vendedor fica com dois encontros confirmados. Desde a PR #53 ele aprova cada pedido antes do avaliador (decisão 11), mas nada impede que aprove dois no mesmo horário. Ele vê os dois e pode cancelar um.
 
 ### Para o desenho do pagamento
 
@@ -371,13 +382,13 @@ Como nada acontece com um `ACCEPTED` depois do `startsAt`, o desenho do laudo pr
 
 ## 11. Local da avaliação e aprovação do vendedor
 
-Decidido em 2026-12-11 (PR #51). A PR #51 implementa o endereço no perfil do avaliador, e a PR #52, a cópia dele no agendamento (subseção "Local da avaliação"). No código das PRs #51 e #52, o fluxo, os prazos e a antecedência seguem as seções 3 e 4.
+Decidido em 2026-12-11 (PR #51). A PR #51 implementa o endereço no perfil do avaliador, a PR #52, a cópia dele no agendamento (subseção "Local da avaliação"), e a PR #53, a aprovação do vendedor, os prazos e a antecedência (subseção "Fluxo do pedido").
 
 ### Local da avaliação
 
 - **Onde:** no endereço do avaliador, um por avaliador. O comprador e o vendedor vão até ele, então o `serviceRadiusKm` do perfil fica depreciado, sem uso.
 - **No perfil (PR #51):** o `address` é obrigatório no `POST /inspectors/me` e, no `PATCH`, opcional e sempre inteiro. O CHECK `InspectorProfile_address_chk` exige rua, número, bairro e CEP juntos, ou nenhum; o complemento é livre. Um perfil criado antes da PR #51 pode estar sem endereço.
-- **Antes da confirmação:** todos veem só o bairro, a cidade e o estado. O `GET /inspectors` traz `neighborhood`, e só o próprio avaliador vê o endereço completo, no `GET /inspectors/me` (PR #51). No agendamento, o `meetingArea` mostra o bairro, a cidade e o estado aos três participantes em qualquer estado, e o `meetingAddress` vem `null` em `REQUESTED` (PR #52).
+- **Antes da confirmação:** todos veem só o bairro, a cidade e o estado. O `GET /inspectors` traz `neighborhood`, e só o próprio avaliador vê o endereço completo, no `GET /inspectors/me` (PR #51). No agendamento, o `meetingArea` mostra o bairro, a cidade e o estado aos três participantes em qualquer estado, e o `meetingAddress` vem `null` em `AWAITING_SELLER` e em `REQUESTED` (PRs #52 e #53).
 - **Depois de `ACCEPTED`:** o comprador, o vendedor e o avaliador veem o endereço completo (`meetingAddress`), de `ACCEPTED` a `COMPLETED`. Em `CANCELLED`, `DECLINED` e `EXPIRED`, ele vem `null`. A regra fica em `MEETING_ADDRESS_VISIBLE` (`src/appointments/appointments.constants.ts`), um `Record` por estado, para que um estado acrescentado ao enum não compile sem essa decisão (PR #52).
 - **Cópia no pedido (PR #52):** o `POST /appointments` grava no agendamento o endereço (`meetingAddress`, um texto só, como `Rua das Oficinas, 123, Galpão 2, Centro, Barretos - SP, CEP 14780-000`, sem o complemento quando ele é nulo) e o bairro, a cidade e o estado (`meetingArea`), lidos do perfil na mesma transação do pedido. Se o avaliador mudar o perfil, um agendamento feito antes não muda.
 - **Avaliador sem endereço:** não recebe pedido. O `POST /appointments` responde 409 `INSPECTOR_ADDRESS_MISSING` "Este avaliador ainda não cadastrou o endereço da avaliação", depois da checagem de preço e antes da do pedido duplicado (PR #52). O code é próprio, e não o `INSPECTOR_UNAVAILABLE`, para o front poder mostrar uma mensagem específica, porque ele decide pelo code.
@@ -393,7 +404,19 @@ Decidido em 2026-12-11 (PR #51). A PR #51 implementa o endereço no perfil do av
 - **Antecedência mínima:** 48h, para caberem as duas respostas. O horizonte máximo segue em 60 dias.
 - **Horário:** nas duas esperas o horário do avaliador fica livre; só o `ACCEPTED` o ocupa.
 - **Avaliador durante `AWAITING_SELLER`:** vê o pedido e só pode cancelar.
-- **Pedido repetido:** depois da recusa do vendedor, o comprador pode pedir de novo. Risco aceito: ele pode insistir com o vendedor.
+- **Vendedor durante `AWAITING_SELLER`:** aprova ou recusa. Não cancela (409 `INVALID_STATE`): ele sai pela recusa, que grava `DECLINED` com `endedBy = SELLER`, sem `sellerAcceptedAt`.
+- **Local antes de aprovar:** o vendedor decide pelo `meetingArea` (bairro, cidade e estado) copiado no pedido.
+- **Sem lock:** a aprovação e a recusa do vendedor são um `updateMany` só, sem transação e sem o lock do perfil: `REQUESTED` e `DECLINED` ficam fora da exclusion constraint. A aprovação não confere o horário do avaliador nem o `verified`; o aceite confere os dois.
+- **Pedido repetido:** depois da recusa do vendedor, o comprador pode pedir de novo. Risco aceito: ele pode insistir com o vendedor (risco 86 do `docs/audit.md`).
+
+Ações que cada papel tem em cada estado (`availableActions`):
+
+| Estado | Comprador | Vendedor | Avaliador |
+| --- | --- | --- | --- |
+| `AWAITING_SELLER` | `CANCEL` | `SELLER_ACCEPT`, `SELLER_DECLINE` | `CANCEL` |
+| `REQUESTED` | `CANCEL` | `CANCEL` | `ACCEPT`, `DECLINE`, `CANCEL` |
+| `ACCEPTED`, `AWAITING_PAYMENT` | `CANCEL` | `CANCEL` | `CANCEL` |
+| demais | nenhuma | nenhuma | nenhuma |
 
 ### Vendedor na avaliação
 

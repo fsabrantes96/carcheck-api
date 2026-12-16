@@ -97,6 +97,21 @@ export function hoursFromNow(hours: number, from: Date = new Date()): string {
   return new Date(from.getTime() + hours * 3_600_000).toISOString();
 }
 
+/**
+ * O vendedor aprova o pedido (AWAITING_SELLER → REQUESTED) e a resposta tem
+ * de ser 200: o agendamento fica aguardando o avaliador.
+ */
+export async function approveAsSeller(
+  app: INestApplication<App>,
+  seller: TestUser,
+  appointmentId: string,
+): Promise<request.Response> {
+  return request(app.getHttpServer())
+    .post(`/appointments/${appointmentId}/seller-accept`)
+    .set('Authorization', `Bearer ${seller.token}`)
+    .expect(200);
+}
+
 export interface TestInspector extends TestUser {
   profileId: string;
 }

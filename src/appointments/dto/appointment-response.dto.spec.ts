@@ -174,6 +174,7 @@ describe('respostas do agendamento por perfil', () => {
     const ADDRESS = 'Rua das Oficinas, 123, Centro, Barretos - SP';
     /** Só depois do aceite, e nunca num agendamento encerrado. */
     const SHOWS_ADDRESS: Record<AppointmentStatus, boolean> = {
+      AWAITING_SELLER: false,
       REQUESTED: false,
       ACCEPTED: true,
       AWAITING_PAYMENT: true,

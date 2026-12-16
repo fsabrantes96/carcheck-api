@@ -43,6 +43,7 @@ import {
   appointmentResponseFor,
   BuyerAppointmentResponseDto,
   InspectorAppointmentResponseDto,
+  SellerAppointmentResponseDto,
 } from './dto/appointment-response.dto.js';
 import type { AppointmentResponseDto } from './dto/appointment-response.dto.js';
 import type { ListAppointmentsQueryDto } from './dto/list-appointments-query.dto.js';
@@ -65,7 +66,12 @@ const PARTICIPANT_FIELD: Record<
 };
 
 /** Verbo da mensagem de 403 de cada ação com rota. */
-const ACTION_VERB: Record<'ACCEPT' | 'DECLINE' | 'CANCEL', string> = {
+const ACTION_VERB: Record<
+  'SELLER_ACCEPT' | 'SELLER_DECLINE' | 'ACCEPT' | 'DECLINE' | 'CANCEL',
+  string
+> = {
+  SELLER_ACCEPT: 'aprovar',
+  SELLER_DECLINE: 'recusar',
   ACCEPT: 'aceitar',
   DECLINE: 'recusar',
   CANCEL: 'cancelar',
@@ -80,6 +86,7 @@ type TransitionSnapshot = {
   sellerId: string;
   inspectorUserId: string;
   status: AppointmentStatus;
+  startsAt: Date;
   expiresAt: Date | null;
 };
 
@@ -95,8 +102,9 @@ export class AppointmentsService {
   ) {}
 
   /**
-   * Cria o pedido de avaliação (REQUESTED), com as checagens na ordem do
-   * desenho (docs/appointments-design.md, seção 5). O anúncio fica travado
+   * Cria o pedido de avaliação (AWAITING_SELLER: aguarda a aprovação do
+   * vendedor), com as checagens na ordem do desenho
+   * (docs/appointments-design.md, seções 5 e 11). O anúncio fica travado
    * com FOR SHARE durante a transação, para não sair de ACTIVE no meio.
    */
   async create(
@@ -242,10 +250,10 @@ export class AppointmentsService {
             buyerId,
             sellerId: listing.sellerId,
             inspectorUserId: inspector.userId,
-            status: 'REQUESTED',
+            status: 'AWAITING_SELLER',
             startsAt,
             endsAt,
-            expiresAt: deadlineFor('REQUESTED', now, startsAt),
+            expiresAt: deadlineFor('AWAITING_SELLER', now, startsAt),
             priceCents: inspector.basePriceCents,
             platformFeeBps: this.rules.platformFeeBps,
             platformFeeCents: fee.platformFeeCents,
@@ -335,6 +343,38 @@ export class AppointmentsService {
   }
 
   /**
+   * Vendedor aprova o pedido: vai para REQUESTED, com o prazo do avaliador
+   * contado da aprovação. Uma gravação só, sem transação e sem o lock do
+   * perfil: REQUESTED não ocupa o horário (fora da exclusion constraint).
+   */
+  async acceptAsSeller(
+    id: string,
+    userId: string,
+  ): Promise<SellerAppointmentResponseDto> {
+    const { snapshot, now } = await this.prepare(id, userId, 'SELLER_ACCEPT');
+    await this.write(this.prisma, snapshot, now, {
+      status: 'REQUESTED',
+      sellerAcceptedAt: now,
+      expiresAt: deadlineFor('REQUESTED', now, snapshot.startsAt),
+    });
+    return SellerAppointmentResponseDto.from(await this.load(id));
+  }
+
+  /** Vendedor recusa o pedido, sem motivo (DECLINED, endedBy SELLER). */
+  async declineAsSeller(
+    id: string,
+    userId: string,
+  ): Promise<SellerAppointmentResponseDto> {
+    const { snapshot, now } = await this.prepare(id, userId, 'SELLER_DECLINE');
+    await this.write(this.prisma, snapshot, now, {
+      status: 'DECLINED',
+      endedBy: 'SELLER',
+      endedAt: now,
+    });
+    return SellerAppointmentResponseDto.from(await this.load(id));
+  }
+
+  /**
    * Avaliador aceita: o agendamento fica confirmado, sem prazo, e ocupa o
    * horário (a exclusion constraint é a garantia final).
    */
@@ -375,7 +415,8 @@ export class AppointmentsService {
       // venceram e o job ainda não varreu; senão a constraint daria um falso 409.
       // Nunca toca em ACCEPTED nem em PAID (EXPIRE não sai deles).
       await tx.appointment.updateMany({
-        // Só os que ocupam horário: REQUESTED de outros compradores não entra.
+        // Só os que ocupam horário: AWAITING_SELLER e REQUESTED de outros
+        // compradores não entram.
         where: {
           inspectorUserId: snapshot.inspectorUserId,
           ...dueWhere(now, EXPIRING_SLOT_STATUSES),
@@ -436,6 +477,7 @@ export class AppointmentsService {
           sellerId: true,
           inspectorUserId: true,
           status: true,
+          startsAt: true,
           expiresAt: true,
         },
       });
