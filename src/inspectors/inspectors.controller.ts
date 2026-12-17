@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Header,
+  Param,
   Patch,
   Post,
   Query,
@@ -25,10 +26,13 @@ import {
   ApiBodyErrorResponses,
   ApiCommonErrorResponses,
   ApiOperationId,
+  ApiUuidParam,
+  INVALID_UUID_DESCRIPTION,
   TRANSACTION_CONFLICT_DESCRIPTION,
   UNAUTHORIZED_DESCRIPTION,
   UNAUTHORIZED_OR_DELETED_ACCOUNT_DESCRIPTION,
 } from '../common/swagger/api-responses.js';
+import { parseIdPipe } from '../common/validation/parse-id.pipe.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
@@ -160,5 +164,23 @@ export class InspectorsController {
     @Body() dto: UpdateInspectorProfileDto,
   ): Promise<InspectorResponseDto> {
     return this.inspectors.update(user.sub, dto);
+  }
+
+  // Fica no fim, depois das rotas `me`: as rotas são registradas na ordem da
+  // declaração, e antes delas o `:id` capturaria o GET /inspectors/me.
+  @Get(':id')
+  @ApiOperationId('getInspector')
+  @ApiUuidParam()
+  @ApiOkResponse({ type: InspectorResponseDto })
+  @ApiBadRequestResponse({
+    type: ErrorResponseDto,
+    description: INVALID_UUID_DESCRIPTION,
+  })
+  @ApiNotFoundResponse({
+    type: ErrorResponseDto,
+    description: 'Avaliador não encontrado',
+  })
+  findOne(@Param('id', parseIdPipe) id: string): Promise<InspectorResponseDto> {
+    return this.inspectors.findOne(id);
   }
 }

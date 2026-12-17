@@ -17,7 +17,7 @@ export type InspectorWithUser = InspectorAddressColumns & {
 };
 
 /**
- * Perfil público do avaliador (GET /inspectors). Sem comissão nem repasse; do
+ * Perfil público do avaliador (GET /inspectors e GET /inspectors/:id). Sem comissão nem repasse; do
  * endereço, só o bairro.
  */
 export class InspectorResponseDto {
