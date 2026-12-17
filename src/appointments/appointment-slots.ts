@@ -29,14 +29,31 @@ export function schedulingWindow(
   };
 }
 
+/**
+ * Onde o início cai em relação à janela: antes da antecedência mínima, depois
+ * do horizonte, ou dentro (null). É a única comparação: o pedido e a lista de
+ * horários livres usam esta função.
+ */
+export function schedulingWindowViolation(
+  window: { earliest: Date; latest: Date },
+  startsAt: Date,
+): 'TOO_SOON' | 'TOO_FAR' | null {
+  if (startsAt.getTime() < window.earliest.getTime()) return 'TOO_SOON';
+  if (startsAt.getTime() > window.latest.getTime()) return 'TOO_FAR';
+  return null;
+}
+
 /** 400 se o início não respeitar a antecedência mínima ou o horizonte de 60 dias. */
 export function assertSchedulingWindow(
   now: Date,
   startsAt: Date,
   minNoticeHours: number,
 ): void {
-  const { earliest, latest } = schedulingWindow(now, minNoticeHours);
-  if (startsAt.getTime() < earliest.getTime()) {
+  const violation = schedulingWindowViolation(
+    schedulingWindow(now, minNoticeHours),
+    startsAt,
+  );
+  if (violation === 'TOO_SOON') {
     throw new BadRequestException(
       withCode(
         ErrorCode.INVALID_SCHEDULE,
@@ -46,7 +63,7 @@ export function assertSchedulingWindow(
       ),
     );
   }
-  if (startsAt.getTime() > latest.getTime()) {
+  if (violation === 'TOO_FAR') {
     throw new BadRequestException(
       withCode(
         ErrorCode.INVALID_SCHEDULE,
