@@ -664,6 +664,135 @@
         ]
       }
     },
+    "/inspectors/{id}/available-slots": {
+      "get": {
+        "operationId": "listInspectorAvailableSlots",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Primeiro dia da consulta (aaaa-mm-dd), no horário de Brasília. Ausente ou antes do primeiro dia em que o pedido é possível, vale esse primeiro dia, e o intervalo inteiro anda junto. Depois do último dia possível (horizonte de 60 dias), é 400",
+            "schema": {
+              "maxLength": 10,
+              "format": "date",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2030-01-07",
+              "type": "string"
+            }
+          },
+          {
+            "name": "days",
+            "required": false,
+            "in": "query",
+            "description": "Quantos dias consultar a partir de from. O intervalo termina no último dia possível quando passa do horizonte",
+            "schema": {
+              "minimum": 1,
+              "maximum": 14,
+              "default": 7,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Horários livres do avaliador, só os livres e em ordem, na grade de Brasília (segunda a sábado, das 8h às 18h), com a antecedência mínima e o horizonte de 60 dias do pedido. \"Livre\" vale para o horário e o avaliador: o POST /appointments ainda confere o comprador, o anúncio e o pedido duplicado, e pode recusar um horário desta lista",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailableSlotsResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Identificador inválido: o id precisa ser uuid; parâmetros inválidos (from no formato aaaa-mm-dd e com uma data que existe, e days de 1 a 14); INVALID_SCHEDULE quando from está além do horizonte de 60 dias",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente, inválido ou expirado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Avaliador não encontrado (ou ainda não verificado)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Avaliador com preço abaixo do mínimo (INSPECTOR_UNAVAILABLE) ou sem endereço cadastrado (INSPECTOR_ADDRESS_MISSING), os mesmos erros do POST /appointments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 100 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "inspectors"
+        ]
+      }
+    },
     "/inspectors/{id}": {
       "get": {
         "operationId": "getInspector",
@@ -3232,6 +3361,62 @@
             "maximum": 500000
           }
         }
+      },
+      "AvailableSlotDto": {
+        "type": "object",
+        "properties": {
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2030-01-07T11:00:00.000Z",
+            "description": "Início, em ISO 8601 UTC"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2030-01-07T12:00:00.000Z",
+            "description": "Fim, em ISO 8601 UTC"
+          }
+        },
+        "required": [
+          "startsAt",
+          "endsAt"
+        ]
+      },
+      "AvailableSlotsResponseDto": {
+        "type": "object",
+        "properties": {
+          "timeZone": {
+            "type": "string",
+            "example": "America/Sao_Paulo",
+            "description": "Fuso da grade (nome IANA). Os dias de from e to e as horas de atendimento são deste fuso"
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "example": "2030-01-07",
+            "description": "Primeiro dia efetivamente consultado (aaaa-mm-dd)"
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "example": "2030-01-13",
+            "description": "Último dia efetivamente consultado, incluído (aaaa-mm-dd)"
+          },
+          "slots": {
+            "description": "Horários livres, do mais cedo ao mais tarde",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvailableSlotDto"
+            }
+          }
+        },
+        "required": [
+          "timeZone",
+          "from",
+          "to",
+          "slots"
+        ]
       },
       "FuelType": {
         "type": "string",

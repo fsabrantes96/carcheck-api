@@ -114,6 +114,8 @@ export const ACCEPTED_BODY_CONTENT_TYPES: readonly string[] = [
 ];
 
 // Horários livres do avaliador (GET /inspectors/:id/available-slots)
+/** Tamanho do texto aaaa-mm-dd do parâmetro `from`. */
+export const AVAILABLE_SLOTS_FROM_LENGTH = 10;
 export const AVAILABLE_SLOTS_DAYS_MIN = 1;
 export const AVAILABLE_SLOTS_DAYS_MAX = 14;
 export const AVAILABLE_SLOTS_DAYS_DEFAULT = 7;

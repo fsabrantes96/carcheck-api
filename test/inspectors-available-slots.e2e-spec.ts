@@ -366,6 +366,39 @@ describe('GET /inspectors/:id/available-slots (e2e com FakeClock)', () => {
         message: 'from está além do horizonte de 60 dias',
       });
     });
+
+    // 2030-01-02T00:30:00Z é 21h30 do dia 1 em Brasília: a data em UTC está
+    // um dia à frente da data no fuso da grade.
+    describe('dias no fuso da grade, e não em UTC', () => {
+      beforeEach(() => {
+        clock.set('2030-01-02T00:30:00.000Z');
+      });
+
+      it('o primeiro dia possível é a data de Brasília (3), e não a de UTC (4)', async () => {
+        const res = await getSlots('days=2');
+
+        expect({
+          status: res.status,
+          from: res.body.from,
+          to: res.body.to,
+          slots: res.body.slots,
+        }).toEqual({
+          status: 200,
+          from: '2030-01-03',
+          to: '2030-01-04',
+          slots: slotList(starts('2030-01-04')),
+        });
+      });
+
+      it('o último dia possível é a data de Brasília (2030-03-02): from em 2030-03-03 responde 400 INVALID_SCHEDULE', async () => {
+        const res = await getSlots('from=2030-03-03');
+
+        expect({ status: res.status, code: res.body.code }).toEqual({
+          status: 400,
+          code: 'INVALID_SCHEDULE',
+        });
+      });
+    });
   });
 
   describe('ocupação', () => {
@@ -395,6 +428,11 @@ describe('GET /inspectors/:id/available-slots (e2e com FakeClock)', () => {
         'AWAITING_PAYMENT vencido',
         'AWAITING_PAYMENT',
         new Date('2030-01-01T11:59:00.000Z'),
+      ],
+      [
+        'AWAITING_PAYMENT com expiresAt igual ao relógio',
+        'AWAITING_PAYMENT',
+        new Date(START),
       ],
       ['AWAITING_SELLER', 'AWAITING_SELLER', undefined],
       ['REQUESTED', 'REQUESTED', undefined],

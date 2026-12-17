@@ -96,4 +96,16 @@ describe('ListAvailableSlotsQueryDto', () => {
 
     expect(errors).toEqual([DAYS_INTEGER]);
   });
+
+  it('from: texto vazio é rejeitado com a mensagem de formato', async () => {
+    const { errors } = await check({ from: '' });
+
+    expect(errors).toContain(FROM_FORMAT);
+  });
+
+  it('from: repetido na query (lista com duas datas) é rejeitado com a mensagem de formato', async () => {
+    const { errors } = await check({ from: ['2030-01-07', '2030-01-08'] });
+
+    expect(errors).toContain(FROM_FORMAT);
+  });
 });
