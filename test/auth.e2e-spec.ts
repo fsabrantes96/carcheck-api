@@ -90,7 +90,7 @@ describe('Auth (e2e)', () => {
       },
     );
 
-    it.each([[123], [null], [['Ana']], [{ nome: 'Ana' }], [undefined]])(
+    it.each([[123], [null], [['Ana']], [{ nome: 'Ana' }]])(
       'recusa o nome %j com 400 VALIDATION_FAILED, nunca 500',
       async (name) => {
         const res = await request(app.getHttpServer())
@@ -102,6 +102,16 @@ describe('Auth (e2e)', () => {
         expect(await prisma.user.count()).toBe(0);
       },
     );
+
+    it('recusa o cadastro sem o nome com 400 VALIDATION_FAILED', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ email: 'ana@x.com', password: DEFAULT_PASSWORD })
+        .expect(400);
+
+      expect(res.body.code).toBe('VALIDATION_FAILED');
+      expect(await prisma.user.count()).toBe(0);
+    });
 
     it('cadastros simultâneos com o mesmo e-mail dão um 201 e um 409, nunca 500 (risco 19)', async () => {
       const server = app.getHttpServer();
