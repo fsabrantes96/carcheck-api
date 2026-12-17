@@ -10,6 +10,7 @@ import {
   PASSWORD_MIN_LENGTH,
 } from '../../common/limits.js';
 import { MaxBytes } from '../../common/validation/max-bytes.js';
+import { Trim } from '../../common/validation/trim.js';
 
 export class RegisterDto {
   @ApiProperty({
@@ -17,6 +18,7 @@ export class RegisterDto {
     minLength: NAME_MIN_LENGTH,
     maxLength: NAME_MAX_LENGTH,
   })
+  @Trim()
   @IsString()
   @MinLength(NAME_MIN_LENGTH)
   @MaxLength(NAME_MAX_LENGTH)
