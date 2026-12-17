@@ -16,13 +16,7 @@ import {
   ADDRESS_STREET_MAX_LENGTH,
   ADDRESS_STREET_MIN_LENGTH,
 } from '../../common/limits.js';
-
-/** Tira os espaços das pontas; valor que não é texto segue intacto. */
-function Trim(): PropertyDecorator {
-  return Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  );
-}
+import { Trim } from '../../common/validation/trim.js';
 
 /** "14780-000" vira "14780000"; qualquer outro formato segue intacto. */
 function StripZipCodeHyphen(): PropertyDecorator {
