@@ -62,6 +62,57 @@ describe('Auth (e2e)', () => {
       expect(saved).toEqual([{ email: 'maria@x.com' }]);
     });
 
+    it('grava o nome sem os espaços das pontas e mantém os do meio', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/auth/register')
+        .send({
+          name: '  Ana   Maria  ',
+          email: 'ana@x.com',
+          password: DEFAULT_PASSWORD,
+        })
+        .expect(201);
+
+      expect(res.body.name).toBe('Ana   Maria');
+      const saved = await prisma.user.findMany({ select: { name: true } });
+      expect(saved).toEqual([{ name: 'Ana   Maria' }]);
+    });
+
+    it.each(['   ', ' A '])(
+      'recusa o nome %j com 400 VALIDATION_FAILED e não cria o usuário',
+      async (name) => {
+        const res = await request(app.getHttpServer())
+          .post('/auth/register')
+          .send({ name, email: 'ana@x.com', password: DEFAULT_PASSWORD })
+          .expect(400);
+
+        expect(res.body.code).toBe('VALIDATION_FAILED');
+        expect(await prisma.user.count()).toBe(0);
+      },
+    );
+
+    it.each([[123], [null], [['Ana']], [{ nome: 'Ana' }]])(
+      'recusa o nome %j com 400 VALIDATION_FAILED, nunca 500',
+      async (name) => {
+        const res = await request(app.getHttpServer())
+          .post('/auth/register')
+          .send({ name, email: 'ana@x.com', password: DEFAULT_PASSWORD })
+          .expect(400);
+
+        expect(res.body.code).toBe('VALIDATION_FAILED');
+        expect(await prisma.user.count()).toBe(0);
+      },
+    );
+
+    it('recusa o cadastro sem o nome com 400 VALIDATION_FAILED', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ email: 'ana@x.com', password: DEFAULT_PASSWORD })
+        .expect(400);
+
+      expect(res.body.code).toBe('VALIDATION_FAILED');
+      expect(await prisma.user.count()).toBe(0);
+    });
+
     it('cadastros simultâneos com o mesmo e-mail dão um 201 e um 409, nunca 500 (risco 19)', async () => {
       const server = app.getHttpServer();
       const body = {

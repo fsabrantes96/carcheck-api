@@ -61,6 +61,70 @@ describe('RegisterDto', () => {
     expect(errors[0].constraints).toHaveProperty('maxLength');
   });
 
+  it.each([
+    ['espaços', '  Ana  ', 'Ana'],
+    ['tab e quebra de linha', '\t Ana \n', 'Ana'],
+  ])('tira os espaços das pontas do nome (%s)', async (_, name, expected) => {
+    const dto = plainToInstance(RegisterDto, {
+      ...base,
+      email: 'maria@x.com',
+      name,
+    });
+
+    expect(dto.name).toBe(expected);
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('mantém os espaços do meio do nome como vieram', () => {
+    const dto = plainToInstance(RegisterDto, {
+      ...base,
+      email: 'maria@x.com',
+      name: ' Ana   Maria ',
+    });
+
+    expect(dto.name).toBe('Ana   Maria');
+  });
+
+  it.each(['   ', ' A ', '\t\n'])(
+    'espaços das pontas não contam para o mínimo do nome (%j)',
+    async (name) => {
+      const errors = await validate(
+        plainToInstance(RegisterDto, { ...base, email: 'maria@x.com', name }),
+      );
+
+      expect(errors.map((e) => e.property)).toEqual(['name']);
+      expect(errors[0].constraints).toHaveProperty('minLength');
+    },
+  );
+
+  it('espaços das pontas não contam para o máximo do nome', async () => {
+    const dto = plainToInstance(RegisterDto, {
+      ...base,
+      email: 'maria@x.com',
+      name: ` ${'a'.repeat(100)} `,
+    });
+
+    expect(dto.name).toBe('a'.repeat(100));
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it.each([[123], [null], [['Ana']], [{ nome: 'Ana' }], [true]])(
+    'rejeita nome que não é texto sem tentar transformá-lo (%j)',
+    async (name) => {
+      const dto = plainToInstance(RegisterDto, {
+        ...base,
+        email: 'maria@x.com',
+        name,
+      });
+
+      const errors = await validate(dto);
+
+      expect(dto.name).toEqual(name);
+      expect(errors.map((e) => e.property)).toEqual(['name']);
+      expect(errors[0].constraints).toHaveProperty('isString');
+    },
+  );
+
   it('rejeita senha com mais de 72 caracteres', async () => {
     const dto = plainToInstance(RegisterDto, {
       ...base,
