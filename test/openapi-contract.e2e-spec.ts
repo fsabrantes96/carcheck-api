@@ -126,6 +126,7 @@ const OPERATION_IDS: [string, string, string][] = [
   ['post', '/inspectors/me', 'createMyInspectorProfile'],
   ['get', '/inspectors/me', 'getMyInspectorProfile'],
   ['patch', '/inspectors/me', 'updateMyInspectorProfile'],
+  ['get', '/inspectors/{id}', 'getInspector'],
   ['get', '/listings', 'listListings'],
   ['post', '/listings', 'createListing'],
   ['get', '/listings/mine', 'listMyListings'],
@@ -683,6 +684,22 @@ describe('Contrato OpenAPI (e2e)', () => {
         type: 'array',
         items: { $ref: '#/components/schemas/InspectorResponseDto' },
       });
+    });
+
+    it('GET /inspectors/{id} é pública, responde InspectorResponseDto e documenta o 400 e o 404', () => {
+      const route = op('get', '/inspectors/{id}');
+      const schema = (status: string) =>
+        route?.responses[status]?.content?.['application/json']?.schema;
+
+      expect([schema('200'), schema('400'), schema('404')]).toEqual([
+        { $ref: '#/components/schemas/InspectorResponseDto' },
+        ERROR_REF,
+        ERROR_REF,
+      ]);
+      expect(route?.responses['404']?.description).toBe(
+        'Avaliador não encontrado',
+      );
+      expect(route?.security).toBeUndefined();
     });
 
     it('GET /inspectors documenta page (1 a 200) e limit (1 a 50) inteiros e cita os limites no 400', () => {

@@ -3,6 +3,7 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { attempt } from '../../test/support/attempt.js';
 import type { BusinessRules } from '../config/business-rules.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -67,6 +68,7 @@ const rules: BusinessRules = {
 type PrismaMock = {
   inspectorProfile: {
     findUnique: ReturnType<typeof vi.fn>;
+    findFirst: ReturnType<typeof vi.fn>;
     findMany: ReturnType<typeof vi.fn>;
     count: ReturnType<typeof vi.fn>;
     create: ReturnType<typeof vi.fn>;
@@ -84,6 +86,7 @@ describe('InspectorsService', () => {
     prisma = {
       inspectorProfile: {
         findUnique: vi.fn(),
+        findFirst: vi.fn(),
         findMany: vi.fn(),
         count: vi.fn(),
         create: vi.fn(),
@@ -558,6 +561,66 @@ describe('InspectorsService', () => {
       await expect(promise).rejects.toThrow(
         'Perfil de avaliador não encontrado',
       );
+    });
+  });
+
+  describe('findOne', () => {
+    const found = {
+      id: 'p1',
+      userId: 'u1',
+      ...row,
+      verified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      user: { name: 'João' },
+    };
+
+    it('busca pelo id só entre os verificados, carregando do usuário só o nome', async () => {
+      prisma.inspectorProfile.findFirst.mockResolvedValue(found);
+
+      await attempt(() => service.findOne('p1'));
+
+      expect(prisma.inspectorProfile.findFirst.mock.calls).toEqual([
+        [
+          {
+            where: { id: 'p1', verified: true },
+            include: { user: { select: { name: true } } },
+          },
+        ],
+      ]);
+    });
+
+    it('devolve o avaliador como InspectorResponseDto só com os campos públicos', async () => {
+      prisma.inspectorProfile.findFirst.mockResolvedValue(found);
+
+      const result = await attempt(() => service.findOne('p1'));
+
+      expect(result).toEqual({
+        ok: true,
+        value: { id: 'p1', name: 'João', ...publicFields, verified: true },
+      });
+      expect(result).toMatchObject({
+        value: expect.any(InspectorResponseDto),
+      });
+    });
+
+    it('lança 404 INSPECTOR_NOT_FOUND quando não há avaliador verificado com o id', async () => {
+      prisma.inspectorProfile.findFirst.mockResolvedValue(null);
+
+      const result = await attempt(() => service.findOne('p1'));
+
+      expect(result).toMatchObject({
+        ok: false,
+        error: expect.any(NotFoundException),
+      });
+      expect(result).toMatchObject({
+        error: {
+          response: {
+            code: 'INSPECTOR_NOT_FOUND',
+            message: 'Avaliador não encontrado',
+          },
+        },
+      });
     });
   });
 

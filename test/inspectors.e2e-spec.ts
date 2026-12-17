@@ -375,6 +375,19 @@ describe('Inspectors (e2e)', () => {
       });
     });
 
+    it('GET /inspectors/:id de um verificado sem endereço responde 200 com neighborhood null', async () => {
+      const id = await createWithoutAddress();
+      await prisma.inspectorProfile.update({
+        where: { id },
+        data: { verified: true },
+      });
+
+      const res = await request(app.getHttpServer()).get(`/inspectors/${id}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ id, neighborhood: null });
+    });
+
     describe('CHECK InspectorProfile_address_chk (banco)', () => {
       /** UPDATE direto das colunas; devolve o erro, ou null se gravou. */
       function writeAddress(
@@ -484,6 +497,110 @@ describe('Inspectors (e2e)', () => {
       expect(
         await prisma.inspectorProfile.count({ where: { userId: user.id } }),
       ).toBe(0);
+    });
+  });
+
+  describe('GET /inspectors/:id', () => {
+    const UNKNOWN_ID = '00000000-0000-4000-8000-000000000000';
+    const NOT_FOUND = {
+      statusCode: 404,
+      code: 'INSPECTOR_NOT_FOUND',
+      message: 'Avaliador não encontrado',
+    };
+
+    function getOne(id: string) {
+      return request(app.getHttpServer()).get(`/inspectors/${id}`);
+    }
+
+    /** O corpo de erro sem o que muda de uma requisição para outra. */
+    function stable(body: Record<string, unknown>) {
+      return { ...body, path: undefined, timestamp: undefined };
+    }
+
+    it('responde 200 com exatamente os campos públicos, sem endereço, e-mail nem comissão', async () => {
+      const inspector = await verifiedInspector(
+        app,
+        'verificado@x.com',
+        'Ana Verificada',
+      );
+
+      const res = await getOne(inspector.profileId);
+
+      expect(res.status).toBe(200);
+      expect(Object.keys(res.body).sort()).toEqual([
+        'basePriceCents',
+        'bio',
+        'city',
+        'id',
+        'name',
+        'neighborhood',
+        'serviceRadiusKm',
+        'specialties',
+        'state',
+        'verified',
+      ]);
+      expect(res.body).toMatchObject({
+        id: inspector.profileId,
+        name: 'Ana Verificada',
+        neighborhood: 'Centro',
+        verified: true,
+      });
+      const json = JSON.stringify(res.body);
+      for (const hidden of [
+        'Rua das Oficinas',
+        '"123"',
+        'Galpão 2',
+        '14780',
+        'verificado@x.com',
+      ])
+        expect(json).not.toContain(hidden);
+    });
+
+    it('responde 404 INSPECTOR_NOT_FOUND para um id que não existe', async () => {
+      const res = await getOne(UNKNOWN_ID);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toMatchObject(NOT_FOUND);
+    });
+
+    it('responde ao não verificado o mesmo 404 de um id que não existe', async () => {
+      const created = await createProfile().expect(201);
+
+      const unverified = await getOne(created.body.id as string);
+      const missing = await getOne(UNKNOWN_ID);
+
+      expect(unverified.status).toBe(404);
+      expect(unverified.body).toMatchObject(NOT_FOUND);
+      expect(stable(unverified.body)).toEqual(stable(missing.body));
+    });
+
+    it('responde o mesmo 404 ao próprio dono do perfil não verificado', async () => {
+      const created = await createProfile().expect(201);
+
+      const res = await getOne(created.body.id as string).set(
+        'Authorization',
+        `Bearer ${user.token}`,
+      );
+
+      expect(res.status).toBe(404);
+      expect(res.body).toMatchObject(NOT_FOUND);
+    });
+
+    it('responde 400 INVALID_ID para um id que não é uuid', async () => {
+      const res = await getOne('nao-e-uuid');
+
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({
+        code: 'INVALID_ID',
+        message: 'Identificador inválido',
+      });
+    });
+
+    it('não captura o GET /inspectors/me: sem token responde 401', async () => {
+      const res = await request(app.getHttpServer()).get('/inspectors/me');
+
+      expect(res.status).toBe(401);
+      expect(res.body.code).toBe('UNAUTHENTICATED');
     });
   });
 
