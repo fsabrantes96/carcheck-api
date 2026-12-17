@@ -2,6 +2,7 @@ import { inspect } from 'node:util';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { CITY_MAX_LENGTH } from '../src/common/limits.js';
 import { isPgError } from '../src/common/prisma/prisma-errors.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
@@ -357,7 +358,7 @@ describe('Inspectors (e2e)', () => {
       expectOnlyNeighborhood(res.body.items[0], 'Centro');
     });
 
-    it('perfil sem endereço: neighborhood null na lista e address null em GET /inspectors/me', async () => {
+    it('perfil sem endereço: fora da lista, e address null em GET /inspectors/me', async () => {
       const id = await createWithoutAddress();
       await prisma.inspectorProfile.update({
         where: { id },
@@ -367,7 +368,7 @@ describe('Inspectors (e2e)', () => {
       const list = await request(app.getHttpServer()).get('/inspectors');
       const mine = await getMine();
 
-      expect(list.body.items[0]).toMatchObject({ id, neighborhood: null });
+      expect(list.body).toMatchObject({ items: [], total: 0 });
       expect(mine.body).toMatchObject({
         id,
         neighborhood: null,
@@ -755,5 +756,191 @@ describe('Inspectors (e2e)', () => {
       expect(await walk()).toEqual(expected);
       expect(await walk()).toEqual(expected);
     });
+  });
+
+  describe('GET /inspectors: quem pode receber pedido, filtros e ordem', () => {
+    function list(query: Record<string, unknown> = {}) {
+      return request(app.getHttpServer()).get('/inspectors').query(query);
+    }
+
+    function idsOf(res: request.Response): string[] {
+      return (res.body.items as { id: string }[]).map((i) => i.id);
+    }
+
+    let next = 0;
+    /** Avaliador verificado, com endereço e preço de 15000, salvo o que vier em `profile`. */
+    function inspector(profile: Partial<typeof inspectorProfilePayload> = {}) {
+      next += 1;
+      return verifiedInspector(
+        app,
+        `lista${next}@x.com`,
+        `Avaliador ${next}`,
+        profile,
+      );
+    }
+
+    it('lista só quem pode receber pedido: fora o sem endereço, o abaixo do mínimo e o não verificado', async () => {
+      const available = await inspector();
+      const atMinimum = await inspector({ basePriceCents: 5000 });
+      const noAddress = await inspector();
+      const belowMinimum = await inspector();
+      await prisma.inspectorProfile.update({
+        where: { id: noAddress.profileId },
+        data: {
+          addressStreet: null,
+          addressNumber: null,
+          addressComplement: null,
+          addressNeighborhood: null,
+          addressZipCode: null,
+        },
+      });
+      await prisma.inspectorProfile.update({
+        where: { id: belowMinimum.profileId },
+        data: { basePriceCents: 4999 },
+      });
+      await createProfile().expect(201);
+
+      const res = await list().expect(200);
+
+      expect({ ids: new Set(idsOf(res)), total: res.body.total }).toEqual({
+        ids: new Set([available.profileId, atMinimum.profileId]),
+        total: 2,
+      });
+      const json = JSON.stringify(res.body);
+      for (const hidden of [
+        available.email,
+        'Rua das Oficinas',
+        'Galpão 2',
+        '14780',
+      ])
+        expect(json).not.toContain(hidden);
+    });
+
+    it('filtra por cidade sem diferenciar maiúsculas, e o total acompanha', async () => {
+      const barretos = await inspector({ city: 'Barretos' });
+      await inspector({ city: 'Franca' });
+
+      const res = await list({ city: 'bARRETOS' });
+
+      expect({
+        status: res.status,
+        ids: res.body.items && idsOf(res),
+        total: res.body.total,
+      }).toEqual({ status: 200, ids: [barretos.profileId], total: 1 });
+    });
+
+    it('o acento conta no filtro de cidade', async () => {
+      const saoPaulo = await inspector({ city: 'São Paulo' });
+
+      const withoutAccent = await list({ city: 'Sao Paulo' });
+      const withAccent = await list({ city: 'São Paulo' });
+
+      expect({
+        withoutAccent: [withoutAccent.status, withoutAccent.body.total],
+        withAccent: [withAccent.status, withAccent.body.total],
+        ids: withAccent.body.items && idsOf(withAccent),
+      }).toEqual({
+        withoutAccent: [200, 0],
+        withAccent: [200, 1],
+        ids: [saoPaulo.profileId],
+      });
+    });
+
+    it('ignora os espaços das pontas da cidade, e cidade só com espaços não filtra', async () => {
+      const barretos = await inspector({ city: 'Barretos' });
+      const franca = await inspector({ city: 'Franca' });
+
+      const trimmed = await list({ city: '  Barretos ' });
+      const blank = await list({ city: '   ' });
+
+      expect({
+        trimmed: [trimmed.status, trimmed.body.items && idsOf(trimmed)],
+        blank: [blank.status, blank.body.items && new Set(idsOf(blank))],
+      }).toEqual({
+        trimmed: [200, [barretos.profileId]],
+        blank: [200, new Set([barretos.profileId, franca.profileId])],
+      });
+    });
+
+    it('não mistura cidade igual de outro estado, e o estado vale em minúsculas', async () => {
+      const bomJesusSp = await inspector({ city: 'Bom Jesus', state: 'SP' });
+      const bomJesusRj = await inspector({ city: 'Bom Jesus', state: 'RJ' });
+
+      const both = await list({ city: 'Bom Jesus' });
+      const onlyRj = await list({ city: 'Bom Jesus', state: 'rj' });
+
+      expect({
+        both: [both.status, both.body.items && new Set(idsOf(both))],
+        onlyRj: [
+          onlyRj.status,
+          onlyRj.body.items && idsOf(onlyRj),
+          onlyRj.body.total,
+        ],
+      }).toEqual({
+        both: [200, new Set([bomJesusSp.profileId, bomJesusRj.profileId])],
+        onlyRj: [200, [bomJesusRj.profileId], 1],
+      });
+    });
+
+    it('PRICE_ASC ordena por preço e percorre as páginas sem repetir nem perder ninguém, com preços iguais', async () => {
+      const prices = [9000, 7000, 7000, 7000, 12000];
+      for (const basePriceCents of prices) await inspector({ basePriceCents });
+      await prisma.inspectorProfile.updateMany({
+        data: { createdAt: new Date('2026-11-10T12:00:00.000Z') },
+      });
+      // Com o preço e o createdAt iguais, o id desc decide (colação do Postgres).
+      const expected = (
+        await prisma.inspectorProfile.findMany({
+          orderBy: [{ basePriceCents: 'asc' }, { id: 'desc' }],
+          select: { id: true },
+        })
+      ).map((p) => p.id);
+
+      const walk = async () => {
+        const items: { id: string; basePriceCents: number }[] = [];
+        for (let page = 1; page <= 3; page++) {
+          const res = await list({
+            sort: 'PRICE_ASC',
+            page,
+            limit: 2,
+          }).expect(200);
+          expect(res.body.total).toBe(5);
+          items.push(...res.body.items);
+        }
+        return items;
+      };
+
+      const first = await walk();
+      expect(first.map((i) => i.basePriceCents)).toEqual([
+        7000, 7000, 7000, 9000, 12000,
+      ]);
+      expect(first.map((i) => i.id)).toEqual(expected);
+      expect((await walk()).map((i) => i.id)).toEqual(expected);
+    });
+
+    it.each([
+      [
+        { sort: 'PRICE_DESC' },
+        /^sort must be one of the following values: RECENT, PRICE_ASC$/,
+      ],
+      [{ state: 'XX' }, /^state must be one of the following values: AC, AL, /],
+      [
+        { city: 'a'.repeat(CITY_MAX_LENGTH + 1) },
+        new RegExp(
+          `^city must be shorter than or equal to ${CITY_MAX_LENGTH} characters$`,
+        ),
+      ],
+    ])(
+      'responde 400 VALIDATION_FAILED com a mensagem do próprio campo para %o',
+      async (query, message) => {
+        const res = await list(query);
+
+        expect({ status: res.status, code: res.body.code }).toEqual({
+          status: 400,
+          code: 'VALIDATION_FAILED',
+        });
+        expect(res.body.errors).toContainEqual(expect.stringMatching(message));
+      },
+    );
   });
 });

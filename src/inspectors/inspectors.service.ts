@@ -5,7 +5,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { PageQueryDto } from '../common/dto/page-query.dto.js';
 import { ErrorCode, withCode } from '../common/errors/error-code.js';
 import {
   isPrismaError,
@@ -16,6 +15,7 @@ import type { BusinessRules } from '../config/business-rules.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateInspectorProfileDto } from './dto/create-inspector-profile.dto.js';
+import type { ListInspectorsQueryDto } from './dto/list-inspectors-query.dto.js';
 import type { InspectorAddressColumns } from './dto/inspector-address-response.dto.js';
 import type { InspectorAddressDto } from './dto/inspector-address.dto.js';
 import { InspectorResponseDto } from './dto/inspector-response.dto.js';
@@ -171,7 +171,7 @@ export class InspectorsService {
   }
 
   async findAllVerified(
-    query: PageQueryDto,
+    query: ListInspectorsQueryDto,
   ): Promise<PaginatedInspectorsResponseDto> {
     const { page, limit } = query;
     const where: Prisma.InspectorProfileWhereInput = { verified: true };

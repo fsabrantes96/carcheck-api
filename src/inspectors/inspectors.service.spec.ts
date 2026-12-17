@@ -627,6 +627,21 @@ describe('InspectorsService', () => {
   describe('findAllVerified', () => {
     const PAGE = { page: 1, limit: 20 };
 
+    /** Quem pode receber pedido: verificado, com endereço e preço no mínimo. */
+    const BOOKABLE = {
+      verified: true,
+      addressNeighborhood: { not: null },
+      basePriceCents: { gte: rules.minInspectionPriceCents },
+    };
+    /** Da consulta da lista, do usuário só o nome. */
+    const NAME_ONLY = { user: { select: { name: true } } };
+    const RECENT_ORDER = [{ createdAt: 'desc' }, { id: 'desc' }];
+    const PRICE_ORDER = [
+      { basePriceCents: 'asc' },
+      { createdAt: 'desc' },
+      { id: 'desc' },
+    ];
+
     function verifiedProfile(id: string, name: string) {
       return {
         id,
@@ -635,7 +650,7 @@ describe('InspectorsService', () => {
         verified: true,
         createdAt: new Date(),
         updatedAt: new Date(),
-        user: { id: `u-${id}`, name, passwordHash: 'hash' },
+        user: { name },
       };
     }
 
@@ -644,14 +659,11 @@ describe('InspectorsService', () => {
       prisma.inspectorProfile.count.mockResolvedValue(0);
     });
 
-    it('filtra por verified: true no where do findMany', async () => {
+    it('sem filtros, busca só quem pode receber pedido e do usuário só o nome', async () => {
       await service.findAllVerified(PAGE);
 
       expect(prisma.inspectorProfile.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { verified: true },
-          include: { user: true },
-        }),
+        expect.objectContaining({ where: BOOKABLE, ...NAME_ONLY }),
       );
     });
 
@@ -659,9 +671,55 @@ describe('InspectorsService', () => {
       await service.findAllVerified(PAGE);
 
       expect(prisma.inspectorProfile.findMany).toHaveBeenCalledWith({
-        where: { verified: true },
-        include: { user: true },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        where: BOOKABLE,
+        ...NAME_ONLY,
+        orderBy: RECENT_ORDER,
+        skip: 0,
+        take: 20,
+      });
+    });
+
+    it('filtra por cidade sem diferenciar maiúsculas e por estado, no findMany e no count', async () => {
+      await service.findAllVerified({ ...PAGE, city: 'Barretos', state: 'SP' });
+
+      const where = {
+        ...BOOKABLE,
+        city: { equals: 'Barretos', mode: 'insensitive' },
+        state: 'SP',
+      };
+      expect(prisma.inspectorProfile.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where }),
+      );
+      expect(prisma.inspectorProfile.count).toHaveBeenCalledWith({ where });
+    });
+
+    it('cidade vazia não filtra', async () => {
+      await service.findAllVerified({ ...PAGE, city: '' });
+
+      expect(prisma.inspectorProfile.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: BOOKABLE }),
+      );
+    });
+
+    it('sort RECENT ordena por createdAt desc e id desc', async () => {
+      await service.findAllVerified({ ...PAGE, sort: 'RECENT' });
+
+      expect(prisma.inspectorProfile.findMany).toHaveBeenCalledWith({
+        where: BOOKABLE,
+        ...NAME_ONLY,
+        orderBy: RECENT_ORDER,
+        skip: 0,
+        take: 20,
+      });
+    });
+
+    it('sort PRICE_ASC ordena por preço, depois createdAt desc e id desc', async () => {
+      await service.findAllVerified({ ...PAGE, sort: 'PRICE_ASC' });
+
+      expect(prisma.inspectorProfile.findMany).toHaveBeenCalledWith({
+        where: BOOKABLE,
+        ...NAME_ONLY,
+        orderBy: PRICE_ORDER,
         skip: 0,
         take: 20,
       });
@@ -679,7 +737,7 @@ describe('InspectorsService', () => {
       await service.findAllVerified(PAGE);
 
       expect(prisma.inspectorProfile.count).toHaveBeenCalledWith({
-        where: { verified: true },
+        where: BOOKABLE,
       });
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
       expect(prisma.$transaction).toHaveBeenCalledWith([
@@ -718,7 +776,7 @@ describe('InspectorsService', () => {
           userId: 'u1',
           ...row,
           verified: true,
-          user: { id: 'u1', name: 'João' },
+          user: { name: 'João' },
         },
       ]);
       prisma.inspectorProfile.count.mockResolvedValue(1);
