@@ -14,7 +14,6 @@ import { BUSINESS_RULES } from '../config/business-rules.js';
 import type { BusinessRules } from '../config/business-rules.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { InspectorSort } from './inspector-sort.js';
 import { CreateInspectorProfileDto } from './dto/create-inspector-profile.dto.js';
 import type { ListInspectorsQueryDto } from './dto/list-inspectors-query.dto.js';
 import type { InspectorAddressColumns } from './dto/inspector-address-response.dto.js';
@@ -23,6 +22,7 @@ import { InspectorResponseDto } from './dto/inspector-response.dto.js';
 import { MyInspectorProfileResponseDto } from './dto/my-inspector-profile-response.dto.js';
 import type { PaginatedInspectorsResponseDto } from './dto/paginated-inspectors-response.dto.js';
 import { UpdateInspectorProfileDto } from './dto/update-inspector-profile.dto.js';
+import { InspectorSort } from './inspector-sort.js';
 
 /** Desempate por id: sem ele, perfis com o mesmo createdAt repetem ou somem entre páginas. */
 const STABLE_ORDER: Prisma.InspectorProfileOrderByWithRelationInput[] = [
@@ -178,9 +178,11 @@ export class InspectorsService {
   }
 
   /**
-   * Lista quem pode receber pedido: verificado, com endereço e com preço base
-   * a partir do mínimo. É o que o POST /appointments aceita, para o comprador
-   * não escolher um avaliador que ele recusaria.
+   * Lista quem pode receber pedido: aplica as condições do perfil que o
+   * POST /appointments exige (verificado, com endereço e com preço base a
+   * partir do mínimo). Ela não sabe quem é o comprador nem qual é o anúncio:
+   * o pedido ainda recusa o avaliador que é o próprio comprador (403) e o que
+   * é o vendedor do anúncio (409 INSPECTOR_UNAVAILABLE).
    */
   async findAllVerified(
     query: ListInspectorsQueryDto,
@@ -192,7 +194,7 @@ export class InspectorsService {
       // todos preenchidos ou todos nulos: o bairro basta para saber se há endereço.
       addressNeighborhood: { not: null },
       basePriceCents: { gte: this.rules.minInspectionPriceCents },
-      // Os mesmos filtros do GET /listings.
+      // A mesma comparação do GET /listings; o trim da cidade é só daqui.
       ...(city && { city: { equals: city, mode: 'insensitive' } }),
       ...(state && { state: state.toUpperCase() }),
     };

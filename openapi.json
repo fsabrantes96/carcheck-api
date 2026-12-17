@@ -2919,7 +2919,7 @@
           },
           "total": {
             "type": "integer",
-            "description": "Total de perfis verificados, em todas as páginas"
+            "description": "Total de avaliadores que podem receber pedido, em todas as páginas"
           },
           "page": {
             "type": "integer"

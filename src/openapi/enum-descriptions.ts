@@ -1,4 +1,5 @@
 import type { OpenAPIObject } from '@nestjs/swagger';
+import { BRAZILIAN_STATE_DESCRIPTION } from '../common/validation/brazilian-state.js';
 
 /**
  * Aviso dos enums de resposta abertos: valores só são acrescentados, nunca
@@ -28,7 +29,7 @@ export const NAMED_ENUM_DESCRIPTIONS: Record<string, string> = {
   Transmission: 'Tipo de câmbio do veículo.',
   ListingStatus: 'Status do anúncio.',
   InspectorSort: 'Ordem da lista de avaliadores.',
-  BrazilianState: 'Sigla da UF (uma das 27)',
+  BrazilianState: BRAZILIAN_STATE_DESCRIPTION,
 };
 
 /**
