@@ -106,6 +106,7 @@ src/
 - Só o bairro é público (`neighborhood`, em `GET /inspectors` e `GET /inspectors/:id`). O endereço completo aparece só para o próprio avaliador, em `GET /inspectors/me`.
 - `GET /inspectors` lista só quem pode receber pedido: verificado, com endereço e com preço base a partir do mínimo. Aceita `city` (texto inteiro, sem diferenciar maiúsculas; o acento conta), `state` e `sort` (`RECENT`, o padrão, ou `PRICE_ASC`, do menor preço para o maior).
 - `GET /inspectors/:id` é público e mostra só avaliador verificado, mesmo sem endereço; o não verificado responde 404 `INSPECTOR_NOT_FOUND`, como um id que não existe.
+- `GET /inspectors/:id/available-slots` (exige login, sem cache) devolve os horários livres do avaliador. Os parâmetros são `from` (`aaaa-mm-dd`, horário de Brasília; ausente ou antes do primeiro dia possível, vale o primeiro dia possível) e `days` (de 1 a 14, padrão 7). A grade é de segunda a sábado, das 8h às 18h em Brasília, com a duração do agendamento; ficam de fora os horários que ferem a antecedência mínima ou o horizonte de 60 dias e os que se sobrepõem a um agendamento que ocupa o horário. O avaliador que não pode receber pedido recebe os mesmos erros do `POST /appointments`.
 - No `PATCH /inspectors/me`, `null` em qualquer campo do perfil responde 400 (`VALIDATION_FAILED`); dentro do `address`, só `complement` aceita `null`. Campo do perfil ausente não muda.
 - O `serviceRadiusKm` está depreciado: é obrigatório no cadastro, mas não é usado.
 
@@ -141,6 +142,7 @@ Fluxo desta versão (desenho completo em [docs/appointments-design.md](docs/appo
 - O vendedor aprova ou recusa o pedido antes do avaliador; o aceite do avaliador confirma o agendamento (`ACCEPTED`).
 - Antecedência mínima de 48h e máxima de 60 dias; o vendedor e o avaliador têm 24h cada para responder (nunca além do horário marcado), e o agendamento aceito não vence.
 - O horário do avaliador fica ocupado a partir do aceite, com garantia no banco (exclusion constraint).
+- O pedido aceita qualquer horário dentro da antecedência mínima e do horizonte; a grade de atendimento só vale para a lista de horários livres.
 - Quem não participa recebe 404; o comprador vê só o preço, o avaliador vê preço, comissão e repasse, o vendedor não vê valores.
 - O pedido copia o endereço do avaliador; um avaliador sem endereço no perfil não recebe pedidos (409 `INSPECTOR_ADDRESS_MISSING`).
 - Os três participantes veem o bairro, a cidade e o estado da avaliação (`meetingArea`) desde o pedido, e o endereço completo (`meetingAddress`) do aceite em diante; em pedido recusado, cancelado ou vencido, o endereço não aparece.
@@ -163,6 +165,7 @@ Variáveis novas (ver `.env.example`): `PLATFORM_FEE_BPS` (obrigatória), `MIN_I
 - [x] Expiração automática dos prazos (job a cada minuto)
 - [x] Contrato de erros (`code` em toda resposta de erro, mensagens em pt-BR, `no-store`)
 - [x] Contrato para o front (operationId explícito, enums nomeados, listagem de avaliadores paginada e detalhe do avaliador, `roles` no `/auth/me`)
+- [x] Horários livres do avaliador (`GET /inspectors/:id/available-slots`, grade fixa de segunda a sábado, das 8h às 18h em Brasília)
 - [ ] Pagamento retido
 - [ ] Laudo e avaliações
 - [ ] Busca por proximidade
