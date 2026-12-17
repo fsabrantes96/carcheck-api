@@ -324,7 +324,10 @@ describe('GET /inspectors/:id/available-slots (e2e com FakeClock)', () => {
         status: 200,
         from: '2030-03-02',
         to: '2030-03-02',
-        slots: slotList(['2030-03-02T12:00:00.000Z']),
+        slots: slotList([
+          '2030-03-02T11:00:00.000Z',
+          '2030-03-02T12:00:00.000Z',
+        ]),
       });
       await postAppointment('2030-03-02T12:00:00.000Z').expect(201);
     });
@@ -345,7 +348,7 @@ describe('GET /inspectors/:id/available-slots (e2e com FakeClock)', () => {
         status: 200,
         from: '2030-03-02',
         to: '2030-03-02',
-        slots: [],
+        slots: slotList(['2030-03-02T11:00:00.000Z']),
         post: [400, 'INVALID_SCHEDULE'],
       });
     });
