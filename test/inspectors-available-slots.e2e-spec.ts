@@ -117,6 +117,7 @@ describe('GET /inspectors/:id/available-slots (e2e com FakeClock)', () => {
     status: AppointmentStatus;
     startsAt: string;
     inspectorUserId?: string;
+    buyerId?: string;
     expiresAt?: Date | null;
   }): Promise<void> {
     const { status } = options;
@@ -128,7 +129,7 @@ describe('GET /inspectors/:id/available-slots (e2e com FakeClock)', () => {
         listingId,
         // Outro comprador: com o do teste, o pedido seguinte esbarraria no
         // APPOINTMENT_DUPLICATE antes de chegar à checagem do horário.
-        buyerId: otherBuyer.id,
+        buyerId: options.buyerId ?? otherBuyer.id,
         sellerId: seller.id,
         inspectorUserId: options.inspectorUserId ?? inspector.id,
         status,
@@ -426,6 +427,27 @@ describe('GET /inspectors/:id/available-slots (e2e com FakeClock)', () => {
             (start) => start !== at(DAY, 9) && start !== at(DAY, 10),
           ),
         ),
+      });
+    });
+
+    it('agendamentos fora da grade (7h30 e 17h30) tiram os horários das 8h e das 17h', async () => {
+      // O POST aceita qualquer horário, então um agendamento pode começar
+      // antes das 8h ou terminar depois das 18h.
+      await insertAppointment({
+        status: 'ACCEPTED',
+        startsAt: at(DAY, 7, 30),
+      });
+      await insertAppointment({
+        status: 'ACCEPTED',
+        startsAt: at(DAY, 17, 30),
+        buyerId: buyer.id,
+      });
+
+      const res = await getSlots(`from=${DAY}&days=1`);
+
+      expect({ status: res.status, slots: res.body.slots }).toEqual({
+        status: 200,
+        slots: slotList(starts(DAY, 9, 16)),
       });
     });
 
