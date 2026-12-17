@@ -39,7 +39,13 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import type { JwtPayload } from '../auth/types/jwt-payload.js';
+import { AvailableSlotsResponseDto } from './dto/available-slots-response.dto.js';
 import { CreateInspectorProfileDto } from './dto/create-inspector-profile.dto.js';
+import {
+  AVAILABLE_SLOTS_QUERY_RULE,
+  ListAvailableSlotsQueryDto,
+} from './dto/list-available-slots-query.dto.js';
+import { InspectorAvailabilityService } from './inspector-availability.service.js';
 import { InspectorResponseDto } from './dto/inspector-response.dto.js';
 import { ListInspectorsQueryDto } from './dto/list-inspectors-query.dto.js';
 import { MyInspectorProfileResponseDto } from './dto/my-inspector-profile-response.dto.js';
@@ -58,7 +64,10 @@ const NOT_INSPECTOR_DESCRIPTION =
 @ApiCommonErrorResponses()
 @Controller('inspectors')
 export class InspectorsController {
-  constructor(private readonly inspectors: InspectorsService) {}
+  constructor(
+    private readonly inspectors: InspectorsService,
+    private readonly availability: InspectorAvailabilityService,
+  ) {}
 
   @Get()
   @ApiOperationId('listInspectors')
@@ -167,6 +176,49 @@ export class InspectorsController {
     @Body() dto: UpdateInspectorProfileDto,
   ): Promise<InspectorResponseDto> {
     return this.inspectors.update(user.sub, dto);
+  }
+
+  // Exige login e não fica em cache: os horários livres revelam, por
+  // exclusão, os ocupados.
+  @Get(':id/available-slots')
+  @ApiOperationId('listInspectorAvailableSlots')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiUuidParam()
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({
+    type: AvailableSlotsResponseDto,
+    description:
+      'Horários livres do avaliador, só os livres e em ordem, na grade de Brasília (segunda a sábado, das 8h às 18h), com a antecedência mínima e o horizonte de 60 dias do pedido. "Livre" vale para o horário e o avaliador: o POST /appointments ainda confere o comprador, o anúncio e o pedido duplicado, e pode recusar um horário desta lista',
+    headers: {
+      'Cache-Control': {
+        description: 'no-store: a resposta não deve ser guardada em cache',
+        schema: { type: 'string' },
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    type: ErrorResponseDto,
+    description: `${INVALID_UUID_DESCRIPTION}; parâmetros inválidos (${AVAILABLE_SLOTS_QUERY_RULE}); INVALID_SCHEDULE quando from está além do horizonte de 60 dias`,
+  })
+  @ApiUnauthorizedResponse({
+    type: ErrorResponseDto,
+    description: UNAUTHORIZED_DESCRIPTION,
+  })
+  @ApiNotFoundResponse({
+    type: ErrorResponseDto,
+    description: 'Avaliador não encontrado (ou ainda não verificado)',
+  })
+  @ApiConflictResponse({
+    type: ErrorResponseDto,
+    description:
+      'Avaliador com preço abaixo do mínimo (INSPECTOR_UNAVAILABLE) ou sem endereço cadastrado (INSPECTOR_ADDRESS_MISSING), os mesmos erros do POST /appointments',
+  })
+  listAvailableSlots(
+    @Param('id', parseIdPipe) id: string,
+    @Query() query: ListAvailableSlotsQueryDto,
+  ): Promise<AvailableSlotsResponseDto> {
+    return this.availability.listAvailableSlots(id, query);
   }
 
   // Fica no fim, depois das rotas `me`: as rotas são registradas na ordem da

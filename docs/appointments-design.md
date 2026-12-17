@@ -441,3 +441,29 @@ Decidido em 2026-12-17. A tela escolhe o avaliador e depois o horário.
 
 - **Primeira versão:** uma grade fixa para todos os avaliadores, de segunda a sábado, das 8h às 18h, com avaliações da duração configurada em `APPOINTMENT_DURATION_MINUTES` (60 minutos em 2026-12-17), menos o que já está ocupado. A grade respeita a antecedência mínima e o horizonte máximo do pedido.
 - **Destino:** cada avaliador define os próprios dias e horários de atendimento. A rota de horários livres é a mesma nos dois casos: só muda de onde ela tira a grade.
+
+### Rota de horários livres (PR #57)
+
+`GET /inspectors/:id/available-slots` (operationId `listInspectorAvailableSlots`). O `:id` é o do perfil, o mesmo do `POST /appointments`.
+
+- **Login e cache:** exige `JwtAuthGuard` e responde com `Cache-Control: no-store`, porque os horários livres revelam, por exclusão, os ocupados. Qualquer usuário logado consulta, inclusive o próprio avaliador: a rota não depende de quem pergunta.
+- **Parâmetros:** `from` (aaaa-mm-dd no horário de Brasília, opcional) e `days` (inteiro de 1 a 14, padrão 7). `from` ausente ou antes do primeiro dia em que o pedido é possível vale esse primeiro dia, e o intervalo inteiro anda com ele (são `days` dias a partir dele). `days` que passa do horizonte corta no último dia possível. `from` depois desse último dia é 400 `INVALID_SCHEDULE`. Uma data que não existe (2026-02-30) é 400 `VALIDATION_FAILED`, com a mensagem do campo em `errors`.
+- **Dias possíveis:** o primeiro e o último são as datas, no fuso da grade, do instante da consulta somado à antecedência mínima e aos 60 dias, e não as datas em UTC.
+- **Resposta:** `{ timeZone, from, to, slots: [{ startsAt, endsAt }] }`. `from` e `to` são o intervalo efetivamente consultado (`to` é o último dia incluído) e os instantes saem em ISO 8601 UTC. Só os livres, em ordem: a resposta não diz quais estão ocupados nem por quê.
+- **Ordem das checagens:** token (401), `id` (400 `INVALID_ID`), parâmetros (400), perfil (404 `INSPECTOR_NOT_FOUND` se não existe ou não é verificado; depois 409 `INSPECTOR_UNAVAILABLE` para o preço abaixo do mínimo e 409 `INSPECTOR_ADDRESS_MISSING` para a falta de endereço, a mesma regra e a mesma ordem do pedido) e horizonte (400 `INVALID_SCHEDULE`). A lista vazia não esconde a causa: o avaliador que não pode receber pedido recebe o mesmo erro do `POST /appointments`.
+- **Mesmas regras do pedido:** a janela (`schedulingWindow` e `schedulingWindowViolation`), a condição de status que ocupa o horário (`slotOccupancyWhere`) e a checagem do perfil (`assertInspectorBookable`) moram em `src/appointments/appointment-slots.ts` e são usadas pelo `POST /appointments` e pela rota. Todo horário devolvido é aceito pelo pedido no mesmo instante, se ninguém o pegar antes. "Livre" vale para o horário e o avaliador: o pedido ainda pode ser recusado por causa do comprador, do anúncio ou de um pedido duplicado.
+- **O que ocupa um horário:** `ACCEPTED` e `PAID` sempre; `AWAITING_PAYMENT` só enquanto o prazo (`expiresAt`) está no futuro. `AWAITING_SELLER`, `REQUESTED` e os estados finais não ocupam. A ocupação é por sobreposição: um agendamento das 9h30 tira os horários das 9h e das 10h, e um das 7h30 tira o das 8h, porque o pedido aceita horários fora da grade (risco 88 do `docs/audit.md`).
+- **Consultas:** duas, com o relógio lido uma vez por requisição. A do perfil (colunas do preço e do endereço) e a dos agendamentos que ocupam (`startsAt` e `endsAt`), por sobreposição com o intervalo, no máximo 14 dias, apoiada no índice `Appointment_inspectorUserId_startsAt_idx`. O plano de execução não foi conferido.
+- **Grade:** `slotsForDay(dia, duração)` em `src/inspectors/inspector-schedule.ts`, uma função pura. Os dias (`SERVICE_WEEKDAYS`, segunda a sábado), as horas (`SERVICE_START_MINUTE` e `SERVICE_END_MINUTE`, 8h às 18h) e o fuso (`SCHEDULE_TIME_ZONE`) são constantes com nome nesse arquivo. Os horários partem das 8h e têm a duração de `APPOINTMENT_DURATION_MINUTES`, e o último termina até as 18h: com 90 minutos, o das 17h sai (terminaria às 18h30).
+- **Fuso:** `src/common/time/zoned-time.ts` converte "8h em Brasília" para UTC com o `Intl`, sem dependência e sem deslocamento fixo no código. Se o horário de verão voltar, a base de fusos do Node dá o deslocamento certo e nada muda. Os testes usam instantes UTC escritos à mão, também de 2018 (horário de verão), e não dependem do fuso da máquina.
+- **Agenda de cada avaliador:** o que muda é só a origem da grade. `slotsForDay` recebe o perfil e lê os dias, as horas e o fuso dele (colunas no `InspectorProfile`), e a resposta já traz o `timeZone` por isso. Com o fuso no perfil, mudam `slotsForDay` e o serviço, que calcula o primeiro e o último dia com `SCHEDULE_TIME_ZONE`. A janela, a ocupação, a checagem do perfil, a rota e o formato da resposta ficam iguais. Enquanto a grade for única, ela vale o horário de Brasília para todos (risco 89 do `docs/audit.md`).
+- **Pedido fora da grade:** o `POST /appointments` não confere a grade (risco 88).
+
+#### Limites conhecidos
+
+- O fim do horário é calculado na grade e no pedido, a partir da mesma duração (`APPOINTMENT_DURATION_MINUTES`); os dois cálculos precisam continuar iguais.
+- Para ver os dias seguintes, o front parte do `to` da resposta mais 1 dia.
+- Depois do último dia possível, a resposta é 400 `INVALID_SCHEDULE`, e a resposta 200 não informa qual é esse último dia.
+- A consulta de ocupação não tem limite inferior em `startsAt` (só `startsAt` antes do fim e `endsAt` depois do começo), e o plano de execução não foi conferido.
+- O custo cresce com uma duração muito curta, porque a grade tem mais horários por dia.
+- Uma conta logada lê os horários livres de qualquer avaliador (risco 90 do `docs/audit.md`).

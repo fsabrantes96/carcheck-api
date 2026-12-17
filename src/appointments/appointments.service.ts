@@ -25,14 +25,17 @@ import {
   expiredData,
   isDue,
 } from './appointment-deadlines.js';
+import {
+  assertInspectorBookable,
+  assertSchedulingWindow,
+  slotOccupancyWhere,
+} from './appointment-slots.js';
 import { APPOINTMENT_INCLUDE } from './appointment.include.js';
 import {
   APPOINTMENT_OPEN_TRIPLET_INDEX,
   EXPIRABLE_STATUSES,
   EXPIRING_SLOT_STATUSES,
-  MAX_ADVANCE_DAYS,
   OPEN_TRIPLET_STATUSES,
-  PERMANENT_SLOT_STATUSES,
 } from './appointments.constants.js';
 import { decide, participantOf } from './appointments.state-machine.js';
 import type {
@@ -49,7 +52,7 @@ import type { AppointmentResponseDto } from './dto/appointment-response.dto.js';
 import type { ListAppointmentsQueryDto } from './dto/list-appointments-query.dto.js';
 import type { PaginatedAppointmentsResponseDto } from './dto/paginated-appointments-response.dto.js';
 import type { CreateAppointmentDto } from './dto/create-appointment.dto.js';
-import { MEETING_PLACE_SELECT, meetingPlaceFrom } from './meeting-place.js';
+import { MEETING_PLACE_SELECT } from './meeting-place.js';
 
 const NOT_FOUND_MESSAGE = 'Agendamento não encontrado';
 const DUPLICATE_MESSAGE =
@@ -90,9 +93,6 @@ type TransitionSnapshot = {
   expiresAt: Date | null;
 };
 
-const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
-
 @Injectable()
 export class AppointmentsService {
   constructor(
@@ -122,7 +122,7 @@ export class AppointmentsService {
         ),
       );
     }
-    this.assertSchedulingWindow(now, startsAt);
+    assertSchedulingWindow(now, startsAt, this.rules.appointmentMinNoticeHours);
     const endsAt = new Date(
       startsAt.getTime() + this.rules.appointmentDurationMinutes * 60_000,
     );
@@ -178,24 +178,10 @@ export class AppointmentsService {
             ),
           );
         }
-        if (inspector.basePriceCents < this.rules.minInspectionPriceCents) {
-          throw new ConflictException(
-            withCode(
-              ErrorCode.INSPECTOR_UNAVAILABLE,
-              'Este avaliador está indisponível no momento',
-            ),
-          );
-        }
-
-        const meetingPlace = meetingPlaceFrom(inspector);
-        if (!meetingPlace) {
-          throw new ConflictException(
-            withCode(
-              ErrorCode.INSPECTOR_ADDRESS_MISSING,
-              'Este avaliador ainda não cadastrou o endereço da avaliação',
-            ),
-          );
-        }
+        const meetingPlace = assertInspectorBookable(
+          inspector,
+          this.rules.minInspectionPriceCents,
+        );
 
         // Pedido duplicado antes do horário: com um pedido em andamento, a
         // resposta é sempre a mesma e não revela a agenda do avaliador. A
@@ -221,13 +207,7 @@ export class AppointmentsService {
             inspectorUserId: inspector.userId,
             startsAt: { lt: endsAt },
             endsAt: { gt: startsAt },
-            OR: [
-              { status: { in: PERMANENT_SLOT_STATUSES } },
-              {
-                status: { in: EXPIRING_SLOT_STATUSES },
-                expiresAt: { gt: now },
-              },
-            ],
+            ...slotOccupancyWhere(now),
           },
           select: { id: true },
         });
@@ -555,28 +535,5 @@ export class AppointmentsService {
       where: { id },
       include: APPOINTMENT_INCLUDE,
     });
-  }
-
-  /** 400 se o início não respeitar a antecedência mínima ou o horizonte de 60 dias. */
-  private assertSchedulingWindow(now: Date, startsAt: Date): void {
-    const minNoticeHours = this.rules.appointmentMinNoticeHours;
-    if (startsAt.getTime() < now.getTime() + minNoticeHours * HOUR_MS) {
-      throw new BadRequestException(
-        withCode(
-          ErrorCode.INVALID_SCHEDULE,
-          minNoticeHours === 0
-            ? 'O horário do agendamento precisa estar no futuro'
-            : `O agendamento precisa de pelo menos ${minNoticeHours} ${minNoticeHours === 1 ? 'hora' : 'horas'} de antecedência`,
-        ),
-      );
-    }
-    if (startsAt.getTime() > now.getTime() + MAX_ADVANCE_DAYS * DAY_MS) {
-      throw new BadRequestException(
-        withCode(
-          ErrorCode.INVALID_SCHEDULE,
-          `O agendamento pode ser feito com no máximo ${MAX_ADVANCE_DAYS} dias de antecedência`,
-        ),
-      );
-    }
   }
 }
