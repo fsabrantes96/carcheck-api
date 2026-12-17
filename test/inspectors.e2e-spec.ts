@@ -6,8 +6,10 @@ import { CITY_MAX_LENGTH } from '../src/common/limits.js';
 import { isPgError } from '../src/common/prisma/prisma-errors.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
+  hoursFromNow,
   inspectorAddressPayload,
   inspectorProfilePayload,
+  listingPayload,
   registerAndLogin,
   VALIDATION_ERROR_KEYS,
   verifiedInspector,
@@ -814,6 +816,75 @@ describe('Inspectors (e2e)', () => {
         '14780',
       ])
         expect(json).not.toContain(hidden);
+    });
+
+    it('a lista e o POST /appointments concordam: quem aparece recebe pedido (201), e quem não aparece recebe a recusa do perfil', async () => {
+      const seller = await registerAndLogin(app, 'vendedor@x.com', 'Vendedor');
+      const buyer = await registerAndLogin(app, 'comprador@x.com', 'Comprador');
+      const listing = await request(app.getHttpServer())
+        .post('/listings')
+        .set('Authorization', `Bearer ${seller.token}`)
+        .send(listingPayload())
+        .expect(201);
+      const complete = await inspector();
+      const noAddress = await inspector();
+      const belowMinimum = await inspector();
+      await prisma.inspectorProfile.update({
+        where: { id: noAddress.profileId },
+        data: {
+          addressStreet: null,
+          addressNumber: null,
+          addressComplement: null,
+          addressNeighborhood: null,
+          addressZipCode: null,
+        },
+      });
+      await prisma.inspectorProfile.update({
+        where: { id: belowMinimum.profileId },
+        data: { basePriceCents: 4999 },
+      });
+      const unverified = (await createProfile().expect(201)).body.id as string;
+      const listed = new Set(idsOf(await list().expect(200)));
+
+      async function outcome(profileId: string) {
+        const res = await request(app.getHttpServer())
+          .post('/appointments')
+          .set('Authorization', `Bearer ${buyer.token}`)
+          .send({
+            listingId: listing.body.id,
+            inspectorProfileId: profileId,
+            startsAt: hoursFromNow(72),
+          });
+        return {
+          listed: listed.has(profileId),
+          status: res.status,
+          code: res.body.code,
+        };
+      }
+
+      expect({
+        complete: await outcome(complete.profileId),
+        noAddress: await outcome(noAddress.profileId),
+        belowMinimum: await outcome(belowMinimum.profileId),
+        unverified: await outcome(unverified),
+      }).toEqual({
+        complete: { listed: true, status: 201 },
+        noAddress: {
+          listed: false,
+          status: 409,
+          code: 'INSPECTOR_ADDRESS_MISSING',
+        },
+        belowMinimum: {
+          listed: false,
+          status: 409,
+          code: 'INSPECTOR_UNAVAILABLE',
+        },
+        unverified: {
+          listed: false,
+          status: 404,
+          code: 'INSPECTOR_NOT_FOUND',
+        },
+      });
     });
 
     it('filtra por cidade sem diferenciar maiúsculas, e o total acompanha', async () => {
