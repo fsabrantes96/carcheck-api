@@ -195,6 +195,20 @@ export class InspectorsService {
     };
   }
 
+  /** Perfil público: o não verificado responde o mesmo 404 do inexistente. */
+  async findOne(id: string): Promise<InspectorResponseDto> {
+    const profile = await this.prisma.inspectorProfile.findFirst({
+      where: { id, verified: true },
+      // Rota pública: do usuário, só o nome sai do banco.
+      include: { user: { select: { name: true } } },
+    });
+    if (!profile)
+      throw new NotFoundException(
+        withCode(ErrorCode.INSPECTOR_NOT_FOUND, 'Avaliador não encontrado'),
+      );
+    return InspectorResponseDto.from(profile);
+  }
+
   /** 400 se o preço base estiver abaixo de MIN_INSPECTION_PRICE_CENTS. */
   private assertMinimumPrice(basePriceCents: number): void {
     const min = this.rules.minInspectionPriceCents;

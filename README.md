@@ -103,7 +103,8 @@ src/
 ## Perfil do avaliador
 
 - O endereço (`address`) é obrigatório no `POST /inspectors/me`. No `PATCH /inspectors/me` ele é opcional, mas vem sempre inteiro e junto com `city` e `state`: os três ou nenhum (senão 400 `VALIDATION_FAILED`).
-- Só o bairro é público (`neighborhood`, em `GET /inspectors`). O endereço completo aparece só para o próprio avaliador, em `GET /inspectors/me`.
+- Só o bairro é público (`neighborhood`, em `GET /inspectors` e `GET /inspectors/:id`). O endereço completo aparece só para o próprio avaliador, em `GET /inspectors/me`.
+- `GET /inspectors/:id` é público e mostra só avaliador verificado; o não verificado responde 404 `INSPECTOR_NOT_FOUND`, como um id que não existe.
 - No `PATCH /inspectors/me`, `null` em qualquer campo do perfil responde 400 (`VALIDATION_FAILED`); dentro do `address`, só `complement` aceita `null`. Campo do perfil ausente não muda.
 - O `serviceRadiusKm` está depreciado: é obrigatório no cadastro, mas não é usado.
 
@@ -160,7 +161,7 @@ Variáveis novas (ver `.env.example`): `PLATFORM_FEE_BPS` (obrigatória), `MIN_I
 - [x] Endereço da avaliação no agendamento (cópia do endereço do avaliador no pedido)
 - [x] Expiração automática dos prazos (job a cada minuto)
 - [x] Contrato de erros (`code` em toda resposta de erro, mensagens em pt-BR, `no-store`)
-- [x] Contrato para o front (operationId explícito, enums nomeados, listagem de avaliadores paginada, `roles` no `/auth/me`)
+- [x] Contrato para o front (operationId explícito, enums nomeados, listagem de avaliadores paginada e detalhe do avaliador, `roles` no `/auth/me`)
 - [ ] Pagamento retido
 - [ ] Laudo e avaliações
 - [ ] Busca por proximidade

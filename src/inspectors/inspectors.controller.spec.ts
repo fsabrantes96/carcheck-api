@@ -1,4 +1,5 @@
 import { GUARDS_METADATA } from '@nestjs/common/constants.js';
+import { attempt } from '../../test/support/attempt.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { ROLES_KEY } from '../auth/roles.decorator.js';
 import { RolesGuard } from '../auth/roles.guard.js';
@@ -6,7 +7,9 @@ import { InspectorsController } from './inspectors.controller.js';
 
 type Handler = (...args: never[]) => unknown;
 
-function handler(name: 'findAll' | 'create' | 'findMine' | 'update'): Handler {
+function handler(
+  name: 'findAll' | 'create' | 'findMine' | 'update' | 'findOne',
+): Handler {
   return InspectorsController.prototype[name] as Handler;
 }
 
@@ -19,6 +22,22 @@ describe('InspectorsController (guards e roles)', () => {
 
   it('GET / (findAll) não exige roles', () => {
     expect(Reflect.getMetadata(ROLES_KEY, handler('findAll'))).toBeUndefined();
+  });
+
+  it('GET :id (findOne) não tem guard', async () => {
+    const result = await attempt<unknown>(() =>
+      Reflect.getMetadata(GUARDS_METADATA, handler('findOne')),
+    );
+
+    expect(result).toEqual({ ok: true, value: undefined });
+  });
+
+  it('GET :id (findOne) não exige roles', async () => {
+    const result = await attempt<unknown>(() =>
+      Reflect.getMetadata(ROLES_KEY, handler('findOne')),
+    );
+
+    expect(result).toEqual({ ok: true, value: undefined });
   });
 
   it('POST me (create) usa só o JwtAuthGuard', () => {
