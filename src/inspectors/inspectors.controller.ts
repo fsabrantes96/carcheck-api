@@ -178,7 +178,7 @@ export class InspectorsController {
   })
   @ApiNotFoundResponse({
     type: ErrorResponseDto,
-    description: 'Avaliador não encontrado',
+    description: 'Avaliador não encontrado (ou ainda não verificado)',
   })
   findOne(@Param('id', parseIdPipe) id: string): Promise<InspectorResponseDto> {
     return this.inspectors.findOne(id);

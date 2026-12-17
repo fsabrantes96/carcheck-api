@@ -659,7 +659,7 @@
             }
           },
           "404": {
-            "description": "Avaliador não encontrado",
+            "description": "Avaliador não encontrado (ou ainda não verificado)",
             "content": {
               "application/json": {
                 "schema": {
