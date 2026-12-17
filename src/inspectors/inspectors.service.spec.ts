@@ -634,7 +634,7 @@ describe('InspectorsService', () => {
       basePriceCents: { gte: rules.minInspectionPriceCents },
     };
     /** Da consulta da lista, do usuário só o nome. */
-    const NAME_ONLY = { user: { select: { name: true } } };
+    const NAME_ONLY = { include: { user: { select: { name: true } } } };
     const RECENT_ORDER = [{ createdAt: 'desc' }, { id: 'desc' }];
     const PRICE_ORDER = [
       { basePriceCents: 'asc' },
