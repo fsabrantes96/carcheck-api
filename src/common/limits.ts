@@ -112,3 +112,8 @@ export const ACCEPTED_BODY_CONTENT_TYPES: readonly string[] = [
   'application/json',
   'application/x-www-form-urlencoded',
 ];
+
+// Horários livres do avaliador (GET /inspectors/:id/available-slots)
+export const AVAILABLE_SLOTS_DAYS_MIN = 1;
+export const AVAILABLE_SLOTS_DAYS_MAX = 14;
+export const AVAILABLE_SLOTS_DAYS_DEFAULT = 7;
