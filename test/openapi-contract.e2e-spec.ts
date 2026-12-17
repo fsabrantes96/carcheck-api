@@ -697,7 +697,7 @@ describe('Contrato OpenAPI (e2e)', () => {
         ERROR_REF,
       ]);
       expect(route?.responses['404']?.description).toBe(
-        'Avaliador não encontrado',
+        'Avaliador não encontrado (ou ainda não verificado)',
       );
       expect(route?.security).toBeUndefined();
     });
