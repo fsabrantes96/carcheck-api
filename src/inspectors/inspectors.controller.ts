@@ -21,7 +21,8 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { ErrorResponseDto } from '../common/dto/error-response.dto.js';
-import { PageQueryDto, PAGINATION_RULE } from '../common/dto/page-query.dto.js';
+import { PAGINATION_RULE } from '../common/dto/page-query.dto.js';
+import { CITY_MAX_LENGTH } from '../common/limits.js';
 import {
   ApiBodyErrorResponses,
   ApiCommonErrorResponses,
@@ -40,6 +41,7 @@ import { RolesGuard } from '../auth/roles.guard.js';
 import type { JwtPayload } from '../auth/types/jwt-payload.js';
 import { CreateInspectorProfileDto } from './dto/create-inspector-profile.dto.js';
 import { InspectorResponseDto } from './dto/inspector-response.dto.js';
+import { ListInspectorsQueryDto } from './dto/list-inspectors-query.dto.js';
 import { MyInspectorProfileResponseDto } from './dto/my-inspector-profile-response.dto.js';
 import { PaginatedInspectorsResponseDto } from './dto/paginated-inspectors-response.dto.js';
 import { UpdateInspectorProfileDto } from './dto/update-inspector-profile.dto.js';
@@ -62,14 +64,15 @@ export class InspectorsController {
   @ApiOperationId('listInspectors')
   @ApiOkResponse({
     type: PaginatedInspectorsResponseDto,
-    description: 'Perfis verificados, paginados',
+    description:
+      'Avaliadores que podem receber pedido (verificados, com endereço e com preço base a partir de MIN_INSPECTION_PRICE_CENTS), paginados',
   })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,
-    description: `Paginação inválida (${PAGINATION_RULE})`,
+    description: `Paginação inválida (${PAGINATION_RULE}), city com mais de ${CITY_MAX_LENGTH} caracteres, state fora das 27 UFs ou sort fora de InspectorSort`,
   })
   findAll(
-    @Query() query: PageQueryDto,
+    @Query() query: ListInspectorsQueryDto,
   ): Promise<PaginatedInspectorsResponseDto> {
     return this.inspectors.findAllVerified(query);
   }

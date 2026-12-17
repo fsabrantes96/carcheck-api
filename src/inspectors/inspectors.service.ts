@@ -5,7 +5,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { PageQueryDto } from '../common/dto/page-query.dto.js';
 import { ErrorCode, withCode } from '../common/errors/error-code.js';
 import {
   isPrismaError,
@@ -16,17 +15,25 @@ import type { BusinessRules } from '../config/business-rules.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateInspectorProfileDto } from './dto/create-inspector-profile.dto.js';
+import type { ListInspectorsQueryDto } from './dto/list-inspectors-query.dto.js';
 import type { InspectorAddressColumns } from './dto/inspector-address-response.dto.js';
 import type { InspectorAddressDto } from './dto/inspector-address.dto.js';
 import { InspectorResponseDto } from './dto/inspector-response.dto.js';
 import { MyInspectorProfileResponseDto } from './dto/my-inspector-profile-response.dto.js';
 import type { PaginatedInspectorsResponseDto } from './dto/paginated-inspectors-response.dto.js';
 import { UpdateInspectorProfileDto } from './dto/update-inspector-profile.dto.js';
+import { InspectorSort } from './inspector-sort.js';
 
 /** Desempate por id: sem ele, perfis com o mesmo createdAt repetem ou somem entre páginas. */
 const STABLE_ORDER: Prisma.InspectorProfileOrderByWithRelationInput[] = [
   { createdAt: 'desc' },
   { id: 'desc' },
+];
+
+/** Menor preço primeiro; o resto repete a ordem padrão, que desempata por id. */
+const PRICE_ORDER: Prisma.InspectorProfileOrderByWithRelationInput[] = [
+  { basePriceCents: 'asc' },
+  ...STABLE_ORDER,
 ];
 
 /** No PATCH, o local da avaliação muda inteiro ou não muda. */
@@ -170,17 +177,34 @@ export class InspectorsService {
     return InspectorResponseDto.from(profile);
   }
 
+  /**
+   * Lista quem pode receber pedido: aplica as condições do perfil que o
+   * POST /appointments exige (verificado, com endereço e com preço base a
+   * partir do mínimo). Ela não sabe quem é o comprador nem qual é o anúncio:
+   * o pedido ainda recusa o avaliador que é o próprio comprador (403) e o que
+   * é o vendedor do anúncio (409 INSPECTOR_UNAVAILABLE).
+   */
   async findAllVerified(
-    query: PageQueryDto,
+    query: ListInspectorsQueryDto,
   ): Promise<PaginatedInspectorsResponseDto> {
-    const { page, limit } = query;
-    const where: Prisma.InspectorProfileWhereInput = { verified: true };
+    const { page, limit, city, state, sort = InspectorSort.RECENT } = query;
+    const where: Prisma.InspectorProfileWhereInput = {
+      verified: true,
+      // O CHECK InspectorProfile_address_chk garante rua, número, bairro e CEP
+      // todos preenchidos ou todos nulos: o bairro basta para saber se há endereço.
+      addressNeighborhood: { not: null },
+      basePriceCents: { gte: this.rules.minInspectionPriceCents },
+      // A mesma comparação do GET /listings; o trim da cidade é só daqui.
+      ...(city && { city: { equals: city, mode: 'insensitive' } }),
+      ...(state && { state: state.toUpperCase() }),
+    };
 
     const [profiles, total] = await this.prisma.$transaction([
       this.prisma.inspectorProfile.findMany({
         where,
-        include: { user: true },
-        orderBy: STABLE_ORDER,
+        // Rota pública: do usuário, só o nome sai do banco.
+        include: { user: { select: { name: true } } },
+        orderBy: sort === InspectorSort.PRICE_ASC ? PRICE_ORDER : STABLE_ORDER,
         skip: (page - 1) * limit,
         take: limit,
       }),

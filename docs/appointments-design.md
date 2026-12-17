@@ -393,6 +393,7 @@ Decidido em 2026-12-11 (PR #51). A PR #51 implementa o endereço no perfil do av
 - **Cópia no pedido (PR #52):** o `POST /appointments` grava no agendamento o endereço (`meetingAddress`, um texto só, como `Rua das Oficinas, 123, Galpão 2, Centro, Barretos - SP, CEP 14780-000`, sem o complemento quando ele é nulo) e o bairro, a cidade e o estado (`meetingArea`), lidos do perfil na mesma transação do pedido. Se o avaliador mudar o perfil, um agendamento feito antes não muda.
 - **Avaliador sem endereço:** não recebe pedido. O `POST /appointments` responde 409 `INSPECTOR_ADDRESS_MISSING` "Este avaliador ainda não cadastrou o endereço da avaliação", depois da checagem de preço e antes da do pedido duplicado (PR #52). O code é próprio, e não o `INSPECTOR_UNAVAILABLE`, para o front poder mostrar uma mensagem específica, porque ele decide pelo code.
 - **Edição do perfil (PR #52):** no `PATCH /inspectors/me`, `city`, `state` e `address` vêm os três ou nenhum; só parte deles responde 400 `VALIDATION_FAILED` ("city, state e address precisam ser enviados juntos"), conferido depois do preço e antes de ler o perfil. Trocar o endereço mantém o `verified`, por decisão de produto (risco 4 do `docs/audit.md`).
+- **Lista de avaliadores (PR #56):** o `GET /inspectors` aplica as condições do perfil que o `POST /appointments` exige: verificado, com endereço e com `basePriceCents` a partir do mínimo das regras de negócio. Ela não sabe quem é o comprador nem qual é o anúncio, então não filtra dois casos: o pedido ainda recusa o avaliador que é o próprio comprador (403) e o que é o vendedor do anúncio (409 `INSPECTOR_UNAVAILABLE`), e o front trata os dois pelo `code`. Aceita `city`, `state` e `sort` (`RECENT`, o padrão, e `PRICE_ASC`). O `GET /inspectors/:id` mostra o verificado mesmo sem endereço.
 
 ### Fluxo do pedido
 
@@ -426,3 +427,17 @@ Ações que cada papel tem em cada estado (`availableActions`):
 ### Ideia futura: a plataforma escolhe o avaliador
 
 No lugar do comprador, a plataforma escolhe entre os avaliadores livres no horário, com peso pela nota, como o Uber distribui as corridas. O motivo é evitar que comprador e avaliador combinem o resultado contra o vendedor. Na versão de teste, a proteção é o vendedor poder recusar o pedido, estar presente e ver o laudo com fotos.
+
+## 12. Tela de pedir avaliação
+
+Decidido em 2026-12-17. A tela escolhe o avaliador e depois o horário.
+
+### Escolha do avaliador
+
+- **Primeira versão:** a tela mostra os avaliadores da cidade do carro (`GET /inspectors?city=…&state=…`), e o comprador pode trocar de cidade.
+- **Destino:** o comprador digita a cidade numa busca e vê os avaliadores dali, com os mais próximos primeiro (busca por proximidade, com PostGIS). Ela entra com parâmetros próprios, sem mudar o sentido de `city` e `state`, que seguem como filtro exato.
+
+### Horários
+
+- **Primeira versão:** uma grade fixa para todos os avaliadores, de segunda a sábado, das 8h às 18h, com avaliações da duração configurada em `APPOINTMENT_DURATION_MINUTES` (60 minutos em 2026-12-17), menos o que já está ocupado. A grade respeita a antecedência mínima e o horizonte máximo do pedido.
+- **Destino:** cada avaliador define os próprios dias e horários de atendimento. A rota de horários livres é a mesma nos dois casos: só muda de onde ela tira a grade.

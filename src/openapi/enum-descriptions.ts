@@ -1,4 +1,5 @@
 import type { OpenAPIObject } from '@nestjs/swagger';
+import { BRAZILIAN_STATE_DESCRIPTION } from '../common/validation/brazilian-state.js';
 
 /**
  * Aviso dos enums de resposta abertos: valores só são acrescentados, nunca
@@ -12,9 +13,10 @@ export const OPEN_ENUM_NOTE =
  * Descrição própria de cada enum nomeado. O @nestjs/swagger copia para o
  * schema do enum a descrição do primeiro campo que o registra (ex.: "Quem
  * encerrou..." do endedBy virava a descrição de AppointmentActor), e a ordem
- * de registro decide qual vence. Aqui a descrição é neutra e fixa; a de cada
- * campo continua no campo. ErrorCode e BrazilianState já têm descrição
- * própria na origem e ficam fora.
+ * de registro decide qual vence (um parâmetro de query, por exemplo, leva a
+ * descrição para o parâmetro e deixa o schema sem ela). Aqui a descrição é
+ * neutra e fixa; a de cada campo continua no campo. ErrorCode já tem
+ * descrição própria na origem e fica fora.
  */
 export const NAMED_ENUM_DESCRIPTIONS: Record<string, string> = {
   AppointmentStatus: `Estado do agendamento. ${OPEN_ENUM_NOTE}`,
@@ -26,6 +28,8 @@ export const NAMED_ENUM_DESCRIPTIONS: Record<string, string> = {
   FuelType: 'Tipo de combustível do veículo.',
   Transmission: 'Tipo de câmbio do veículo.',
   ListingStatus: 'Status do anúncio.',
+  InspectorSort: 'Ordem da lista de avaliadores.',
+  BrazilianState: BRAZILIAN_STATE_DESCRIPTION,
 };
 
 /**

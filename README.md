@@ -104,7 +104,8 @@ src/
 
 - O endereço (`address`) é obrigatório no `POST /inspectors/me`. No `PATCH /inspectors/me` ele é opcional, mas vem sempre inteiro e junto com `city` e `state`: os três ou nenhum (senão 400 `VALIDATION_FAILED`).
 - Só o bairro é público (`neighborhood`, em `GET /inspectors` e `GET /inspectors/:id`). O endereço completo aparece só para o próprio avaliador, em `GET /inspectors/me`.
-- `GET /inspectors/:id` é público e mostra só avaliador verificado; o não verificado responde 404 `INSPECTOR_NOT_FOUND`, como um id que não existe.
+- `GET /inspectors` lista só quem pode receber pedido: verificado, com endereço e com preço base a partir do mínimo. Aceita `city` (texto inteiro, sem diferenciar maiúsculas; o acento conta), `state` e `sort` (`RECENT`, o padrão, ou `PRICE_ASC`, do menor preço para o maior).
+- `GET /inspectors/:id` é público e mostra só avaliador verificado, mesmo sem endereço; o não verificado responde 404 `INSPECTOR_NOT_FOUND`, como um id que não existe.
 - No `PATCH /inspectors/me`, `null` em qualquer campo do perfil responde 400 (`VALIDATION_FAILED`); dentro do `address`, só `complement` aceita `null`. Campo do perfil ausente não muda.
 - O `serviceRadiusKm` está depreciado: é obrigatório no cadastro, mas não é usado.
 

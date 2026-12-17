@@ -166,6 +166,7 @@ const NAMED_ENUMS: Record<string, string[]> = {
   Transmission: Object.values(Transmission),
   ListingStatus: Object.values(ListingStatus),
   Role: Object.values(Role),
+  InspectorSort: ['RECENT', 'PRICE_ASC'],
 };
 
 const enumRef = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -723,6 +724,25 @@ describe('Contrato OpenAPI (e2e)', () => {
       expect(op('get', '/inspectors').responses['400'].description).toContain(
         'page de 1 a 200, limit de 1 a 50',
       );
+    });
+
+    it('GET /inspectors documenta city, state e sort, com sort apontando para o enum InspectorSort', () => {
+      const param = (name: string) =>
+        op('get', '/inspectors').parameters?.find(
+          (p) => p.name === name && p.in === 'query',
+        );
+
+      expect(param('city')?.schema).toMatchObject({
+        type: 'string',
+        maxLength: 100,
+      });
+      expect(param('state')?.schema).toMatchObject({
+        allOf: [enumRef('BrazilianState')],
+      });
+      expect(param('sort')?.schema).toMatchObject({
+        allOf: [enumRef('InspectorSort')],
+        default: 'RECENT',
+      });
     });
 
     it('GET /auth/me responde CurrentUserResponseDto, com roles obrigatório como array de Role', () => {

@@ -37,6 +37,9 @@ export const BRAZILIAN_STATES = [
 
 export type BrazilianState = (typeof BRAZILIAN_STATES)[number];
 
+/** Descrição do schema BrazilianState e dos campos de resposta com a UF. */
+export const BRAZILIAN_STATE_DESCRIPTION = 'Sigla da UF (uma das 27)';
+
 /**
  * Schema reutilizável no OpenAPI (components.schemas.BrazilianState): o
  * front recebe um único tipo para todos os campos de UF.
@@ -45,7 +48,7 @@ const SWAGGER = {
   enum: BRAZILIAN_STATES,
   enumName: 'BrazilianState',
   example: 'SP',
-  description: 'Sigla da UF (uma das 27)',
+  description: BRAZILIAN_STATE_DESCRIPTION,
   minLength: STATE_LENGTH,
   maxLength: STATE_LENGTH,
 };
