@@ -272,11 +272,52 @@
               "default": 20,
               "type": "integer"
             }
+          },
+          {
+            "name": "city",
+            "required": false,
+            "in": "query",
+            "description": "Cidade do avaliador. Compara o texto inteiro, sem diferenciar maiúsculas, e o acento conta (\"Sao Paulo\" não acha \"São Paulo\"). Os espaços das pontas são ignorados, e um valor só com espaços não filtra",
+            "schema": {
+              "maxLength": 100,
+              "example": "Barretos",
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "description": "Sigla da UF (uma das 27). Espaços nas pontas e minúsculas são normalizados (\"sp\" vira \"SP\")",
+            "schema": {
+              "minLength": 2,
+              "maxLength": 2,
+              "example": "SP",
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/BrazilianState"
+                }
+              ]
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "Ordem da lista: RECENT traz os perfis mais recentes primeiro; PRICE_ASC, o menor preço base primeiro",
+            "schema": {
+              "default": "RECENT",
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/InspectorSort"
+                }
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Perfis verificados, paginados",
+            "description": "Avaliadores que podem receber pedido (verificados, com endereço e com preço base a partir de MIN_INSPECTION_PRICE_CENTS), paginados",
             "content": {
               "application/json": {
                 "schema": {
@@ -286,7 +327,7 @@
             }
           },
           "400": {
-            "description": "Paginação inválida (page de 1 a 200, limit de 1 a 50)",
+            "description": "Paginação inválida (page de 1 a 200, limit de 1 a 50), city com mais de 100 caracteres, state fora das 27 UFs ou sort fora de InspectorSort",
             "content": {
               "application/json": {
                 "schema": {
@@ -2748,19 +2789,6 @@
           "roles"
         ]
       },
-      "Specialty": {
-        "type": "string",
-        "enum": [
-          "ENGINE",
-          "TRANSMISSION",
-          "SUSPENSION",
-          "BRAKES",
-          "ELECTRICAL",
-          "BODYWORK",
-          "AIR_CONDITIONING"
-        ],
-        "description": "Especialidade do avaliador."
-      },
       "BrazilianState": {
         "type": "string",
         "enum": [
@@ -2793,6 +2821,27 @@
           "TO"
         ],
         "description": "Sigla da UF (uma das 27)"
+      },
+      "InspectorSort": {
+        "type": "string",
+        "enum": [
+          "RECENT",
+          "PRICE_ASC"
+        ],
+        "description": "Ordem da lista de avaliadores."
+      },
+      "Specialty": {
+        "type": "string",
+        "enum": [
+          "ENGINE",
+          "TRANSMISSION",
+          "SUSPENSION",
+          "BRAKES",
+          "ELECTRICAL",
+          "BODYWORK",
+          "AIR_CONDITIONING"
+        ],
+        "description": "Especialidade do avaliador."
       },
       "InspectorResponseDto": {
         "type": "object",

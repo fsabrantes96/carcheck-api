@@ -14,6 +14,7 @@ import { BUSINESS_RULES } from '../config/business-rules.js';
 import type { BusinessRules } from '../config/business-rules.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { InspectorSort } from './inspector-sort.js';
 import { CreateInspectorProfileDto } from './dto/create-inspector-profile.dto.js';
 import type { ListInspectorsQueryDto } from './dto/list-inspectors-query.dto.js';
 import type { InspectorAddressColumns } from './dto/inspector-address-response.dto.js';
@@ -27,6 +28,12 @@ import { UpdateInspectorProfileDto } from './dto/update-inspector-profile.dto.js
 const STABLE_ORDER: Prisma.InspectorProfileOrderByWithRelationInput[] = [
   { createdAt: 'desc' },
   { id: 'desc' },
+];
+
+/** Menor preço primeiro; o resto repete a ordem padrão, que desempata por id. */
+const PRICE_ORDER: Prisma.InspectorProfileOrderByWithRelationInput[] = [
+  { basePriceCents: 'asc' },
+  ...STABLE_ORDER,
 ];
 
 /** No PATCH, o local da avaliação muda inteiro ou não muda. */
@@ -170,17 +177,32 @@ export class InspectorsService {
     return InspectorResponseDto.from(profile);
   }
 
+  /**
+   * Lista quem pode receber pedido: verificado, com endereço e com preço base
+   * a partir do mínimo. É o que o POST /appointments aceita, para o comprador
+   * não escolher um avaliador que ele recusaria.
+   */
   async findAllVerified(
     query: ListInspectorsQueryDto,
   ): Promise<PaginatedInspectorsResponseDto> {
-    const { page, limit } = query;
-    const where: Prisma.InspectorProfileWhereInput = { verified: true };
+    const { page, limit, city, state, sort = InspectorSort.RECENT } = query;
+    const where: Prisma.InspectorProfileWhereInput = {
+      verified: true,
+      // O CHECK InspectorProfile_address_chk garante rua, número, bairro e CEP
+      // todos preenchidos ou todos nulos: o bairro basta para saber se há endereço.
+      addressNeighborhood: { not: null },
+      basePriceCents: { gte: this.rules.minInspectionPriceCents },
+      // Os mesmos filtros do GET /listings.
+      ...(city && { city: { equals: city, mode: 'insensitive' } }),
+      ...(state && { state: state.toUpperCase() }),
+    };
 
     const [profiles, total] = await this.prisma.$transaction([
       this.prisma.inspectorProfile.findMany({
         where,
-        include: { user: true },
-        orderBy: STABLE_ORDER,
+        // Rota pública: do usuário, só o nome sai do banco.
+        include: { user: { select: { name: true } } },
+        orderBy: sort === InspectorSort.PRICE_ASC ? PRICE_ORDER : STABLE_ORDER,
         skip: (page - 1) * limit,
         take: limit,
       }),
