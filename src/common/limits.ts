@@ -99,6 +99,9 @@ export const PAGE_MAX = Math.floor(MAX_SKIPPED_ROWS / PAGE_LIMIT_MAX);
 /** Teto de GET /appointments (lista do próprio usuário), mantido desde o risco 49. */
 export const APPOINTMENTS_PAGE_MAX = 10_000;
 
+/** Tamanho máximo de startsFrom e startsBefore: aaaa-mm-ddThh:mm:ss.sss±hh:mm. */
+export const APPOINTMENTS_DATE_TIME_MAX_LENGTH = 29;
+
 // Corpo da requisição
 /** Padrão do body-parser do Express, configurado de forma explícita. */
 export const BODY_SIZE_LIMIT = '100kb';

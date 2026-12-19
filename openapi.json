@@ -1967,6 +1967,46 @@
             }
           },
           {
+            "name": "startsFrom",
+            "required": false,
+            "in": "query",
+            "description": "Só os agendamentos que começam (startsAt) neste instante ou depois. Data e hora com fuso: aaaa-mm-ddThh:mm:ss (.sss opcional), terminada em Z ou ±hh:mm, com ano de 1900 a 2099. Na URL, o + do fuso vai codificado como %2B (sem isso vira espaço e responde 400)",
+            "schema": {
+              "maxLength": 29,
+              "format": "date-time",
+              "pattern": "^(19|20)\\d{2}-\\d{2}-\\d{2}T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(\\.\\d{3})?(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d)$",
+              "example": "2026-12-21T00:00:00-03:00",
+              "type": "string"
+            }
+          },
+          {
+            "name": "startsBefore",
+            "required": false,
+            "in": "query",
+            "description": "Só os agendamentos que começam (startsAt) antes deste instante. Com startsFrom, precisa ser posterior a ele. Data e hora com fuso: aaaa-mm-ddThh:mm:ss (.sss opcional), terminada em Z ou ±hh:mm, com ano de 1900 a 2099. Na URL, o + do fuso vai codificado como %2B (sem isso vira espaço e responde 400)",
+            "schema": {
+              "maxLength": 29,
+              "format": "date-time",
+              "pattern": "^(19|20)\\d{2}-\\d{2}-\\d{2}T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(\\.\\d{3})?(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d)$",
+              "example": "2026-12-21T00:00:00-03:00",
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "Ordem da lista: RECENT traz os pedidos criados mais recentemente primeiro; STARTS_AT_ASC ordena pelo horário da avaliação (startsAt), do mais cedo ao mais tarde",
+            "schema": {
+              "default": "RECENT",
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/AppointmentSort"
+                }
+              ]
+            }
+          },
+          {
             "name": "page",
             "required": false,
             "in": "query",
@@ -2009,7 +2049,7 @@
             }
           },
           "400": {
-            "description": "Filtros inválidos (as, status, page, limit <= 50)",
+            "description": "Filtros inválidos (lista em errors): as, status, page, limit <= 50, sort, startsFrom e startsBefore (data e hora com fuso, ano de 1900 a 2099) ou startsFrom que não é anterior a startsBefore",
             "content": {
               "application/json": {
                 "schema": {
@@ -4306,6 +4346,14 @@
           "INSPECTOR"
         ],
         "description": "Papel de um usuário num agendamento."
+      },
+      "AppointmentSort": {
+        "type": "string",
+        "enum": [
+          "RECENT",
+          "STARTS_AT_ASC"
+        ],
+        "description": "Ordem da lista de agendamentos."
       },
       "PaginatedAppointmentsResponseDto": {
         "type": "object",

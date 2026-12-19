@@ -126,7 +126,8 @@ export class AppointmentsController {
   })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,
-    description: 'Filtros inválidos (as, status, page, limit <= 50)',
+    description:
+      'Filtros inválidos (lista em errors): as, status, page, limit <= 50, sort, startsFrom e startsBefore (data e hora com fuso, ano de 1900 a 2099) ou startsFrom que não é anterior a startsBefore',
   })
   list(
     @CurrentUser() user: JwtPayload,

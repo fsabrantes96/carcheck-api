@@ -19,6 +19,7 @@ import type {
   Prisma,
 } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { AppointmentSort } from './appointment-sort.js';
 import {
   deadlineFor,
   dueWhere,
@@ -57,6 +58,17 @@ import { MEETING_PLACE_SELECT } from './meeting-place.js';
 const NOT_FOUND_MESSAGE = 'Agendamento não encontrado';
 const DUPLICATE_MESSAGE =
   'Você já tem um agendamento em andamento para este anúncio com este avaliador';
+
+const PERIOD_ORDER_MESSAGE = 'startsFrom precisa ser anterior a startsBefore';
+
+/** Ordens de GET /appointments, sempre com o id como desempate. */
+const LIST_ORDER: Record<
+  AppointmentSort,
+  Prisma.AppointmentOrderByWithRelationInput[]
+> = {
+  RECENT: [{ createdAt: 'desc' }, { id: 'desc' }],
+  STARTS_AT_ASC: [{ startsAt: 'asc' }, { id: 'asc' }],
+};
 
 /** Campo do agendamento que guarda o usuário de cada papel. */
 const PARTICIPANT_FIELD: Record<
@@ -263,14 +275,24 @@ export class AppointmentsService {
   /**
    * Agendamentos em que o usuário participa (ou só num papel, com `as`).
    * O filtro do usuário está sempre no where; cada item sai no formato do
-   * papel dele naquele agendamento. Ordem estável: mais recentes primeiro,
-   * com o id como desempate.
+   * papel dele naquele agendamento. O período (startsFrom inclusive,
+   * startsBefore exclusive) filtra o startsAt. Ordem estável nas duas opções
+   * de sort, com o id como desempate.
    */
   async list(
     userId: string,
     query: ListAppointmentsQueryDto,
   ): Promise<PaginatedAppointmentsResponseDto> {
-    const { as, status, page, limit } = query;
+    const { as, status, page, limit, sort = AppointmentSort.RECENT } = query;
+    const from = query.startsFrom ? new Date(query.startsFrom) : undefined;
+    const before = query.startsBefore
+      ? new Date(query.startsBefore)
+      : undefined;
+    // Regra entre dois campos: a lista imita o ValidationPipe, e o filtro
+    // global a responde como 400 VALIDATION_FAILED. Compara instantes.
+    if (from && before && from >= before) {
+      throw new BadRequestException([PERIOD_ORDER_MESSAGE]);
+    }
     const where: Prisma.AppointmentWhereInput = {
       ...(as
         ? { [PARTICIPANT_FIELD[as]]: userId }
@@ -282,13 +304,14 @@ export class AppointmentsService {
             ],
           }),
       ...(status && { status }),
+      ...((from || before) && { startsAt: { gte: from, lt: before } }),
     };
 
     const [appointments, total] = await this.prisma.$transaction([
       this.prisma.appointment.findMany({
         where,
         include: APPOINTMENT_INCLUDE,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: LIST_ORDER[sort],
         skip: (page - 1) * limit,
         take: limit,
       }),
