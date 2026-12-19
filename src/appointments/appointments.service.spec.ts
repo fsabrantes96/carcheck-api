@@ -655,6 +655,119 @@ describe('AppointmentsService.list e findOne', () => {
       expect(result.items[2]).toBeInstanceOf(InspectorAppointmentResponseDto);
       expect(result).toMatchObject({ total: 3, page: 1, limit: 20 });
     });
+
+    const FROM = '2030-03-11T00:00:00-03:00';
+    const BEFORE = '2030-03-12T00:00:00-03:00';
+    const PARTICIPANT_OR = [
+      { buyerId: 'u1' },
+      { sellerId: 'u1' },
+      { inspectorUserId: 'u1' },
+    ];
+
+    it('com startsFrom, filtra startsAt a partir do instante, inclusive', async () => {
+      await service.list('u1', Object.assign(query(), { startsFrom: FROM }));
+
+      expect(findManyArgs().where).toEqual({
+        OR: PARTICIPANT_OR,
+        startsAt: { gte: new Date('2030-03-11T03:00:00.000Z') },
+      });
+    });
+
+    it('com startsBefore, filtra startsAt antes do instante, exclusive', async () => {
+      await service.list(
+        'u1',
+        Object.assign(query(), { startsBefore: BEFORE }),
+      );
+
+      expect(findManyArgs().where).toEqual({
+        OR: PARTICIPANT_OR,
+        startsAt: { lt: new Date('2030-03-12T03:00:00.000Z') },
+      });
+    });
+
+    it('combina o período com as e status, no findMany e no count', async () => {
+      await service.list(
+        'u1',
+        Object.assign(query({ as: 'INSPECTOR', status: 'ACCEPTED' }), {
+          startsFrom: FROM,
+          startsBefore: BEFORE,
+        }),
+      );
+
+      const where = {
+        inspectorUserId: 'u1',
+        status: 'ACCEPTED',
+        startsAt: {
+          gte: new Date('2030-03-11T03:00:00.000Z'),
+          lt: new Date('2030-03-12T03:00:00.000Z'),
+        },
+      };
+      expect(findManyArgs().where).toEqual(where);
+      expect(prisma.appointment.count).toHaveBeenCalledWith({ where });
+    });
+
+    it('com sort=STARTS_AT_ASC, ordena por startsAt e desempata pelo id, sem mudar a paginação', async () => {
+      await service.list(
+        'u1',
+        Object.assign(query({ page: 3, limit: 10 }), { sort: 'STARTS_AT_ASC' }),
+      );
+
+      expect(findManyArgs()).toMatchObject({
+        skip: 20,
+        take: 10,
+        orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+      });
+    });
+
+    it.each([
+      ['iguais', FROM, FROM],
+      [
+        'o mesmo instante em fusos diferentes',
+        FROM,
+        '2030-03-11T03:00:00.000Z',
+      ],
+      ['invertidos', BEFORE, FROM],
+      [
+        'invertidos no instante, mas não no texto',
+        '2030-03-11T10:00:00-03:00',
+        '2030-03-11T12:00:00Z',
+      ],
+    ])(
+      '400 sem consultar o banco quando startsFrom e startsBefore são %s',
+      async (_case, startsFrom, startsBefore) => {
+        const result = await attempt(() =>
+          service.list(
+            'u1',
+            Object.assign(query(), { startsFrom, startsBefore }),
+          ),
+        );
+
+        const error = result.ok ? null : result.error;
+        expect(error).toBeInstanceOf(BadRequestException);
+        expect((error as BadRequestException).getResponse()).toMatchObject({
+          message: ['startsFrom precisa ser anterior a startsBefore'],
+        });
+        expect(prisma.appointment.findMany).not.toHaveBeenCalled();
+        expect(prisma.appointment.count).not.toHaveBeenCalled();
+      },
+    );
+
+    it('compara por instante: aceita um período cujo texto parece invertido', async () => {
+      await service.list(
+        'u1',
+        Object.assign(query(), {
+          startsFrom: '2030-03-11T12:00:00Z',
+          startsBefore: '2030-03-11T10:00:00-03:00',
+        }),
+      );
+
+      expect(findManyArgs().where).toMatchObject({
+        startsAt: {
+          gte: new Date('2030-03-11T12:00:00.000Z'),
+          lt: new Date('2030-03-11T13:00:00.000Z'),
+        },
+      });
+    });
   });
 
   describe('findOne', () => {

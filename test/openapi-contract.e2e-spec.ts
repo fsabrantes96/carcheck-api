@@ -168,6 +168,7 @@ const NAMED_ENUMS: Record<string, string[]> = {
   ListingStatus: Object.values(ListingStatus),
   Role: Object.values(Role),
   InspectorSort: ['RECENT', 'PRICE_ASC'],
+  AppointmentSort: ['RECENT', 'STARTS_AT_ASC'],
 };
 
 const enumRef = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -435,6 +436,46 @@ describe('Contrato OpenAPI (e2e)', () => {
         expect(param?.schema).toEqual(enumRef(enumName));
       },
     );
+
+    const appointmentsParam = (name: string) =>
+      op('get', '/appointments').parameters?.find(
+        (p) => p.name === name && p.in === 'query',
+      ) as (Param & { description?: string }) | undefined;
+
+    it('o parâmetro sort de GET /appointments referencia AppointmentSort, com RECENT de padrão', () => {
+      expect(appointmentsParam('sort')?.schema ?? {}).toMatchObject({
+        allOf: [enumRef('AppointmentSort')],
+        default: 'RECENT',
+      });
+    });
+
+    it('o enum AppointmentSort tem descrição própria e neutra', () => {
+      expect(doc.components.schemas.AppointmentSort?.description).toBe(
+        'Ordem da lista de agendamentos.',
+      );
+    });
+
+    it.each(['startsFrom', 'startsBefore'])(
+      'o parâmetro %s de GET /appointments é date-time, com tamanho máximo, formato fechado e o aviso de codificar o + do fuso',
+      (name) => {
+        const param = appointmentsParam(name);
+
+        expect(param?.schema ?? {}).toMatchObject({
+          type: 'string',
+          format: 'date-time',
+          maxLength: 29,
+          pattern: expect.any(String),
+        });
+        expect(param?.description ?? '').toContain('%2B');
+      },
+    );
+
+    it('o 400 de GET /appointments cita startsFrom, startsBefore e sort', () => {
+      const { description } = op('get', '/appointments').responses['400'];
+
+      for (const name of ['startsFrom', 'startsBefore', 'sort'])
+        expect(description).toContain(name);
+    });
 
     it.each([
       'BuyerAppointmentResponseDto',

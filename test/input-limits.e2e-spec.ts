@@ -387,6 +387,8 @@ describe('Limites de entrada (e2e)', () => {
     it.each([
       ['page', { minimum: 1, maximum: 10000 }],
       ['limit', { minimum: 1, maximum: 50 }],
+      ['startsFrom', { maxLength: 29 }],
+      ['startsBefore', { maxLength: 29 }],
     ] as const)(
       'o parâmetro %s de GET /appointments tem %o',
       (name, expected) => {

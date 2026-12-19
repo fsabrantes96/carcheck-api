@@ -810,6 +810,284 @@ describe('Appointments (e2e)', () => {
         expect(res.body).toMatchObject({ items: [], page: 10000 });
       });
     });
+
+    describe('GET /appointments (período e ordem)', () => {
+      /** 00:00 de 11/03 e de 12/03 em Brasília. */
+      const DAY_START = '2030-03-11T00:00:00-03:00';
+      const DAY_END = '2030-03-12T00:00:00-03:00';
+      const FORMAT_RULE =
+        'precisa estar no formato aaaa-mm-ddThh:mm:ss (.sss opcional) com fuso Z ou ±hh:mm, com ano de 1900 a 2099';
+      const ORDER_MESSAGE = 'startsFrom precisa ser anterior a startsBefore';
+
+      /**
+       * Quatro ACCEPTED do avaliador, gravados direto no banco para fixar
+       * startsAt e createdAt: a é do dia 10, b começa às 00:00 do dia 11, c é
+       * do dia 11 e d começa às 00:00 do dia 12. Pelo createdAt (padrão), a
+       * ordem é b, a, d, c.
+       */
+      let a: string;
+      let b: string;
+      let c: string;
+      let d: string;
+
+      async function seed(data: {
+        startsAt: string;
+        createdAt?: string;
+        id?: string;
+        status?: 'ACCEPTED' | 'CANCELLED';
+        buyerId?: string;
+        inspectorUserId?: string;
+      }): Promise<string> {
+        const startsAt = new Date(data.startsAt);
+        const status = data.status ?? 'ACCEPTED';
+        const row = await prisma.appointment.create({
+          data: {
+            id: data.id,
+            listingId: await createListing(),
+            buyerId: data.buyerId ?? buyer.id,
+            sellerId: seller.id,
+            inspectorUserId: data.inspectorUserId ?? inspector.id,
+            status,
+            endedBy: status === 'CANCELLED' ? 'BUYER' : null,
+            startsAt,
+            endsAt: new Date(startsAt.getTime() + 3_600_000),
+            createdAt: new Date(data.createdAt ?? '2029-01-01T00:00:00Z'),
+            priceCents: 15000,
+            platformFeeBps: 1000,
+            platformFeeCents: 1500,
+            inspectorPayoutCents: 13500,
+          },
+        });
+        return row.id;
+      }
+
+      beforeEach(async () => {
+        a = await seed({
+          startsAt: '2030-03-10T12:00:00Z',
+          createdAt: '2029-01-03T00:00:00Z',
+        });
+        b = await seed({
+          startsAt: '2030-03-11T03:00:00Z',
+          createdAt: '2029-01-04T00:00:00Z',
+        });
+        c = await seed({
+          startsAt: '2030-03-11T12:00:00Z',
+          createdAt: '2029-01-01T00:00:00Z',
+        });
+        d = await seed({
+          startsAt: '2030-03-12T03:00:00Z',
+          createdAt: '2029-01-02T00:00:00Z',
+        });
+      });
+
+      /** Status, ids na ordem da resposta e total, para comparar de uma vez. */
+      async function pageOf(
+        query: Record<string, string | number>,
+        user: TestUser = inspector,
+        url = '/appointments',
+      ) {
+        const res = await request(app.getHttpServer())
+          .get(url)
+          .query(query)
+          .set(auth(user));
+        const body = res.body as { items?: { id: string }[]; total?: number };
+        return {
+          status: res.status,
+          ids: body.items?.map((item) => item.id),
+          total: body.total,
+        };
+      }
+
+      const ok = (ids: string[], total = ids.length) => ({
+        status: 200,
+        ids,
+        total,
+      });
+
+      async function errorOf(query: Record<string, string>) {
+        const res = await request(app.getHttpServer())
+          .get('/appointments')
+          .query(query)
+          .set(auth(inspector));
+        const body = res.body as { code?: string; errors?: string[] };
+        return { status: res.status, code: body.code, errors: body.errors };
+      }
+
+      const invalid = (...errors: string[]) => ({
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        errors,
+      });
+
+      it('sem os parâmetros novos, mantém a ordem por createdAt, o total e a paginação', async () => {
+        const res = await request(app.getHttpServer())
+          .get('/appointments')
+          .set(auth(inspector))
+          .expect(200);
+
+        expect(res.body).toMatchObject({ total: 4, page: 1, limit: 20 });
+        expect((res.body.items as { id: string }[]).map((i) => i.id)).toEqual([
+          b,
+          a,
+          d,
+          c,
+        ]);
+      });
+
+      it('sort=RECENT dá a ordem padrão', async () => {
+        expect(await pageOf({ sort: 'RECENT' })).toEqual(ok([b, a, d, c]));
+      });
+
+      it('só startsFrom: traz do instante em diante, inclusive', async () => {
+        expect(await pageOf({ startsFrom: DAY_START })).toEqual(ok([b, d, c]));
+      });
+
+      it('só startsBefore: traz antes do instante, exclusive', async () => {
+        expect(await pageOf({ startsBefore: DAY_START })).toEqual(ok([a]));
+      });
+
+      it('startsFrom e startsBefore: traz só o período', async () => {
+        expect(
+          await pageOf({ startsFrom: DAY_START, startsBefore: DAY_END }),
+        ).toEqual(ok([b, c]));
+      });
+
+      it('a agenda: as=INSPECTOR, status=ACCEPTED, período e STARTS_AT_ASC', async () => {
+        await seed({
+          startsAt: '2030-03-11T15:00:00Z',
+          status: 'CANCELLED',
+        });
+        const otherInspector = await verifiedInspector(
+          app,
+          'outro.avaliador@x.com',
+          'Otávio Avaliador',
+        );
+        // O avaliador como comprador: fica fora de as=INSPECTOR.
+        await seed({
+          startsAt: '2030-03-11T16:00:00Z',
+          buyerId: inspector.id,
+          inspectorUserId: otherInspector.id,
+        });
+
+        expect(
+          await pageOf({
+            as: 'INSPECTOR',
+            status: 'ACCEPTED',
+            startsFrom: DAY_START,
+            startsBefore: DAY_END,
+            sort: 'STARTS_AT_ASC',
+          }),
+        ).toEqual(ok([b, c]));
+      });
+
+      it('STARTS_AT_ASC pagina em sequência: a página 2 continua de onde a 1 parou', async () => {
+        const query = { sort: 'STARTS_AT_ASC', limit: 3 };
+
+        expect([
+          await pageOf({ ...query, page: 1 }),
+          await pageOf({ ...query, page: 2 }),
+        ]).toEqual([ok([a, b, c], 4), ok([d], 4)]);
+      });
+
+      it('STARTS_AT_ASC desempata o mesmo horário pelo id', async () => {
+        const first = '00000000-0000-4000-8000-000000000001';
+        const second = '00000000-0000-4000-8000-000000000002';
+        const startsAt = '2030-04-01T12:00:00Z';
+        await seed({ id: second, startsAt, status: 'CANCELLED' });
+        await seed({ id: first, startsAt, status: 'CANCELLED' });
+        const query = {
+          sort: 'STARTS_AT_ASC',
+          startsFrom: '2030-04-01T00:00:00Z',
+          limit: 1,
+        };
+
+        expect([
+          await pageOf({ ...query, page: 1 }),
+          await pageOf({ ...query, page: 2 }),
+        ]).toEqual([ok([first], 2), ok([second], 2)]);
+      });
+
+      it('aceita o fuso +03:00 codificado como %2B03:00', async () => {
+        expect(
+          await pageOf(
+            {},
+            inspector,
+            '/appointments?startsFrom=2030-03-11T06:00:00%2B03:00',
+          ),
+        ).toEqual(ok([b, d, c]));
+      });
+
+      it('o mesmo instante escrito com -03:00 e com Z dá o mesmo resultado', async () => {
+        expect([
+          await pageOf({ startsFrom: DAY_START }),
+          await pageOf({ startsFrom: '2030-03-11T03:00:00Z' }),
+        ]).toEqual([ok([b, d, c]), ok([b, d, c])]);
+      });
+
+      it('aceita o último ano do formato (2099-12-31T23:59:59-03:00) nos dois parâmetros', async () => {
+        const last = '2099-12-31T23:59:59-03:00';
+
+        expect([
+          await pageOf({ startsBefore: last }),
+          await pageOf({ startsFrom: last }),
+        ]).toEqual([ok([b, a, d, c]), ok([])]);
+      });
+
+      it.each([
+        ['startsFrom', 'ano 1899', '1899-12-31T23:59:59Z'],
+        ['startsFrom', 'ano 2100', '2100-01-01T00:00:00Z'],
+        ['startsBefore', 'ano 1899', '1899-12-31T23:59:59Z'],
+        ['startsBefore', 'ano 2100', '2100-01-01T00:00:00Z'],
+        ['startsFrom', 'data sem fuso', '2030-03-11T00:00:00'],
+        ['startsBefore', 'data sem fuso', '2030-03-11T00:00:00'],
+      ])('400 em %s com %s', async (param, _case, value) => {
+        expect(await errorOf({ [param]: value })).toEqual(
+          invalid(`${param} ${FORMAT_RULE}`),
+        );
+      });
+
+      it.each(['startsFrom', 'startsBefore'])(
+        '400 em %s com uma data que não existe',
+        async (param) => {
+          expect(await errorOf({ [param]: '2030-02-30T00:00:00Z' })).toEqual(
+            invalid(`${param} precisa ser uma data que existe`),
+          );
+        },
+      );
+
+      it.each(['startsFrom', 'startsBefore'])(
+        '400 em %s com um texto qualquer',
+        async (param) => {
+          const error = await errorOf({ [param]: 'amanhã' });
+
+          expect(error).toMatchObject({
+            status: 400,
+            code: 'VALIDATION_FAILED',
+          });
+          expect(error.errors).toContain(`${param} ${FORMAT_RULE}`);
+        },
+      );
+
+      it('400 com sort desconhecido', async () => {
+        expect(await errorOf({ sort: 'PRICE_ASC' })).toEqual(
+          invalid(
+            'sort must be one of the following values: RECENT, STARTS_AT_ASC',
+          ),
+        );
+      });
+
+      it.each([
+        ['iguais', DAY_START, DAY_START],
+        ['invertidos', DAY_END, DAY_START],
+      ])(
+        '400 quando startsFrom e startsBefore são %s',
+        async (_case, startsFrom, startsBefore) => {
+          expect(await errorOf({ startsFrom, startsBefore })).toEqual(
+            invalid(ORDER_MESSAGE),
+          );
+        },
+      );
+    });
   });
 
   describe('local da avaliação nas respostas', () => {
