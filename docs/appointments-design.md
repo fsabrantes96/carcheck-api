@@ -280,7 +280,12 @@ O vendedor vê o pedido desde `AWAITING_SELLER`.
 - **Intervalo:** `startsFrom` que não é anterior a `startsBefore`, comparados como instantes (datas iguais inclusive), é 400 `VALIDATION_FAILED` ("startsFrom precisa ser anterior a startsBefore"), sem consultar o banco.
 - **Ordem (`sort`, enum `AppointmentSort`):** `RECENT`, o padrão (`createdAt desc, id desc`), e `STARTS_AT_ASC` (`startsAt asc, id asc`). Sem os parâmetros novos, a resposta é a mesma de antes.
 - **Combinação:** os filtros se somam a `as`, `status`, `page` e `limit`, e o `total` conta só o que passou por eles. O filtro do usuário continua sempre no `where`.
-- **Índices:** sem migration. A agenda usa o `(inspectorUserId, startsAt)`; com `as=BUYER`, `as=SELLER` ou sem `as`, o período e a ordem são aplicados sobre as linhas do próprio usuário. O plano de execução não foi conferido.
+- **Índices:** sem migration. O índice `(inspectorUserId, startsAt)` existe e serviria à consulta da agenda; com `as=BUYER`, `as=SELLER` ou sem `as`, o período e a ordem são aplicados sobre as linhas do próprio usuário. O plano de execução não foi conferido.
+
+#### Limites conhecidos
+
+- A paginação é por deslocamento: se agendamentos forem criados ou mudarem de estado entre uma página e a seguinte, um item pode ser pulado ou repetido.
+- O filtro é pelo início (`startsAt`): `startsFrom` igual ao instante atual deixa de fora uma avaliação que já começou e ainda não terminou. Quem quer ver o dia inteiro envia o início do dia.
 
 ### Erros de `POST /appointments` (ordem de checagem)
 
