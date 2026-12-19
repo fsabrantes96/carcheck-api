@@ -29,6 +29,7 @@ export const NAMED_ENUM_DESCRIPTIONS: Record<string, string> = {
   Transmission: 'Tipo de câmbio do veículo.',
   ListingStatus: 'Status do anúncio.',
   InspectorSort: 'Ordem da lista de avaliadores.',
+  AppointmentSort: 'Ordem da lista de agendamentos.',
   BrazilianState: BRAZILIAN_STATE_DESCRIPTION,
 };
 
