@@ -37,6 +37,10 @@ import {
   TRANSACTION_CONFLICT_DESCRIPTION,
   UNAUTHORIZED_DESCRIPTION,
 } from '../common/swagger/api-responses.js';
+import {
+  APPOINTMENTS_PERIOD_YEAR_MAX,
+  APPOINTMENTS_PERIOD_YEAR_MIN,
+} from '../common/limits.js';
 import { APPOINTMENT_CREATE_THROTTLE } from '../common/throttler/throttler.config.js';
 import { parseIdPipe } from '../common/validation/parse-id.pipe.js';
 import { AppointmentsService } from './appointments.service.js';
@@ -126,8 +130,7 @@ export class AppointmentsController {
   })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,
-    description:
-      'Filtros inválidos (lista em errors): as, status, page, limit <= 50, sort, startsFrom e startsBefore (data e hora com fuso, ano de 1900 a 2099) ou startsFrom que não é anterior a startsBefore',
+    description: `Filtros inválidos (lista em errors): as, status, page, limit <= 50, sort, startsFrom e startsBefore (data e hora com fuso, ano de ${APPOINTMENTS_PERIOD_YEAR_MIN} a ${APPOINTMENTS_PERIOD_YEAR_MAX}) ou startsFrom que não é anterior a startsBefore`,
   })
   list(
     @CurrentUser() user: JwtPayload,
