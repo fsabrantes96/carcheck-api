@@ -1033,6 +1033,21 @@ describe('Appointments (e2e)', () => {
         ]).toEqual([ok([b, a, d, c]), ok([])]);
       });
 
+      it('aceita os fusos extremos, que levam o instante para fora da faixa de anos (+23:59 e -23:59)', async () => {
+        expect([
+          await pageOf(
+            {},
+            inspector,
+            '/appointments?startsFrom=1900-01-01T00:00:00%2B23:59',
+          ),
+          await pageOf(
+            {},
+            inspector,
+            '/appointments?startsBefore=2099-12-31T23:59:59-23:59',
+          ),
+        ]).toEqual([ok([b, a, d, c]), ok([b, a, d, c])]);
+      });
+
       it.each([
         ['startsFrom', 'ano 1899', '1899-12-31T23:59:59Z'],
         ['startsFrom', 'ano 2100', '2100-01-01T00:00:00Z'],
