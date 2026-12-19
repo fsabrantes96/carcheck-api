@@ -262,7 +262,7 @@ Todas com `@UseGuards(JwtAuthGuard)`, **sem `RolesGuard`** (vale o papel no agen
 | Método e caminho | Quem | Entrada | 2xx |
 | --- | --- | --- | --- |
 | `POST /appointments` | autenticado (vira BUYER); limite próprio de 10/min | `CreateAppointmentDto { listingId, inspectorProfileId, startsAt }` | 201 `BuyerAppointmentResponseDto` |
-| `GET /appointments` | participante | `ListAppointmentsQueryDto { as?, status?, page<=10000, limit<=50 }` | 200 paginado, `items` com `oneOf` |
+| `GET /appointments` | participante | `ListAppointmentsQueryDto { as?, status?, startsFrom?, startsBefore?, sort?, page<=10000, limit<=50 }` | 200 paginado, `items` com `oneOf` |
 | `GET /appointments/:id` | participante | — | 200 `oneOf` |
 | `POST /appointments/:id/seller-accept` | SELLER | — | 200 `SellerAppointmentResponseDto` |
 | `POST /appointments/:id/seller-decline` | SELLER | — | 200 `SellerAppointmentResponseDto` |
@@ -271,6 +271,16 @@ Todas com `@UseGuards(JwtAuthGuard)`, **sem `RolesGuard`** (vale o papel no agen
 | `POST /appointments/:id/cancel` | BUYER, SELLER, INSPECTOR | — | 200 `oneOf` |
 
 O vendedor vê o pedido desde `AWAITING_SELLER`.
+
+### Período e ordem de `GET /appointments` (PR #58)
+
+- **Motivo:** a agenda do avaliador, uma lista por dia das avaliações confirmadas (`as=INSPECTOR&status=ACCEPTED`). Nenhuma rota leva um `ACCEPTED` a `COMPLETED`, então as avaliações passadas não saem da lista; sem filtro por data, com no máximo 50 por página e a ordem por `createdAt`, a agenda podia cortar avaliações futuras.
+- **Período:** `startsFrom` (inclusive) e `startsBefore` (exclusive) filtram o `startsAt`. Os dois são opcionais e independentes. Um dia é `[00:00 do dia, 00:00 do dia seguinte)` no fuso de quem consulta.
+- **Formato:** `aaaa-mm-ddThh:mm:ss`, com `.sss` opcional, terminado em `Z` ou `±hh:mm`, ano de 1900 a 2099 e hora de 00 a 23; a data precisa existir. É mais fechado que o do `startsAt` do `POST`. Na URL, o `+` do fuso vai codificado como `%2B`.
+- **Intervalo:** `startsFrom` que não é anterior a `startsBefore`, comparados como instantes (datas iguais inclusive), é 400 `VALIDATION_FAILED` ("startsFrom precisa ser anterior a startsBefore"), sem consultar o banco.
+- **Ordem (`sort`, enum `AppointmentSort`):** `RECENT`, o padrão (`createdAt desc, id desc`), e `STARTS_AT_ASC` (`startsAt asc, id asc`). Sem os parâmetros novos, a resposta é a mesma de antes.
+- **Combinação:** os filtros se somam a `as`, `status`, `page` e `limit`, e o `total` conta só o que passou por eles. O filtro do usuário continua sempre no `where`.
+- **Índices:** sem migration. A agenda usa o `(inspectorUserId, startsAt)`; com `as=BUYER`, `as=SELLER` ou sem `as`, o período e a ordem são aplicados sobre as linhas do próprio usuário. O plano de execução não foi conferido.
 
 ### Erros de `POST /appointments` (ordem de checagem)
 
