@@ -40,6 +40,22 @@ describe('ListingsController (guards e status codes)', () => {
     },
   );
 
+  it('findOneMine usa só o JwtAuthGuard', () => {
+    // Acesso por índice e conferência antes: sem o handler, a falha é de
+    // asserção, não um TypeError do Reflect.getMetadata.
+    const findOneMine = (
+      ListingsController.prototype as unknown as Record<
+        string,
+        Handler | undefined
+      >
+    )['findOneMine'];
+
+    expect(findOneMine).toBeInstanceOf(Function);
+    expect(Reflect.getMetadata(GUARDS_METADATA, findOneMine!)).toEqual([
+      JwtAuthGuard,
+    ]);
+  });
+
   it('a classe ListingsController não declara guards', () => {
     expect(
       Reflect.getMetadata(GUARDS_METADATA, ListingsController),

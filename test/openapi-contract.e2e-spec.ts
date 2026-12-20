@@ -131,6 +131,7 @@ const OPERATION_IDS: [string, string, string][] = [
   ['get', '/listings', 'listListings'],
   ['post', '/listings', 'createListing'],
   ['get', '/listings/mine', 'listMyListings'],
+  ['get', '/listings/mine/{id}', 'getMyListing'],
   ['get', '/listings/{id}', 'getListing'],
   ['patch', '/listings/{id}', 'updateListing'],
   ['delete', '/listings/{id}', 'archiveListing'],

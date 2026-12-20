@@ -719,6 +719,107 @@ describe('Listings (e2e)', () => {
     });
   });
 
+  describe('GET /listings/mine/:id', () => {
+    const MISSING_ID = '00000000-0000-4000-8000-000000000000';
+    const NOT_FOUND = {
+      code: 'LISTING_NOT_FOUND',
+      message: 'Anúncio não encontrado',
+    };
+
+    function getOne(id: string, token = seller.token) {
+      return request(app.getHttpServer())
+        .get(`/listings/mine/${id}`)
+        .set('Authorization', `Bearer ${token}`);
+    }
+
+    function savedListing(id: string) {
+      return prisma.listing.findUniqueOrThrow({
+        where: { id },
+        include: { vehicle: true },
+      });
+    }
+
+    it.each(['ACTIVE', 'PAUSED', 'SOLD'] as const)(
+      'o dono lê o anúncio %s: 200, com o status e sem sellerId',
+      async (status) => {
+        const id = await createListingIn(status);
+
+        const res = await getOne(id);
+
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ id, status });
+        expect(res.body).not.toHaveProperty('sellerId');
+      },
+    );
+
+    it('anúncio de outro usuário responde 404 LISTING_NOT_FOUND "Anúncio não encontrado" e continua igual no banco', async () => {
+      const other = await registerAndLogin(app, 'outro@x.com', 'Outro Usuário');
+      const { id } = await createListing();
+      const before = await savedListing(id);
+
+      const res = await getOne(id, other.token);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toMatchObject(NOT_FOUND);
+      expect(Object.keys(res.body).sort()).toEqual(ERROR_KEYS);
+      expect(await savedListing(id)).toEqual(before);
+    });
+
+    it('anúncio arquivado do próprio dono responde o mesmo 404', async () => {
+      const id = await createListingIn('ARCHIVED');
+
+      const res = await getOne(id);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toMatchObject(NOT_FOUND);
+    });
+
+    it('uuid inexistente responde o mesmo 404', async () => {
+      const res = await getOne(MISSING_ID);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toMatchObject(NOT_FOUND);
+    });
+
+    it('id que não é uuid responde 400 INVALID_ID', async () => {
+      const res = await getOne('nao-e-uuid');
+
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({
+        code: 'INVALID_ID',
+        message: 'Identificador inválido',
+      });
+    });
+
+    it('sem token responde 401 UNAUTHENTICATED', async () => {
+      const { id } = await createListing();
+
+      const res = await request(app.getHttpServer()).get(`/listings/mine/${id}`);
+
+      expect(res.status).toBe(401);
+      expect(res.body).toMatchObject({
+        code: 'UNAUTHENTICATED',
+        message: 'Token não informado',
+      });
+    });
+
+    it('GET /listings/mine continua respondendo a lista paginada', async () => {
+      const { id } = await createListing();
+
+      const res = await request(app.getHttpServer())
+        .get('/listings/mine')
+        .set('Authorization', `Bearer ${seller.token}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        total: 1,
+        page: 1,
+        limit: 20,
+        items: [{ id }],
+      });
+    });
+  });
+
   describe('contrato no /docs-json', () => {
     type OpenApiDoc = {
       paths: Record<string, Record<string, unknown>>;
@@ -800,6 +901,47 @@ describe('Listings (e2e)', () => {
         maximum: 50,
         default: 20,
       });
+    });
+
+    type MineByIdOperation = {
+      security?: unknown[];
+      responses: Record<
+        string,
+        {
+          description: string;
+          content?: Record<string, { schema: unknown }>;
+        }
+      >;
+    };
+
+    // undefined enquanto a rota não está no documento: a asserção falha com diff.
+    function mineById(): MineByIdOperation | undefined {
+      return doc.paths['/listings/mine/{id}']?.get as
+        | MineByIdOperation
+        | undefined;
+    }
+
+    const jsonSchema = (status: string) =>
+      mineById()?.responses[status]?.content?.['application/json']?.schema;
+
+    it('GET /listings/mine/{id} responde 200 com MyListingResponseDto', () => {
+      expect(jsonSchema('200')).toEqual({
+        $ref: '#/components/schemas/MyListingResponseDto',
+      });
+    });
+
+    it('GET /listings/mine/{id} exige token e documenta 400, 401 e 404 (o 404 vale para anúncio de outro usuário e arquivado)', () => {
+      const error = { $ref: '#/components/schemas/ErrorResponseDto' };
+      const notFound = mineById()?.responses['404']?.description;
+
+      expect(mineById()?.security).toEqual([{ bearer: [] }]);
+      expect([
+        jsonSchema('400'),
+        jsonSchema('401'),
+        jsonSchema('404'),
+      ]).toEqual([error, error, error]);
+      expect(notFound).toContain('outro usuário');
+      expect(notFound).toContain('arquivado');
     });
 
     it.each(['pause', 'activate', 'mark-sold'])(
