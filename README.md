@@ -120,7 +120,7 @@ src/
 | `ACTIVE`, `PAUSED`, `SOLD` | `DELETE /listings/:id` | `ARCHIVED` (final) |
 
 - O `PATCH /listings/:id` não altera o status (enviar `status` responde 400) e responde 409 em anúncio arquivado.
-- Anúncio arquivado não é apagado do banco, mas some de `GET /listings`, `GET /listings/:id` e `GET /listings/mine`.
+- Anúncio arquivado não é apagado do banco, mas some de `GET /listings`, `GET /listings/:id`, `GET /listings/mine` e `GET /listings/mine/:id`.
 - A resposta pública não traz `sellerId` nem `status`; as rotas do dono devolvem o status.
 
 O desenho completo do agendamento, que depende destas regras, está em [docs/appointments-design.md](docs/appointments-design.md).

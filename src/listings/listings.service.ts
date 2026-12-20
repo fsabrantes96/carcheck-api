@@ -174,6 +174,22 @@ export class ListingsService {
     };
   }
 
+  /**
+   * Um anúncio do próprio usuário. O de outro usuário e o arquivado dão o
+   * mesmo 404 do inexistente: a leitura não revela que o id existe.
+   */
+  async findOneMine(id: string, userId: string): Promise<MyListingResponseDto> {
+    const listing = await this.prisma.listing.findFirst({
+      where: { id, sellerId: userId, status: { not: 'ARCHIVED' } },
+      include,
+    });
+    if (!listing)
+      throw new NotFoundException(
+        withCode(ErrorCode.LISTING_NOT_FOUND, 'Anúncio não encontrado'),
+      );
+    return MyListingResponseDto.from(listing);
+  }
+
   async update(
     id: string,
     userId: string,

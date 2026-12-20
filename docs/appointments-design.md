@@ -41,7 +41,7 @@ O comprador pede uma avaliação presencial de um anúncio ACTIVE com um avaliad
 - Só o dono executa. Respostas: 404 se o anúncio não existe, 403 se não é do usuário, 409 se a transição não é permitida no status atual ou se outra requisição mudou o status no meio do caminho.
 - A gravação usa `updateMany` com o status lido no `where`.
 - `PATCH` em anúncio arquivado responde `409 "Anúncio arquivado não pode ser alterado"`.
-- Anúncio arquivado não aparece em `GET /listings`, `GET /listings/:id` nem `GET /listings/mine`.
+- Anúncio arquivado não aparece em `GET /listings`, `GET /listings/:id`, `GET /listings/mine` nem `GET /listings/mine/:id`.
 - **PR B:** `pause`, `mark-sold` e `DELETE` (arquivar) cancelam os agendamentos `AWAITING_SELLER`, `REQUESTED`, `ACCEPTED` e `AWAITING_PAYMENT` do anúncio, na mesma transação e depois do `UPDATE` do anúncio, com `endedBy = SELLER` (a ação é do vendedor; `SYSTEM` fica só para a expiração). Se houver agendamento `PAID`, respondem `409 "O anúncio tem avaliação paga em andamento; não é possível pausar, vender ou arquivar"` e nada muda (vale também para `PAUSED → SOLD/ARCHIVED`).
 
 ### Appointment (PR B)

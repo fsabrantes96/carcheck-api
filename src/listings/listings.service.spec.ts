@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { attempt } from '../../test/support/attempt.js';
 import { rejectionCode } from '../../test/support/error-code.js';
 import { FakeClock } from '../../test/support/fake-clock.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -523,6 +524,60 @@ describe('ListingsService', () => {
 
       await expect(promise).rejects.toBeInstanceOf(NotFoundException);
       await expect(promise).rejects.toThrow('Anúncio não encontrado');
+    });
+  });
+
+  describe('findOneMine', () => {
+    // Tipo local: o tsc passa mesmo sem o método no service, e a falha fica na
+    // asserção (attempt), não num TypeError.
+    type WithFindOneMine = {
+      findOneMine(id: string, userId: string): Promise<MyListingResponseDto>;
+    };
+    const findOneMine = () =>
+      attempt(() =>
+        (service as unknown as WithFindOneMine).findOneMine('l1', 'u1'),
+      );
+
+    it('busca pelo id e pelo sellerId, sem os arquivados, com o vendedor e o veículo', async () => {
+      prisma.listing.findFirst.mockResolvedValue(listingEntity());
+
+      await findOneMine();
+
+      expect(prisma.listing.findFirst).toHaveBeenCalledWith({
+        where: { id: 'l1', sellerId: 'u1', status: { not: 'ARCHIVED' } },
+        include: { seller: true, vehicle: true },
+      });
+    });
+
+    it('devolve o MyListingResponseDto, com status e sem sellerId nem dados sensíveis', async () => {
+      prisma.listing.findFirst.mockResolvedValue(listingEntity());
+
+      const outcome = await findOneMine();
+
+      expect(outcome).toEqual({
+        ok: true,
+        value: expect.any(MyListingResponseDto),
+      });
+      const { value } = outcome as { value: MyListingResponseDto };
+      expect(value).toMatchObject({ id: 'l1', status: 'ACTIVE' });
+      expect(value).not.toHaveProperty('sellerId');
+      expect(JSON.stringify(value)).not.toContain('passwordHash');
+    });
+
+    it('lança NotFoundException "Anúncio não encontrado" com code LISTING_NOT_FOUND quando a consulta não acha o anúncio, sem consulta extra', async () => {
+      prisma.listing.findFirst.mockResolvedValue(null);
+
+      const outcome = await findOneMine();
+
+      expect(outcome).toEqual({
+        ok: false,
+        error: expect.any(NotFoundException),
+      });
+      const { error } = outcome as { error: NotFoundException };
+      expect(error.message).toBe('Anúncio não encontrado');
+      expect(error.getResponse()).toMatchObject({ code: 'LISTING_NOT_FOUND' });
+      expect(prisma.listing.findFirst).toHaveBeenCalledTimes(1);
+      expect(prisma.listing.findUnique).not.toHaveBeenCalled();
     });
   });
 

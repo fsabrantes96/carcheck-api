@@ -5,7 +5,8 @@ import type { ListingWithRelations } from './listing-response.dto.js';
 
 /**
  * Resposta das rotas do dono do anúncio (POST /listings, GET /listings/mine,
- * PATCH, pause, activate e mark-sold): os campos públicos mais o status.
+ * GET /listings/mine/:id, PATCH, pause, activate e mark-sold): os campos
+ * públicos mais o status.
  */
 export class MyListingResponseDto extends ListingResponseDto {
   @ApiProperty({ enum: ListingStatus, enumName: 'ListingStatus' })
