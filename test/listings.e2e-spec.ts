@@ -794,7 +794,9 @@ describe('Listings (e2e)', () => {
     it('sem token responde 401 UNAUTHENTICATED', async () => {
       const { id } = await createListing();
 
-      const res = await request(app.getHttpServer()).get(`/listings/mine/${id}`);
+      const res = await request(app.getHttpServer()).get(
+        `/listings/mine/${id}`,
+      );
 
       expect(res.status).toBe(401);
       expect(res.body).toMatchObject({
@@ -917,8 +919,7 @@ describe('Listings (e2e)', () => {
     // undefined enquanto a rota não está no documento: a asserção falha com diff.
     function mineById(): MineByIdOperation | undefined {
       return doc.paths['/listings/mine/{id}']?.get as
-        | MineByIdOperation
-        | undefined;
+        MineByIdOperation | undefined;
     }
 
     const jsonSchema = (status: string) =>
@@ -935,11 +936,9 @@ describe('Listings (e2e)', () => {
       const notFound = mineById()?.responses['404']?.description;
 
       expect(mineById()?.security).toEqual([{ bearer: [] }]);
-      expect([
-        jsonSchema('400'),
-        jsonSchema('401'),
-        jsonSchema('404'),
-      ]).toEqual([error, error, error]);
+      expect([jsonSchema('400'), jsonSchema('401'), jsonSchema('404')]).toEqual(
+        [error, error, error],
+      );
       expect(notFound).toContain('outro usuário');
       expect(notFound).toContain('arquivado');
     });
