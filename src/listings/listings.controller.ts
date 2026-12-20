@@ -93,6 +93,31 @@ export class ListingsController {
     return this.listings.findMine(user.sub, query);
   }
 
+  @Get('mine/:id')
+  @ApiOperationId('getMyListing')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiUuidParam()
+  @ApiOkResponse({ type: MyListingResponseDto })
+  @ApiBadRequestResponse({
+    type: ErrorResponseDto,
+    description: INVALID_UUID_DESCRIPTION,
+  })
+  @ApiUnauthorizedResponse({
+    type: ErrorResponseDto,
+    description: UNAUTHORIZED_DESCRIPTION,
+  })
+  @ApiNotFoundResponse({
+    type: ErrorResponseDto,
+    description: `${NOT_FOUND} (também quando é de outro usuário ou está arquivado)`,
+  })
+  findOneMine(
+    @Param('id', parseIdPipe) id: string,
+    @CurrentUser() user: JwtPayload,
+  ): Promise<MyListingResponseDto> {
+    return this.listings.findOneMine(id, user.sub);
+  }
+
   @Get(':id')
   @ApiOperationId('getListing')
   @ApiUuidParam()
