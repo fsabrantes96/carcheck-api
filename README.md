@@ -137,6 +137,7 @@ Fluxo desta versão (desenho completo em [docs/appointments-design.md](docs/appo
 | `REQUESTED` | `POST /appointments/:id/accept` | `ACCEPTED` | avaliador |
 | `REQUESTED` | `POST /appointments/:id/decline` | `DECLINED` | avaliador |
 | `AWAITING_SELLER`, `REQUESTED`, `ACCEPTED` | `POST /appointments/:id/cancel` | `CANCELLED` | qualquer participante (o vendedor, só depois de aprovar) |
+| `ACCEPTED` | `POST /appointments/:id/report` | `COMPLETED` | avaliador (a partir do horário marcado) |
 
 - Só sobre anúncio ACTIVE e com avaliador verificado; comprador, vendedor e avaliador são pessoas diferentes.
 - O vendedor aprova ou recusa o pedido antes do avaliador; o aceite do avaliador confirma o agendamento (`ACCEPTED`).
@@ -146,7 +147,8 @@ Fluxo desta versão (desenho completo em [docs/appointments-design.md](docs/appo
 - Quem não participa recebe 404; o comprador vê só o preço, o avaliador vê preço, comissão e repasse, o vendedor não vê valores.
 - O pedido copia o endereço do avaliador; um avaliador sem endereço no perfil não recebe pedidos (409 `INSPECTOR_ADDRESS_MISSING`).
 - Os três participantes veem o bairro, a cidade e o estado da avaliação (`meetingArea`) desde o pedido, e o endereço completo (`meetingAddress`) do aceite em diante; em pedido recusado, cancelado ou vencido, o endereço não aparece.
-- `AWAITING_PAYMENT`, `PAID`, `REPORT_SUBMITTED`, `DISPUTED` e `COMPLETED` já existem no banco, mas nenhuma rota chega neles ainda.
+- O avaliador envia o laudo uma única vez: 4 itens (motor, lataria e pintura, suspensão e freios, documentos) e um parecer. Os três participantes o leem em `GET /appointments/:id/report`; antes do envio, a resposta é 404 `REPORT_NOT_FOUND`.
+- `AWAITING_PAYMENT`, `PAID`, `REPORT_SUBMITTED` e `DISPUTED` já existem no banco, mas nenhuma rota chega neles ainda.
 - Um job roda a cada minuto e marca como `EXPIRED` os agendamentos com prazo vencido. Desligue com `JOBS_ENABLED=false`.
 
 Variáveis novas (ver `.env.example`): `PLATFORM_FEE_BPS` (obrigatória), `MIN_INSPECTION_PRICE_CENTS`, `APPOINTMENT_DURATION_MINUTES`, `APPOINTMENT_MIN_NOTICE_HOURS` e `JOBS_ENABLED`.
@@ -167,5 +169,6 @@ Variáveis novas (ver `.env.example`): `PLATFORM_FEE_BPS` (obrigatória), `MIN_I
 - [x] Contrato para o front (operationId explícito, enums nomeados, listagem de avaliadores paginada e detalhe do avaliador, `roles` no `/auth/me`)
 - [x] Horários livres do avaliador (`GET /inspectors/:id/available-slots`, grade fixa de segunda a sábado, das 8h às 18h em Brasília)
 - [ ] Pagamento retido
-- [ ] Laudo e avaliações
+- [x] Laudo da avaliação (o avaliador envia, e o agendamento é concluído)
+- [ ] Avaliações (nota do avaliador)
 - [ ] Busca por proximidade
