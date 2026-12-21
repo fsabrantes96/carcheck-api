@@ -55,10 +55,12 @@ export class InspectionReportItemDto {
       'Observação do item: obrigatória em ATTENTION e PROBLEM; em OK é opcional, e ausente, null ou vazia vira null',
   })
   @Trim()
-  // Em OK sem observação não há o que validar; o resto passa pelo tamanho.
+  // Obrigatória em ATTENTION e PROBLEM; preenchida, o tamanho vale para
+  // qualquer resultado. Resultado inválido é erro só do result.
   @ValidateIf(
     ({ result, note }: InspectionReportItemDto) =>
-      result !== InspectionResult.OK ||
+      result === InspectionResult.ATTENTION ||
+      result === InspectionResult.PROBLEM ||
       (note !== undefined && note !== null && note !== ''),
   )
   @CodePointLength(1, REPORT_NOTE_MAX_LENGTH)
