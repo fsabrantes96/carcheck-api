@@ -300,7 +300,9 @@ describe('Appointments: laudo (e2e)', () => {
         submit(inspector, id),
       ]);
 
-      expect(responses.map((res) => res.status).sort()).toEqual([200, 409]);
+      expect(responses.map((res) => res.status).sort((a, b) => a - b)).toEqual([
+        200, 409,
+      ]);
       const loser = responses.find((res) => res.status === 409);
       expect(['STATE_CHANGED', 'INVALID_STATE']).toContain(loser?.body.code);
       const [counts] = await prisma.$queryRaw<
@@ -344,6 +346,16 @@ describe('Appointments: laudo (e2e)', () => {
       [
         'item repetido',
         { items: withSecond({ item: 'ENGINE', result: 'OK' }) },
+      ],
+      [
+        'item repetido com resultados diferentes',
+        {
+          items: withSecond({
+            item: 'ENGINE',
+            result: 'PROBLEM',
+            note: 'Vazamento',
+          }),
+        },
       ],
       [
         'item a mais',
@@ -421,7 +433,7 @@ describe('Appointments: laudo (e2e)', () => {
       async (_label, conclusionLength, noteLength, tail) => {
         const id = await started();
         const text = (length: number) =>
-          `${'a'.repeat(length - [...tail].length)}${tail}`;
+          `${'a'.repeat(length - Array.from(tail).length)}${tail}`;
 
         const res = await submit(inspector, id, {
           items: withSecond(attentionItem(text(noteLength))),

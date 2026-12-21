@@ -82,6 +82,10 @@ describe('SubmitInspectionReportDto', () => {
   it.each([
     ['faltando um item', okItems().slice(0, 3)],
     ['com um item repetido', withSecond({ item: 'ENGINE', result: 'OK' })],
+    [
+      'com um item repetido e resultados diferentes',
+      withSecond({ item: 'ENGINE', result: 'PROBLEM', note: 'Vazamento' }),
+    ],
     ['com um item a mais', [...okItems(), { item: 'ENGINE', result: 'OK' }]],
     ['vazia', []],
   ])('recusa a lista %s', async (_label, items) => {
