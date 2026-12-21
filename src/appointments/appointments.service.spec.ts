@@ -26,6 +26,7 @@ import {
 } from './dto/appointment-response.dto.js';
 import type { CreateAppointmentDto } from './dto/create-appointment.dto.js';
 import { ListAppointmentsQueryDto } from './dto/list-appointments-query.dto.js';
+import type { SubmitInspectionReportDto } from './dto/submit-inspection-report.dto.js';
 
 const NOW = '2030-01-01T12:00:00.000Z';
 const LISTING_ID = '11111111-1111-4111-8111-111111111111';
@@ -1521,7 +1522,7 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
     const AFTER_START = '2030-01-03T12:01:00.000Z';
     const CONCLUSION = 'Carro em bom estado geral, vale a compra.';
 
-    const body = {
+    const body: SubmitInspectionReportDto = {
       items: [
         { item: 'ENGINE', result: 'OK' },
         { item: 'BODYWORK_PAINT', result: 'ATTENTION', note: 'Risco na porta' },
