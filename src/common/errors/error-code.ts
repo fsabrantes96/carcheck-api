@@ -55,6 +55,10 @@ export const ErrorCode = {
   INVALID_SCHEDULE: 'INVALID_SCHEDULE',
   /** O avaliador não tem endereço no perfil, então não recebe pedidos. */
   INSPECTOR_ADDRESS_MISSING: 'INSPECTOR_ADDRESS_MISSING',
+  /** O laudo só é aceito a partir do startsAt. */
+  REPORT_TOO_EARLY: 'REPORT_TOO_EARLY',
+  /** O agendamento ainda não tem laudo. */
+  REPORT_NOT_FOUND: 'REPORT_NOT_FOUND',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

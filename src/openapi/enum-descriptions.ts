@@ -23,6 +23,8 @@ export const NAMED_ENUM_DESCRIPTIONS: Record<string, string> = {
   AppointmentActor: `Quem executou uma ação no agendamento: comprador, vendedor, avaliador ou o sistema (expiração). ${OPEN_ENUM_NOTE}`,
   AppointmentAction: `Ação sobre o agendamento. ${OPEN_ENUM_NOTE}`,
   Role: `Papel global do usuário na plataforma. ${OPEN_ENUM_NOTE}`,
+  InspectionItem: `Item avaliado no laudo. ${OPEN_ENUM_NOTE}`,
+  InspectionResult: `Resultado de um item do laudo. ${OPEN_ENUM_NOTE}`,
   AppointmentParticipant: 'Papel de um usuário num agendamento.',
   Specialty: 'Especialidade do avaliador.',
   FuelType: 'Tipo de combustível do veículo.',

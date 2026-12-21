@@ -17,12 +17,13 @@ export type AppointmentAction =
   | 'CANCEL'
   | 'EXPIRE'
   | 'MARK_PAID' // declarado (branch de pagamento)
-  | 'SUBMIT_REPORT' // declarado (branch de laudo)
-  | 'APPROVE' // declarado (branch de laudo)
+  | 'SUBMIT_REPORT' // declarado (caminho pago)
+  | 'APPROVE' // declarado (caminho pago)
   | 'OPEN_DISPUTE' // declarado (branch de disputa)
-  | 'AUTO_RELEASE' // declarado (branch de laudo)
+  | 'AUTO_RELEASE' // declarado (caminho pago)
   | 'SELLER_ACCEPT' // o vendedor aprova o pedido (seção 11)
-  | 'SELLER_DECLINE'; // o vendedor recusa o pedido, sem motivo (seção 11)
+  | 'SELLER_DECLINE' // o vendedor recusa o pedido, sem motivo (seção 11)
+  | 'COMPLETE_WITH_REPORT'; // o avaliador envia o laudo e conclui
 
 type Transition = {
   from: readonly Status[];
@@ -52,6 +53,8 @@ const TRANSITIONS: Record<AppointmentAction, Transition> = {
   APPROVE: { from: ['REPORT_SUBMITTED'], to: 'COMPLETED' },
   OPEN_DISPUTE: { from: ['REPORT_SUBMITTED'], to: 'DISPUTED' },
   AUTO_RELEASE: { from: ['REPORT_SUBMITTED'], to: 'COMPLETED' },
+  // O laudo conclui direto: sem aprovação do comprador nem disputa.
+  COMPLETE_WITH_REPORT: { from: ['ACCEPTED'], to: 'COMPLETED' },
 };
 
 const PERMISSIONS: Record<AppointmentAction, readonly Actor[]> = {
@@ -67,6 +70,7 @@ const PERMISSIONS: Record<AppointmentAction, readonly Actor[]> = {
   AUTO_RELEASE: ['SYSTEM'],
   SELLER_ACCEPT: ['SELLER'],
   SELLER_DECLINE: ['SELLER'],
+  COMPLETE_WITH_REPORT: ['INSPECTOR'],
 };
 
 /** Ações que têm rota nesta versão da API (o resto só está declarado). */
@@ -76,6 +80,7 @@ export const ROUTE_ACTIONS: readonly AppointmentAction[] = [
   'ACCEPT',
   'DECLINE',
   'CANCEL',
+  'COMPLETE_WITH_REPORT',
 ];
 
 /**
@@ -89,6 +94,7 @@ export const CONTRACT_ACTIONS: readonly AppointmentAction[] = [
   'CANCEL',
   'SELLER_ACCEPT',
   'SELLER_DECLINE',
+  'COMPLETE_WITH_REPORT',
 ];
 
 export type Decision =

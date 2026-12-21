@@ -15,7 +15,10 @@ import {
 } from '../../test/support/prisma-error-fixtures.js';
 import type { BusinessRules } from '../config/business-rules.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
-import { AppointmentsService } from './appointments.service.js';
+import {
+  AppointmentsService,
+  FORBIDDEN_ACTION_MESSAGE,
+} from './appointments.service.js';
 import {
   BuyerAppointmentResponseDto,
   InspectorAppointmentResponseDto,
@@ -23,6 +26,7 @@ import {
 } from './dto/appointment-response.dto.js';
 import type { CreateAppointmentDto } from './dto/create-appointment.dto.js';
 import { ListAppointmentsQueryDto } from './dto/list-appointments-query.dto.js';
+import type { SubmitInspectionReportDto } from './dto/submit-inspection-report.dto.js';
 
 const NOW = '2030-01-01T12:00:00.000Z';
 const LISTING_ID = '11111111-1111-4111-8111-111111111111';
@@ -1496,6 +1500,280 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
               'O agendamento mudou de estado; recarregue e tente novamente',
           },
         });
+      },
+    );
+  });
+
+  describe('mensagens do 403 das ações', () => {
+    it('são um texto completo por ação com rota', () => {
+      expect(FORBIDDEN_ACTION_MESSAGE).toEqual({
+        SELLER_ACCEPT: 'Você não pode aprovar este agendamento',
+        SELLER_DECLINE: 'Você não pode recusar este agendamento',
+        ACCEPT: 'Você não pode aceitar este agendamento',
+        DECLINE: 'Você não pode recusar este agendamento',
+        CANCEL: 'Você não pode cancelar este agendamento',
+        COMPLETE_WITH_REPORT: 'Você não pode enviar o laudo deste agendamento',
+      });
+    });
+  });
+
+  describe('laudo (envio e leitura)', () => {
+    const STARTS_AT = '2030-01-03T12:00:00.000Z';
+    const AFTER_START = '2030-01-03T12:01:00.000Z';
+    const CONCLUSION = 'Carro em bom estado geral, vale a compra.';
+
+    const body: SubmitInspectionReportDto = {
+      items: [
+        { item: 'ENGINE', result: 'OK' },
+        { item: 'BODYWORK_PAINT', result: 'ATTENTION', note: 'Risco na porta' },
+        { item: 'SUSPENSION_BRAKES', result: 'OK', note: '' },
+        { item: 'DOCUMENTS', result: 'OK', note: null },
+      ],
+      conclusion: CONCLUSION,
+    };
+
+    /** O laudo como o Prisma devolve, junto do agendamento. */
+    const stored = {
+      appointmentId: 'a1',
+      conclusion: CONCLUSION,
+      createdAt: new Date(AFTER_START),
+      items: [
+        { item: 'DOCUMENTS', result: 'OK', note: null },
+        { item: 'ENGINE', result: 'OK', note: null },
+        { item: 'SUSPENSION_BRAKES', result: 'OK', note: null },
+        { item: 'BODYWORK_PAINT', result: 'ATTENTION', note: 'Risco na porta' },
+      ],
+    };
+
+    let report: { create: ReturnType<typeof vi.fn> };
+
+    beforeEach(() => {
+      report = { create: vi.fn().mockResolvedValue({ id: 'r1' }) };
+      Object.assign(prisma, { inspectionReport: report });
+      clock.set(AFTER_START);
+      prisma.appointment.findUnique.mockResolvedValue(
+        snapshot('ACCEPTED', { expiresAt: null }),
+      );
+      prisma.appointment.findUniqueOrThrow.mockResolvedValue(
+        loadedAppointment({ status: 'COMPLETED', expiresAt: null }),
+      );
+    });
+
+    const submit = (user = 'inspector') =>
+      attempt(() => service.submitReport('a1', user, body));
+    const read = (user: string) => attempt(() => service.getReport('a1', user));
+
+    const failure = (
+      type: string,
+      status: number,
+      code: string,
+      message: string,
+    ) => ({ type, status, body: { code, message } });
+
+    function expectNoWrites() {
+      expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
+      expect(report.create).not.toHaveBeenCalled();
+    }
+
+    it('grava COMPLETED filtrando ACCEPTED, sem endedAt nem endedBy', async () => {
+      await submit();
+
+      expect(lastWrite()).toEqual({
+        where: { id: 'a1', status: 'ACCEPTED' },
+        data: { status: 'COMPLETED' },
+      });
+    });
+
+    it('cria o laudo com os 4 itens; observação ausente, nula ou vazia vira null', async () => {
+      await submit();
+
+      expect(report.create).toHaveBeenCalledWith({
+        data: {
+          appointmentId: 'a1',
+          conclusion: CONCLUSION,
+          createdAt: new Date(AFTER_START),
+          items: {
+            create: [
+              { item: 'ENGINE', result: 'OK', note: null },
+              {
+                item: 'BODYWORK_PAINT',
+                result: 'ATTENTION',
+                note: 'Risco na porta',
+              },
+              { item: 'SUSPENSION_BRAKES', result: 'OK', note: null },
+              { item: 'DOCUMENTS', result: 'OK', note: null },
+            ],
+          },
+        },
+      });
+    });
+
+    it('numa transação só, muda o status antes de inserir o laudo', async () => {
+      const order: string[] = [];
+      prisma.appointment.updateMany.mockImplementation(() => {
+        order.push('status');
+        return Promise.resolve({ count: 1 });
+      });
+      report.create.mockImplementation(() => {
+        order.push('laudo');
+        return Promise.resolve({ id: 'r1' });
+      });
+
+      await submit();
+
+      expect(order).toEqual(['status', 'laudo']);
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('devolve o agendamento no formato do avaliador', async () => {
+      expect(await submit()).toMatchObject({
+        ok: true,
+        value: { myRole: 'INSPECTOR', status: 'COMPLETED' },
+      });
+    });
+
+    it('aceita o envio no instante exato do startsAt', async () => {
+      clock.set(STARTS_AT);
+
+      await submit();
+
+      expect(report.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('antes do startsAt: 409 REPORT_TOO_EARLY, sem gravar', async () => {
+      clock.set('2030-01-03T11:59:59.999Z');
+
+      expect(outcomeOf(await submit())).toEqual(
+        failure(
+          'ConflictException',
+          409,
+          'REPORT_TOO_EARLY',
+          'O laudo só pode ser enviado a partir do horário de início da avaliação',
+        ),
+      );
+      expectNoWrites();
+    });
+
+    it.each(['AWAITING_SELLER', 'REQUESTED', 'PAID', 'CANCELLED', 'COMPLETED'])(
+      'em %s: 409 INVALID_STATE, mesmo antes do startsAt, sem gravar',
+      async (status) => {
+        clock.set(NOW);
+        prisma.appointment.findUnique.mockResolvedValue(snapshot(status));
+
+        expect(outcomeOf(await submit())).toEqual(
+          failure(
+            'ConflictException',
+            409,
+            'INVALID_STATE',
+            'Ação não permitida no estado atual',
+          ),
+        );
+        expectNoWrites();
+      },
+    );
+
+    it.each(['buyer', 'seller'])(
+      '%s não envia o laudo: 403, mesmo antes do startsAt',
+      async (user) => {
+        clock.set(NOW);
+
+        expect(outcomeOf(await submit(user))).toEqual(
+          failure(
+            'ForbiddenException',
+            403,
+            'FORBIDDEN',
+            'Você não pode enviar o laudo deste agendamento',
+          ),
+        );
+        expectNoWrites();
+      },
+    );
+
+    it('quem não participa recebe 404 no envio', async () => {
+      expect(outcomeOf(await submit('intruso'))).toEqual(
+        failure(
+          'NotFoundException',
+          404,
+          'APPOINTMENT_NOT_FOUND',
+          'Agendamento não encontrado',
+        ),
+      );
+      expectNoWrites();
+    });
+
+    it('409 STATE_CHANGED quando o estado mudou, sem criar o laudo', async () => {
+      prisma.appointment.updateMany.mockResolvedValue({ count: 0 });
+
+      expect(outcomeOf(await submit())).toEqual(
+        failure(
+          'ConflictException',
+          409,
+          'STATE_CHANGED',
+          'O agendamento mudou de estado; recarregue e tente novamente',
+        ),
+      );
+      expect(report.create).not.toHaveBeenCalled();
+    });
+
+    it.each(['buyer', 'seller', 'inspector'])(
+      '%s lê o laudo, com os itens na ordem do enum',
+      async (user) => {
+        prisma.appointment.findUnique.mockResolvedValue(
+          snapshot('COMPLETED', { report: stored }),
+        );
+
+        expect(await read(user)).toEqual({
+          ok: true,
+          value: {
+            appointmentId: 'a1',
+            items: [
+              { item: 'ENGINE', result: 'OK', note: null },
+              {
+                item: 'BODYWORK_PAINT',
+                result: 'ATTENTION',
+                note: 'Risco na porta',
+              },
+              { item: 'SUSPENSION_BRAKES', result: 'OK', note: null },
+              { item: 'DOCUMENTS', result: 'OK', note: null },
+            ],
+            conclusion: CONCLUSION,
+            submittedAt: new Date(AFTER_START),
+          },
+        });
+      },
+    );
+
+    it('quem não participa recebe 404 APPOINTMENT_NOT_FOUND na leitura', async () => {
+      prisma.appointment.findUnique.mockResolvedValue(
+        snapshot('COMPLETED', { report: stored }),
+      );
+
+      expect(outcomeOf(await read('intruso'))).toEqual(
+        failure(
+          'NotFoundException',
+          404,
+          'APPOINTMENT_NOT_FOUND',
+          'Agendamento não encontrado',
+        ),
+      );
+    });
+
+    it.each(['buyer', 'seller', 'inspector'])(
+      'sem laudo, %s recebe 404 REPORT_NOT_FOUND',
+      async (user) => {
+        prisma.appointment.findUnique.mockResolvedValue(
+          snapshot('ACCEPTED', { report: null }),
+        );
+
+        expect(outcomeOf(await read(user))).toEqual(
+          failure(
+            'NotFoundException',
+            404,
+            'REPORT_NOT_FOUND',
+            'Laudo não encontrado',
+          ),
+        );
       },
     );
   });

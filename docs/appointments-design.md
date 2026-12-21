@@ -1,10 +1,10 @@
 # Desenho: agendamento de avaliações (`appointments`)
 
-Desenho aprovado em 2026-11-11, feito com o agente `api-architect` e revisado pelo dono do projeto. As decisões da seção 9 já estão incorporadas ao texto. Riscos ligados a este desenho estão no [`docs/audit.md`](audit.md) (riscos 26 a 49). Atualizado em 2026-11-11 depois da implementação e da revisão do PR B, em 2026-11-12 com o job de expiração do PR C (seção 4), em 2026-12-10 com o aceite que confirma o agendamento, da PR #50 (decisão 9), em 2026-12-11 com as decisões 10 a 14, da PR #51 (seção 11, que separa o que está no código do que é só decisão), em 2026-12-11 com a cópia do endereço do avaliador no agendamento, da PR #52 (seção 11), e em 2026-12-11 e 2026-12-16 com a aprovação do vendedor, da PR #53 (seção 11): onde o texto original divergiu do código, vale o que está aqui.
+Desenho aprovado em 2026-11-11, feito com o agente `api-architect` e revisado pelo dono do projeto. As decisões da seção 9 já estão incorporadas ao texto. Riscos ligados a este desenho estão no [`docs/audit.md`](audit.md) (riscos 26 a 49). Atualizado em 2026-11-11 depois da implementação e da revisão do PR B, em 2026-11-12 com o job de expiração do PR C (seção 4), em 2026-12-10 com o aceite que confirma o agendamento, da PR #50 (decisão 9), em 2026-12-11 com as decisões 10 a 14, da PR #51 (seção 11, que separa o que está no código do que é só decisão), em 2026-12-11 com a cópia do endereço do avaliador no agendamento, da PR #52 (seção 11), em 2026-12-11 e 2026-12-16 com a aprovação do vendedor, da PR #53 (seção 11), e em 2026-12-21 com o laudo, da PR #60 (decisão 15): onde o texto original divergiu do código, vale o que está aqui.
 
 ## Resumo
 
-O comprador pede uma avaliação presencial de um anúncio ACTIVE com um avaliador verificado. Nesta versão, o vendedor aprova o pedido (`AWAITING_SELLER` → `REQUESTED`, decisão 11) e o aceite do avaliador confirma o agendamento: `REQUESTED` → `ACCEPTED`, sem prazo e sem pagamento na plataforma (decisão 9). O fluxo final planejado segue com pagamento retido, laudo e liberação. Os valores são congelados na criação. O desenho depende de três garantias:
+O comprador pede uma avaliação presencial de um anúncio ACTIVE com um avaliador verificado. Nesta versão, o vendedor aprova o pedido (`AWAITING_SELLER` → `REQUESTED`, decisão 11), o aceite do avaliador confirma o agendamento (`REQUESTED` → `ACCEPTED`, sem prazo e sem pagamento na plataforma, decisão 9) e o laudo do avaliador o conclui (`ACCEPTED` → `COMPLETED`, decisão 15). O fluxo final planejado segue com pagamento retido, laudo e liberação. Os valores são congelados na criação. O desenho depende de três garantias:
 
 - **reserva dupla do horário do avaliador** barrada no banco (exclusion constraint);
 - **ciclo de vida do anúncio** com regras (arquivar em vez de apagar, transições de status explícitas);
@@ -18,9 +18,9 @@ O comprador pede uma avaliação presencial de um anúncio ACTIVE com um avaliad
 | **B. `feat/appointments`** | Model `Appointment` e SQL das constraints, cálculo da comissão, máquina de estados, criar, listar, detalhar, aceitar, recusar, confirmar e cancelar, expiração preguiçosa nas ações, DTOs por perfil, comissão em `GET /inspectors/me`, gancho no anúncio |
 | **C. `feat/appointment-expiry-job`** | `@nestjs/schedule` e job que expira os vencidos (desligável com `JOBS_ENABLED=false`) |
 
-**Só declarado no PR B:** os estados `PAID`, `REPORT_SUBMITTED`, `DISPUTED` e `COMPLETED` existem no enum e na tabela de transições, mas nenhuma rota chega neles. Desde a PR #50, o mesmo vale para `AWAITING_PAYMENT` e a ação `CONFIRM`. `REFUNDED` não entra agora (acrescentar valor a enum é barato; remover é caro).
+**Só declarado no PR B:** os estados `PAID`, `REPORT_SUBMITTED`, `DISPUTED` e `COMPLETED` existem no enum e na tabela de transições, mas nenhuma rota chega neles. Desde a PR #50, o mesmo vale para `AWAITING_PAYMENT` e a ação `CONFIRM`. Desde a PR #60, o envio do laudo chega em `COMPLETED`. `REFUNDED` não entra agora (acrescentar valor a enum é barato; remover é caro).
 
-**Fica para depois**, em tabelas próprias com FK para `Appointment`: `Payment`, `InspectionReport` (prazo de 48h), `CheckIn` (GPS com PostGIS; fora da versão de teste, decisão 13), disputa, no-show e histórico de eventos (`AppointmentEvent`).
+**Fica para depois**, em tabelas próprias com FK para `Appointment`: `Payment`, `CheckIn` (GPS com PostGIS; fora da versão de teste, decisão 13), disputa, no-show e histórico de eventos (`AppointmentEvent`). O laudo (`InspectionReport`) entrou na PR #60, sem o prazo de 48h, que era do caminho com aprovação do comprador.
 
 ## 2. Modelo de dados
 
@@ -53,9 +53,9 @@ enum AppointmentStatus {
   ACCEPTED          // avaliador aceitou: confirmado, sem prazo
   AWAITING_PAYMENT  // declarado (branch de pagamento)
   PAID              // declarado (branch de pagamento)
-  REPORT_SUBMITTED  // declarado (branch de laudo)
+  REPORT_SUBMITTED  // declarado (caminho pago)
   DISPUTED          // declarado (branch de disputa)
-  COMPLETED         // declarado
+  COMPLETED         // final: laudo enviado (PR #60)
   DECLINED          // final: o vendedor ou o avaliador recusou
   CANCELLED         // final
   EXPIRED           // final
@@ -160,7 +160,9 @@ ALTER TABLE "Appointment"
 
 **PR #53:** duas migrations. A `20261211210852_add_awaiting_seller_status` só acrescenta `AWAITING_SELLER` ao enum, antes de `REQUESTED` (o valor novo de um enum não pode ser usado na mesma transação que o cria). A `20261211210952_seller_approval` cria `sellerAcceptedAt`, troca o padrão de `status` para `AWAITING_SELLER` e inclui o estado novo no `Appointment_open_triplet_key` e no `Appointment_expires_chk` (exige `expiresAt`), criando cada um com nome provisório antes de remover o antigo. Ela tem vários comandos: aplicar com a API parada (risco 26 do `docs/audit.md`). A exclusion constraint não mudou. Os agendamentos que já estavam em `REQUESTED` seguem para o avaliador sem aprovação do vendedor.
 
-**Estados que ocupam o horário:** `ACCEPTED`, `AWAITING_PAYMENT` e `PAID`. `AWAITING_SELLER` e `REQUESTED` não ocupam (senão qualquer comprador travaria a agenda do avaliador só pedindo). Depois do laudo o horário já passou; a branch do laudo deve exigir `agora >= startsAt`. Na criação há só uma checagem branda (409); a garantia é a constraint, aplicada no aceite. `ACCEPTED` e `PAID` ocupam o horário **sem prazo** (constante `PERMANENT_SLOT_STATUSES`): nunca são expirados nem tratados como livres, mesmo com `expiresAt` preenchido. Dos estados que ocupam o horário, só `AWAITING_PAYMENT` pode vencer (constante `EXPIRING_SLOT_STATUSES`). `AWAITING_SELLER` e `REQUESTED` também vencem, mas não ocupam horário; a lista completa dos que vencem é `EXPIRABLE_STATUSES` (seção 4).
+**PR #60:** a migration `20261221115721_add_inspection_report` cria os enums `InspectionItem` e `InspectionResult`, as tabelas `InspectionReport` (uma por agendamento) e `InspectionReportItem` (chave `reportId` + `item`) e três CHECKs, que ficam só no SQL: `InspectionReport_conclusion_chk` (parecer de 20 a 2000 caracteres), `InspectionReportItem_note_required_chk` (observação obrigatória fora de `OK`) e `InspectionReportItem_note_chk` (observação nula, ou não vazia e de até 500). Ela tem vários comandos: aplicar com a API parada (risco 26 do `docs/audit.md`).
+
+**Estados que ocupam o horário:** `ACCEPTED`, `AWAITING_PAYMENT` e `PAID`. `AWAITING_SELLER` e `REQUESTED` não ocupam (senão qualquer comprador travaria a agenda do avaliador só pedindo). `COMPLETED` também não ocupa: o laudo é aceito com `agora >= startsAt`, então um envio antes do `endsAt` libera o resto do horário, e um pedido sobreposto em `REQUESTED`, que comece depois do envio, pode ser aceito. Na criação há só uma checagem branda (409); a garantia é a constraint, aplicada no aceite. `ACCEPTED` e `PAID` ocupam o horário **sem prazo** (constante `PERMANENT_SLOT_STATUSES`): nunca são expirados nem tratados como livres, mesmo com `expiresAt` preenchido. Dos estados que ocupam o horário, só `AWAITING_PAYMENT` pode vencer (constante `EXPIRING_SLOT_STATUSES`). `AWAITING_SELLER` e `REQUESTED` também vencem, mas não ocupam horário; a lista completa dos que vencem é `EXPIRABLE_STATUSES` (seção 4).
 
 ### Verificado no PR B (2026-11-11, Prisma 7.10.1 com `@prisma/adapter-pg`)
 
@@ -180,6 +182,7 @@ Arquivo `src/appointments/appointments.state-machine.ts`, só com funções pura
 | `AWAITING_SELLER` | `SELLER_DECLINE` | `DECLINED` | `expiresAt > agora` |
 | `REQUESTED` | `ACCEPT` | `ACCEPTED` | `expiresAt > agora`; avaliador **continua** `verified`; EXCLUDE (horário) |
 | `REQUESTED` | `DECLINE` | `DECLINED` | `expiresAt > agora` |
+| `ACCEPTED` | `COMPLETE_WITH_REPORT` (`POST /appointments/:id/report`) | `COMPLETED` | `agora >= startsAt`; grava o laudo na mesma transação |
 | `ACCEPTED` | `CONFIRM` _(declarado)_ | `AWAITING_PAYMENT` | `meetingAddress` e `expiresAt` preenchidos (CHECKs); lock do perfil |
 | `AWAITING_SELLER`, `REQUESTED`, `ACCEPTED`, `AWAITING_PAYMENT` | `CANCEL` | `CANCELLED` | o vendedor não cancela em `AWAITING_SELLER` (409): ele recusa |
 | `AWAITING_SELLER`, `REQUESTED`, `AWAITING_PAYMENT` | `EXPIRE` | `EXPIRED` | `expiresAt <= agora` |
@@ -189,27 +192,28 @@ Arquivo `src/appointments/appointments.state-machine.ts`, só com funções pura
 | `REPORT_SUBMITTED` | `OPEN_DISPUTE` _(declarado)_ | `DISPUTED` | dentro de 48h |
 | `REPORT_SUBMITTED` | `AUTO_RELEASE` _(declarado)_ | `COMPLETED` | 48h sem resposta |
 
-| Ação             | BUYER | SELLER | INSPECTOR | SYSTEM |
-| ---------------- | ----- | ------ | --------- | ------ |
-| `SELLER_ACCEPT`  | não   | sim    | não       | não    |
-| `SELLER_DECLINE` | não   | sim    | não       | não    |
-| `ACCEPT`         | não   | não    | sim       | não    |
-| `DECLINE`        | não   | não    | sim       | não    |
-| `CONFIRM`        | não   | sim    | não       | não    |
-| `CANCEL`         | sim   | sim    | sim       | não    |
-| `EXPIRE`         | não   | não    | não       | sim    |
-| `MARK_PAID`      | não   | não    | não       | sim    |
-| `SUBMIT_REPORT`  | não   | não    | sim       | não    |
-| `APPROVE`        | sim   | não    | não       | não    |
-| `OPEN_DISPUTE`   | sim   | não    | não       | não    |
-| `AUTO_RELEASE`   | não   | não    | não       | sim    |
+| Ação                   | BUYER | SELLER | INSPECTOR | SYSTEM |
+| ---------------------- | ----- | ------ | --------- | ------ |
+| `SELLER_ACCEPT`        | não   | sim    | não       | não    |
+| `SELLER_DECLINE`       | não   | sim    | não       | não    |
+| `ACCEPT`               | não   | não    | sim       | não    |
+| `DECLINE`              | não   | não    | sim       | não    |
+| `CONFIRM`              | não   | sim    | não       | não    |
+| `CANCEL`               | sim   | sim    | sim       | não    |
+| `COMPLETE_WITH_REPORT` | não   | não    | sim       | não    |
+| `EXPIRE`               | não   | não    | não       | sim    |
+| `MARK_PAID`            | não   | não    | não       | sim    |
+| `SUBMIT_REPORT`        | não   | não    | sim       | não    |
+| `APPROVE`              | sim   | não    | não       | não    |
+| `OPEN_DISPUTE`         | sim   | não    | não       | não    |
+| `AUTO_RELEASE`         | não   | não    | não       | sim    |
 
 - O avaliador pode dar `CANCEL` em `REQUESTED` (efeito igual a recusar, mas vira `CANCELLED`); o front mostra "Recusar" nesse estado.
 - `CANCEL` em `PAID` proibido até existir política de reembolso.
-- Finais: `COMPLETED`, `DECLINED`, `CANCELLED`, `EXPIRED`. `DISPUTED` fica sem saída até a branch de disputa (resolução por ADMIN).
+- Finais: `COMPLETED`, `DECLINED`, `CANCELLED`, `EXPIRED`. Chega-se a `COMPLETED` pelo laudo (`COMPLETE_WITH_REPORT`); o caminho pago declarado chega por `APPROVE` ou `AUTO_RELEASE`. `DISPUTED` fica sem saída até a branch de disputa (resolução por ADMIN).
 - `endedBy`: quem cancelou (`BUYER`, `SELLER` ou `INSPECTOR`); `INSPECTOR` em `DECLINE`; `SELLER` em `SELLER_DECLINE` e quando o cancelamento vem da transição do anúncio; `SYSTEM` só em `EXPIRE`.
 - Sem campo de motivo na recusa ou no cancelamento. Sem remarcação: cancela e pede de novo.
-- A resposta traz `availableActions` (ações com rota que `decide()` permite ao papel de quem chama no estado atual). O `CONFIRM`, sem rota, continua no enum do contrato, que só cresce, mas nunca aparece na lista.
+- A resposta traz `availableActions` (ações com rota que `decide()` permite ao papel de quem chama no estado atual). O `CONFIRM`, sem rota, continua no enum do contrato, que só cresce, mas nunca aparece na lista. A lista olha só o estado: `COMPLETE_WITH_REPORT` aparece ao avaliador em todo `ACCEPTED`, inclusive antes do `startsAt`, quando a rota responde 409 `REPORT_TOO_EARLY`.
 
 **Ordem das checagens em cada ação:**
 
@@ -219,6 +223,8 @@ Arquivo `src/appointments/appointments.state-machine.ts`, só com funções pura
 4. Gravação com `updateMany({ where: { id, status: atual, expiresAt: { gt: agora } } })`; o filtro de `expiresAt` só entra nos estados que vencem. `count === 0` → `409 "O agendamento mudou de estado; recarregue e tente novamente"` (sem consulta de apoio: o 404 já foi decidido no passo 1). 23P01 no aceite → sobe para o filtro global: `409 "O agendamento mudou ou o horário não está mais disponível"`.
 
 O `ACCEPT` roda numa transação: trava o perfil do avaliador (`SELECT 1 FROM "InspectorProfile" WHERE "userId" = ... FOR NO KEY UPDATE`, o modo mínimo que conflita consigo mesmo), para que dois aceites sobrepostos do mesmo avaliador entrem em fila e o perdedor receba o 23P01 em vez de um deadlock na checagem da exclusion constraint (risco 82 do `docs/audit.md`); confere `verified` no momento do aceite (`409 "Seu perfil de avaliador precisa estar verificado para aceitar"`), expira os `AWAITING_PAYMENT` vencidos do mesmo avaliador (nunca `ACCEPTED` nem `PAID`) e grava `ACCEPTED` com `expiresAt` nulo.
+
+O envio do laudo (`COMPLETE_WITH_REPORT`) faz as checagens 1 e 2, depois o horário (`agora >= startsAt`, com o instante exato aceito; antes dele, 409 `REPORT_TOO_EARLY`) e só então abre a transação: primeiro o `updateMany` para `COMPLETED`, filtrado por `ACCEPTED` (`count === 0` → 409 `STATE_CHANGED`, sem inserir nada), depois o insert do laudo com os 4 itens. Sem o lock do perfil: `COMPLETED` fica fora da exclusion constraint. Não grava `endedAt` nem `endedBy`; o momento da conclusão é o `createdAt` do laudo, lido do `CLOCK`. O `verified` não é conferido de novo. A validação do corpo (400) acontece antes, no `ValidationPipe`, como nas outras rotas.
 
 **Regra geral do lock do perfil:** toda escrita que coloca ou mantém uma linha no conjunto de `Appointment_inspector_slot_excl` (status `ACCEPTED`, `AWAITING_PAYMENT` ou `PAID`), seja entrando nele ou continuando nele com uma versão nova da linha, pega antes o lock do perfil do avaliador (`FOR NO KEY UPDATE`), como **primeira instrução da transação**. Quem travasse uma linha de `Appointment` antes e o perfil depois poderia fechar um ciclo de deadlock com o `ACCEPT`. O `ACCEPT` segue a regra, e a futura transição para `PAID` deve segui-la.
 
@@ -269,12 +275,14 @@ Todas com `@UseGuards(JwtAuthGuard)`, **sem `RolesGuard`** (vale o papel no agen
 | `POST /appointments/:id/accept` | INSPECTOR | — | 200 `InspectorAppointmentResponseDto` |
 | `POST /appointments/:id/decline` | INSPECTOR | — | 200 `InspectorAppointmentResponseDto` |
 | `POST /appointments/:id/cancel` | BUYER, SELLER, INSPECTOR | — | 200 `oneOf` |
+| `POST /appointments/:id/report` | INSPECTOR | `SubmitInspectionReportDto { items: [{ item, result, note? }], conclusion }` | 200 `InspectorAppointmentResponseDto` |
+| `GET /appointments/:id/report` | BUYER, SELLER, INSPECTOR | — | 200 `InspectionReportResponseDto` |
 
 O vendedor vê o pedido desde `AWAITING_SELLER`.
 
 ### Período e ordem de `GET /appointments` (PR #58)
 
-- **Motivo:** a agenda do avaliador, uma lista por dia das avaliações confirmadas (`as=INSPECTOR&status=ACCEPTED`). Nenhuma rota leva um `ACCEPTED` a `COMPLETED`, então as avaliações passadas não saem da lista; sem filtro por data, com no máximo 50 por página e a ordem por `createdAt`, a agenda podia cortar avaliações futuras.
+- **Motivo:** a agenda do avaliador, uma lista por dia das avaliações confirmadas (`as=INSPECTOR&status=ACCEPTED`). Na PR #58 nenhuma rota levava um `ACCEPTED` a `COMPLETED`, então as avaliações passadas não saíam da lista; sem filtro por data, com no máximo 50 por página e a ordem por `createdAt`, a agenda podia cortar avaliações futuras. Desde a PR #60, a avaliação com laudo sai dessa lista, e a sem laudo continua nela.
 - **Período:** `startsFrom` (inclusive) e `startsBefore` (exclusive) filtram o `startsAt`. Os dois são opcionais e independentes. Um dia é `[00:00 do dia, 00:00 do dia seguinte)` no fuso de quem consulta.
 - **Formato:** `aaaa-mm-ddThh:mm:ss`, com `.sss` opcional, terminado em `Z` ou `±hh:mm`, ano de 1900 a 2099 e hora de 00 a 23; a data precisa existir. É mais fechado que o do `startsAt` do `POST`. Na URL, o `+` do fuso vai codificado como `%2B`.
 - **Intervalo:** `startsFrom` que não é anterior a `startsBefore`, comparados como instantes (datas iguais inclusive), é 400 `VALIDATION_FAILED` ("startsFrom precisa ser anterior a startsBefore"), sem consultar o banco.
@@ -286,6 +294,24 @@ O vendedor vê o pedido desde `AWAITING_SELLER`.
 
 - A paginação é por deslocamento: se agendamentos forem criados ou mudarem de estado entre uma página e a seguinte, um item pode ser pulado ou repetido.
 - O filtro é pelo início (`startsAt`): `startsFrom` igual ao instante atual deixa de fora uma avaliação que já começou e ainda não terminou. Quem quer ver o dia inteiro envia o início do dia.
+
+### Laudo (PR #60)
+
+- **Envio:** `POST /appointments/:id/report` (operationId `submitAppointmentReport`), um só, com os 4 itens (`ENGINE`, `BODYWORK_PAINT`, `SUSPENSION_BRAKES`, `DOCUMENTS`), cada um uma vez, e o parecer. O laudo não é alterado depois.
+- **Leitura:** `GET /appointments/:id/report` (operationId `getAppointmentReport`), com `Cache-Control: no-store`, responde `{ appointmentId, items: [{ item, result, note }], conclusion, submittedAt }`, igual para os três participantes, com os itens na ordem do enum, sem ids de usuário e sem valores.
+- **Textos:** `result` é `OK`, `ATTENTION` ou `PROBLEM`. A `note` é obrigatória em `ATTENTION` e `PROBLEM` e opcional em `OK`, com até 500 caracteres; o `conclusion` tem de 20 a 2000. Os dois passam por `trim`, e o tamanho é contado em code points (`@CodePointLength`), como o `char_length` dos CHECKs.
+
+| Caso | Código | `code` |
+| --- | --- | --- |
+| Corpo inválido | 400 | `VALIDATION_FAILED` |
+| JSON malformado | 400 | `INVALID_BODY` |
+| Id que não é uuid | 400 | `INVALID_ID` |
+| Não existe ou não participa (envio e leitura) | 404 | `APPOINTMENT_NOT_FOUND` |
+| Comprador ou vendedor no envio | 403 | `FORBIDDEN` |
+| Envio fora de `ACCEPTED` (inclui o segundo envio) | 409 | `INVALID_STATE` |
+| Envio antes do `startsAt` | 409 | `REPORT_TOO_EARLY` |
+| Estado mudou entre a leitura e a gravação | 409 | `STATE_CHANGED` |
+| Participante lê um agendamento sem laudo | 404 | `REPORT_NOT_FOUND` |
 
 ### Erros de `POST /appointments` (ordem de checagem)
 
@@ -335,6 +361,7 @@ Base (sem dinheiro e **sem ids de usuário**): `id`, `status`, `myRole`, `listin
 
 - **Unitários:** matriz completa de `decide()` com `it.each` (atores × ações × estados), esperado escrito à mão; `splitPlatformFee`; `deadlineFor`; service com Prisma mockado e `CLOCK` falso (cada erro do POST, 404 para não participante, 403, 409 por estado, prazo e `count: 0`, 23P01 e P2002 → 409); chaves exatas de cada DTO por perfil.
 - **E2E** (`test/appointments.e2e-spec.ts`, `resetDatabase` com `"Appointment"`, fixture `verifiedInspector`, `CLOCK` sobrescrito): fluxo feliz até `ACCEPTED` com o `oneOf` no `/docs-json`; regras de confiança; privacidade; tempo; concorrência (dois `accept` sobrepostos, `accept` × `cancel`, dois `POST` iguais, `POST` × `pause`), sempre afirmando invariantes e nunca 500; `/inspectors/me`; gancho do anúncio.
+- **E2E do laudo** (`test/appointments-report.e2e-spec.ts`, PR #60): envio, validação do corpo, leitura, efeitos do `COMPLETED` e os CHECKs por SQL direto.
 - **Corrida criação × status do anúncio:** a criação trava o anúncio com `SELECT ... FOR SHARE`; a transição do anúncio faz o `UPDATE` do Listing antes de cancelar os agendamentos.
 
 ## 8. Ordem dos commits
@@ -363,6 +390,24 @@ Base (sem dinheiro e **sem ids de usuário**): `id`, `status`, `myRole`, `listin
 | 12 | Prazos e antecedência (PR #51) | 24h para cada resposta, limitadas ao `startsAt`; antecedência mínima de 48h, no lugar das 24h da decisão 3 (seção 11; implementada na PR #53) |
 | 13 | Vendedor na avaliação (PR #51) | Está presente, sem check-in no sistema na versão de teste, e vê o laudo (seção 11) |
 | 14 | Escolha do avaliador pela plataforma (PR #51) | Ideia futura, sem desenho (seção 11) |
+| 15 | Laudo da avaliação (PR #60) | O avaliador envia o laudo, que leva o agendamento de `ACCEPTED` direto a `COMPLETED` (detalhes abaixo) |
+
+### Decisão 15: o laudo (PR #60)
+
+- O avaliador envia o laudo de um `ACCEPTED`, só com `agora >= startsAt`. O caminho `PAID` → `REPORT_SUBMITTED` continua declarado, como estava.
+- O envio conclui: `ACCEPTED` → `COMPLETED`, sem aprovação nem disputa. `APPROVE`, `OPEN_DISPUTE` e `AUTO_RELEASE` continuam só declarados.
+- Sem fotos.
+- As regras do `CANCEL` não mudam: antes do laudo, um `ACCEPTED` é cancelável inclusive depois do `startsAt`; depois dele, está em `COMPLETED` e ninguém cancela.
+- Quatro itens fixos (motor; lataria e pintura; suspensão e freios; documentos), cada um `OK`, `ATTENTION` ou `PROBLEM`, com observação obrigatória nos dois últimos (até 500 caracteres) e parecer final obrigatório (20 a 2000).
+- Só os três participantes leem o laudo; para os demais, o mesmo 404 do agendamento.
+- Um único `POST` com os itens e o parecer; o laudo é imutável.
+- Todo texto livre passa por `trim`, e só espaços conta como vazio.
+- **Ação nova `COMPLETE_WITH_REPORT`**, em vez de dar dois destinos ao `SUBMIT_REPORT`, que ligaria também o caminho pago.
+- **`availableActions` só pelo estado:** o horário é conferido na rota.
+- **Duas tabelas** (`InspectionReport` e `InspectionReportItem`). O banco garante no máximo 4 itens sem repetição; o mínimo de 4 é garantido só pela API.
+- **CHECKs** do tamanho do parecer e da observação e da observação obrigatória, e **contagem por code points** na API, porque o `@MaxLength` desconta o U+FE0F e o `char_length` conta.
+- **Sem `endedAt` nem `endedBy`** em `COMPLETED` (o `Appointment_ended_chk` exige `endedBy` nulo).
+- **Enums abertos:** `InspectionItem` e `InspectionResult` só crescem. Um valor novo em `InspectionItem` é uma mudança incompatível no envio, porque o `POST` exige um item de cada, e os laudos enviados antes dele podem não ter o item novo.
 
 **Premissas confirmadas:** `ACCEPT` exige `verified` no momento do aceite; sem campo de motivo; `ARCHIVED` é final e `SOLD` só vai para `ARCHIVED`; `PATCH` em anúncio arquivado responde 409; `POST /appointments` com limite de 10/min.
 
@@ -388,12 +433,17 @@ O caminho declarado `ACCEPTED` → `AWAITING_PAYMENT` → `PAID` não funciona s
 
 ### Para o desenho do laudo
 
-Como nada acontece com um `ACCEPTED` depois do `startsAt`, o desenho do laudo precisa decidir (risco 9 do `docs/audit.md`):
+Resolvido na PR #60 (decisão 15), para a avaliação **com** laudo: o `COMPLETED` é o fim do ciclo, ninguém o cancela, a saída do anúncio de `ACTIVE` não o alcança, e o comprador pode pedir outra avaliação ao mesmo avaliador no mesmo anúncio.
 
-- **Cancelamento depois do início:** qualquer participante ainda pode cancelar um `ACCEPTED` depois do `startsAt`, inclusive de uma avaliação já feita.
-- **Fim do ciclo:** um `ACCEPTED` só sai do estado por cancelamento; sem ele, fica assim para sempre.
-- **Anúncio vendido, pausado ou arquivado:** cancela todos os `ACCEPTED` do anúncio, inclusive os de avaliações já feitas, com `endedBy = SELLER`.
-- **Segunda avaliação:** enquanto o `ACCEPTED` existir, o `APPOINTMENT_DUPLICATE` impede o comprador de pedir outra avaliação ao mesmo avaliador no mesmo anúncio.
+Continua aberto (risco 9 do `docs/audit.md`):
+
+- **Cancelamento depois da avaliação e antes do laudo:** qualquer participante pode cancelar um `ACCEPTED` depois do `startsAt`, e o avaliador perde o envio.
+- **Anúncio vendido, pausado ou arquivado antes do laudo:** cancela o `ACCEPTED`, com `endedBy = SELLER`, mesmo de uma avaliação já feita.
+- **Sem laudo, sem fim:** um `ACCEPTED` sem laudo só sai do estado por cancelamento, e o `APPOINTMENT_DUPLICATE` vale enquanto ele existir.
+- **Fotos:** fora da PR #60.
+- **Aprovação e disputa:** o comprador não aprova nem contesta o laudo.
+- **Nota do avaliador:** não existe.
+- **No-show:** sem check-in, nada distingue a avaliação que não aconteceu. Num no-show, o avaliador consegue enviar o laudo no `startsAt` e encerrar o agendamento em `COMPLETED`.
 
 ## 11. Local da avaliação e aprovação do vendedor
 
@@ -431,7 +481,8 @@ Ações que cada papel tem em cada estado (`availableActions`):
 | --- | --- | --- | --- |
 | `AWAITING_SELLER` | `CANCEL` | `SELLER_ACCEPT`, `SELLER_DECLINE` | `CANCEL` |
 | `REQUESTED` | `CANCEL` | `CANCEL` | `ACCEPT`, `DECLINE`, `CANCEL` |
-| `ACCEPTED`, `AWAITING_PAYMENT` | `CANCEL` | `CANCEL` | `CANCEL` |
+| `ACCEPTED` | `CANCEL` | `CANCEL` | `CANCEL`, `COMPLETE_WITH_REPORT` |
+| `AWAITING_PAYMENT` | `CANCEL` | `CANCEL` | `CANCEL` |
 | demais | nenhuma | nenhuma | nenhuma |
 
 ### Vendedor na avaliação
@@ -441,7 +492,7 @@ Ações que cada papel tem em cada estado (`availableActions`):
 
 ### Ideia futura: a plataforma escolhe o avaliador
 
-No lugar do comprador, a plataforma escolhe entre os avaliadores livres no horário, com peso pela nota, como o Uber distribui as corridas. O motivo é evitar que comprador e avaliador combinem o resultado contra o vendedor. Na versão de teste, a proteção é o vendedor poder recusar o pedido, estar presente e ver o laudo com fotos.
+No lugar do comprador, a plataforma escolhe entre os avaliadores livres no horário, com peso pela nota, como o Uber distribui as corridas. O motivo é evitar que comprador e avaliador combinem o resultado contra o vendedor. Na versão de teste, a proteção é o vendedor poder recusar o pedido, estar presente e ver o laudo (sem fotos na PR #60).
 
 ## 12. Tela de pedir avaliação
 

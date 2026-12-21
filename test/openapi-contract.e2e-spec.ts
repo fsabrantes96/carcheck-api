@@ -146,6 +146,8 @@ const OPERATION_IDS: [string, string, string][] = [
   ['post', '/appointments/{id}/cancel', 'cancelAppointment'],
   ['post', '/appointments/{id}/seller-accept', 'acceptAppointmentAsSeller'],
   ['post', '/appointments/{id}/seller-decline', 'declineAppointmentAsSeller'],
+  ['post', '/appointments/{id}/report', 'submitAppointmentReport'],
+  ['get', '/appointments/{id}/report', 'getAppointmentReport'],
 ];
 
 const NAMED_ENUMS: Record<string, string[]> = {
@@ -161,7 +163,15 @@ const NAMED_ENUMS: Record<string, string[]> = {
     'CANCEL',
     'SELLER_ACCEPT',
     'SELLER_DECLINE',
+    'COMPLETE_WITH_REPORT',
   ],
+  InspectionItem: [
+    'ENGINE',
+    'BODYWORK_PAINT',
+    'SUSPENSION_BRAKES',
+    'DOCUMENTS',
+  ],
+  InspectionResult: ['OK', 'ATTENTION', 'PROBLEM'],
   AppointmentParticipant: ['BUYER', 'SELLER', 'INSPECTOR'],
   Specialty: Object.values(Specialty),
   FuelType: Object.values(FuelType),
@@ -919,6 +929,58 @@ describe('Contrato OpenAPI (e2e)', () => {
         );
       },
     );
+  });
+
+  describe('laudo', () => {
+    const PATH = '/appointments/{id}/report';
+    const OPEN = 'A lista pode crescer; trate valor desconhecido sem quebrar.';
+
+    it.each([
+      ['InspectionItem', `Item avaliado no laudo. ${OPEN}`],
+      ['InspectionResult', `Resultado de um item do laudo. ${OPEN}`],
+    ])('o enum aberto %s tem descrição própria', (name, description) => {
+      expect(doc.components.schemas[name]?.description ?? '').toBe(description);
+    });
+
+    it('o POST (com transação) cita no 409 o cedo demais e o conflito de transação', () => {
+      const description = op('post', PATH)?.responses['409']?.description ?? '';
+
+      expect(description).toContain('Conflito ao processar, tente novamente');
+      expect(description).toContain('antes do início');
+    });
+
+    it('o GET documenta o header Cache-Control: no-store no 200', () => {
+      const ok = op('get', PATH)?.responses['200'] as
+        | (Response & { headers?: Record<string, { description: string }> })
+        | undefined;
+
+      expect(ok?.headers?.['Cache-Control']?.description ?? '').toContain(
+        'no-store',
+      );
+    });
+
+    it('os limites do parecer e da observação estão no contrato', () => {
+      const { SubmitInspectionReportDto, InspectionReportItemDto } =
+        doc.components.schemas;
+
+      expect({
+        conclusion: SubmitInspectionReportDto?.properties?.conclusion,
+        note: InspectionReportItemDto?.properties?.note,
+        items: SubmitInspectionReportDto?.properties?.items,
+      }).toMatchObject({
+        conclusion: { type: 'string', minLength: 20, maxLength: 2000 },
+        note: { type: 'string', maxLength: 500, nullable: true },
+        items: { type: 'array', minItems: 4, maxItems: 4 },
+      });
+    });
+
+    it('availableActions diz que o laudo só é aceito a partir do startsAt', () => {
+      const actions =
+        doc.components.schemas.InspectorAppointmentResponseDto.properties
+          ?.availableActions;
+
+      expect(actions?.description).toContain('a partir do startsAt');
+    });
   });
 
   describe('schemas', () => {

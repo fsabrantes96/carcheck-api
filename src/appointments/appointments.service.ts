@@ -53,6 +53,8 @@ import type { AppointmentResponseDto } from './dto/appointment-response.dto.js';
 import type { ListAppointmentsQueryDto } from './dto/list-appointments-query.dto.js';
 import type { PaginatedAppointmentsResponseDto } from './dto/paginated-appointments-response.dto.js';
 import type { CreateAppointmentDto } from './dto/create-appointment.dto.js';
+import { InspectionReportResponseDto } from './dto/inspection-report-response.dto.js';
+import type { SubmitInspectionReportDto } from './dto/submit-inspection-report.dto.js';
 import { MEETING_PLACE_SELECT } from './meeting-place.js';
 
 const NOT_FOUND_MESSAGE = 'Agendamento não encontrado';
@@ -80,19 +82,17 @@ const PARTICIPANT_FIELD: Record<
   INSPECTOR: 'inspectorUserId',
 };
 
-/** Verbo da mensagem de 403 de cada ação com rota. */
-const ACTION_VERB: Record<
-  'SELLER_ACCEPT' | 'SELLER_DECLINE' | 'ACCEPT' | 'DECLINE' | 'CANCEL',
-  string
-> = {
-  SELLER_ACCEPT: 'aprovar',
-  SELLER_DECLINE: 'recusar',
-  ACCEPT: 'aceitar',
-  DECLINE: 'recusar',
-  CANCEL: 'cancelar',
-};
+/** Mensagem de 403 de cada ação com rota. */
+export const FORBIDDEN_ACTION_MESSAGE = {
+  SELLER_ACCEPT: 'Você não pode aprovar este agendamento',
+  SELLER_DECLINE: 'Você não pode recusar este agendamento',
+  ACCEPT: 'Você não pode aceitar este agendamento',
+  DECLINE: 'Você não pode recusar este agendamento',
+  CANCEL: 'Você não pode cancelar este agendamento',
+  COMPLETE_WITH_REPORT: 'Você não pode enviar o laudo deste agendamento',
+} satisfies Partial<Record<AppointmentAction, string>>;
 
-type RouteAction = keyof typeof ACTION_VERB;
+type RouteAction = keyof typeof FORBIDDEN_ACTION_MESSAGE;
 
 /** O que a transição lê do agendamento antes de decidir. */
 type TransitionSnapshot = {
@@ -464,6 +464,87 @@ export class AppointmentsService {
   }
 
   /**
+   * Avaliador envia o laudo de um ACCEPTED, a partir do startsAt, e o
+   * agendamento vai para COMPLETED. O status muda primeiro, filtrado pelo
+   * estado lido: quem perde a corrida (outro envio, um cancelamento) recebe
+   * 409 sem inserir nada. Sem o lock do perfil: COMPLETED não ocupa o horário.
+   */
+  async submitReport(
+    id: string,
+    userId: string,
+    dto: SubmitInspectionReportDto,
+  ): Promise<InspectorAppointmentResponseDto> {
+    const { snapshot, now } = await this.prepare(
+      id,
+      userId,
+      'COMPLETE_WITH_REPORT',
+    );
+    if (now < snapshot.startsAt) {
+      throw new ConflictException(
+        withCode(
+          ErrorCode.REPORT_TOO_EARLY,
+          'O laudo só pode ser enviado a partir do horário de início da avaliação',
+        ),
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await this.write(tx, snapshot, now, { status: 'COMPLETED' });
+      await tx.inspectionReport.create({
+        data: {
+          appointmentId: id,
+          conclusion: dto.conclusion,
+          createdAt: now,
+          items: {
+            create: dto.items.map(({ item, result, note }) => ({
+              item,
+              result,
+              note: note || null,
+            })),
+          },
+        },
+      });
+    });
+
+    return InspectorAppointmentResponseDto.from(await this.load(id));
+  }
+
+  /**
+   * O laudo, para qualquer um dos três participantes. Quem não participa
+   * recebe o mesmo 404 de um agendamento que não existe, com ou sem laudo.
+   */
+  async getReport(
+    id: string,
+    userId: string,
+  ): Promise<InspectionReportResponseDto> {
+    const appointment = await this.prisma.appointment.findUnique({
+      where: { id },
+      select: {
+        buyerId: true,
+        sellerId: true,
+        inspectorUserId: true,
+        report: {
+          select: {
+            appointmentId: true,
+            conclusion: true,
+            createdAt: true,
+            items: { select: { item: true, result: true, note: true } },
+          },
+        },
+      },
+    });
+    if (!appointment || !participantOf(appointment, userId))
+      throw new NotFoundException(
+        withCode(ErrorCode.APPOINTMENT_NOT_FOUND, NOT_FOUND_MESSAGE),
+      );
+    if (!appointment.report)
+      throw new NotFoundException(
+        withCode(ErrorCode.REPORT_NOT_FOUND, 'Laudo não encontrado'),
+      );
+    return InspectionReportResponseDto.from(appointment.report);
+  }
+
+  /**
    * Checagens comuns às ações, na ordem do desenho: 404 se não participa,
    * 403 se o papel não pode, 409 se o estado não permite e 409 se o prazo
    * venceu. No prazo vencido, grava EXPIRED antes de lançar e fora de
@@ -490,14 +571,11 @@ export class AppointmentsService {
         withCode(ErrorCode.APPOINTMENT_NOT_FOUND, NOT_FOUND_MESSAGE),
       );
 
-    const decision = decide(role, action as AppointmentAction, snapshot.status);
+    const decision = decide(role, action, snapshot.status);
     if (!decision.ok) {
       throw decision.reason === 'FORBIDDEN_ACTOR'
         ? new ForbiddenException(
-            withCode(
-              ErrorCode.FORBIDDEN,
-              `Você não pode ${ACTION_VERB[action]} este agendamento`,
-            ),
+            withCode(ErrorCode.FORBIDDEN, FORBIDDEN_ACTION_MESSAGE[action]),
           )
         : new ConflictException(
             withCode(

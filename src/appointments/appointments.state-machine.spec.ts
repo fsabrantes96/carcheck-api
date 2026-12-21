@@ -34,6 +34,7 @@ const WHO_CAN: Record<AppointmentAction, Actor[]> = {
   AUTO_RELEASE: ['SYSTEM'],
   SELLER_ACCEPT: ['SELLER'],
   SELLER_DECLINE: ['SELLER'],
+  COMPLETE_WITH_REPORT: ['INSPECTOR'],
 };
 
 /** Ações da aprovação do vendedor (seção 11 do desenho). */
@@ -59,6 +60,9 @@ const ALLOWED: [Actor, AppointmentAction, Status, Status][] = [
   ['INSPECTOR', 'CANCEL', 'REQUESTED', 'CANCELLED'],
   ['INSPECTOR', 'CANCEL', 'ACCEPTED', 'CANCELLED'],
   ['INSPECTOR', 'CANCEL', 'AWAITING_PAYMENT', 'CANCELLED'],
+
+  // Versão sem pagamento: o laudo conclui o agendamento.
+  ['INSPECTOR', 'COMPLETE_WITH_REPORT', 'ACCEPTED', 'COMPLETED'],
 
   ['SYSTEM', 'EXPIRE', 'AWAITING_SELLER', 'EXPIRED'],
   ['SYSTEM', 'EXPIRE', 'REQUESTED', 'EXPIRED'],
@@ -107,10 +111,10 @@ const MATRIX: [Actor, AppointmentAction, Status, Expected][] = ACTORS.flatMap(
 
 describe('máquina de estados do agendamento', () => {
   describe('consistência da especificação escrita no teste', () => {
-    it('cobre 4 atores × 12 ações × 11 estados = 528 combinações', () => {
-      expect(ACTIONS).toHaveLength(12);
+    it('cobre 4 atores × 13 ações × 11 estados = 572 combinações', () => {
+      expect(ACTIONS).toHaveLength(13);
       expect(STATUSES).toHaveLength(11);
-      expect(MATRIX).toHaveLength(528);
+      expect(MATRIX).toHaveLength(572);
     });
 
     it('toda linha permitida usa um ator que pode executar a ação', () => {
@@ -185,7 +189,7 @@ describe('máquina de estados do agendamento', () => {
       },
     );
 
-    it('com as ações que têm rota (e a expiração do sistema), a partir de AWAITING_SELLER só se alcança AWAITING_SELLER, REQUESTED, ACCEPTED, DECLINED, CANCELLED e EXPIRED (nunca AWAITING_PAYMENT)', () => {
+    it('com as ações que têm rota (e a expiração do sistema), a partir de AWAITING_SELLER só se alcança AWAITING_SELLER, REQUESTED, ACCEPTED, COMPLETED, DECLINED, CANCELLED e EXPIRED (nunca AWAITING_PAYMENT)', () => {
       const actions: [Actor, AppointmentAction][] = [
         ...(['BUYER', 'SELLER', 'INSPECTOR'] as Actor[]).flatMap((actor) =>
           ROUTE_ACTIONS.map((action): [Actor, AppointmentAction] => [
@@ -213,6 +217,7 @@ describe('máquina de estados do agendamento', () => {
           'ACCEPTED',
           'AWAITING_SELLER',
           'CANCELLED',
+          'COMPLETED',
           'DECLINED',
           'EXPIRED',
           'REQUESTED',
@@ -220,10 +225,11 @@ describe('máquina de estados do agendamento', () => {
       );
     });
 
-    it('as rotas desta versão são exatamente accept, decline, cancel, seller-accept e seller-decline', () => {
+    it('as rotas desta versão são exatamente accept, decline, cancel, seller-accept, seller-decline e o envio do laudo', () => {
       expect([...ROUTE_ACTIONS].sort()).toEqual([
         'ACCEPT',
         'CANCEL',
+        'COMPLETE_WITH_REPORT',
         'DECLINE',
         'SELLER_ACCEPT',
         'SELLER_DECLINE',
@@ -240,7 +246,7 @@ describe('máquina de estados do agendamento', () => {
       ['BUYER', 'REQUESTED', ['CANCEL']],
       ['SELLER', 'REQUESTED', ['CANCEL']],
       ['SELLER', 'ACCEPTED', ['CANCEL']],
-      ['INSPECTOR', 'ACCEPTED', ['CANCEL']],
+      ['INSPECTOR', 'ACCEPTED', ['CANCEL', 'COMPLETE_WITH_REPORT']],
       ['BUYER', 'AWAITING_PAYMENT', ['CANCEL']],
       // PAID: o avaliador pode SUBMIT_REPORT na tabela, mas não há rota ainda.
       ['INSPECTOR', 'PAID', []],

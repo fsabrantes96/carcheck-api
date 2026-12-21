@@ -8,7 +8,7 @@
  * (32 bits) do Postgres: acima disso o banco rejeita e a API respondia 500.
  */
 
-import { Specialty } from '../generated/prisma/client.js';
+import { InspectionItem, Specialty } from '../generated/prisma/client.js';
 
 // Usuário
 export const NAME_MIN_LENGTH = 2;
@@ -83,6 +83,14 @@ export const ADDRESS_NEIGHBORHOOD_MAX_LENGTH = 100;
 export const INSPECTION_PRICE_MIN_CENTS = 0;
 /** R$ 5.000,00. Também é o teto de MIN_INSPECTION_PRICE_CENTS no validateEnv. */
 export const INSPECTION_PRICE_MAX_CENTS = 500_000;
+
+// Laudo da avaliação. Os tamanhos são contados em code points, como o
+// char_length dos CHECKs da migration add_inspection_report.
+/** Exatamente um de cada item do enum. */
+export const REPORT_ITEMS_COUNT = Object.values(InspectionItem).length;
+export const REPORT_CONCLUSION_MIN_LENGTH = 20;
+export const REPORT_CONCLUSION_MAX_LENGTH = 2000;
+export const REPORT_NOTE_MAX_LENGTH = 500;
 
 // Paginação
 export const PAGE_MIN = 1;

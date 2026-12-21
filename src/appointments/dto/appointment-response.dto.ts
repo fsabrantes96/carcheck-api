@@ -136,7 +136,8 @@ export abstract class AppointmentBaseResponseDto {
     enum: CONTRACT_ACTIONS,
     enumName: 'AppointmentAction',
     isArray: true,
-    description: 'Ações que quem chama pode executar agora',
+    description:
+      'Ações que quem chama pode executar agora. COMPLETE_WITH_REPORT (enviar o laudo) aparece ao avaliador em todo ACCEPTED, mas o envio só é aceito a partir do startsAt',
   })
   availableActions: AppointmentAction[];
   @ApiProperty() createdAt: Date;
