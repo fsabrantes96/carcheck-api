@@ -55,8 +55,13 @@ import type { AppointmentResponseDto } from './dto/appointment-response.dto.js';
 import { ListAppointmentsQueryDto } from './dto/list-appointments-query.dto.js';
 import { PaginatedAppointmentsResponseDto } from './dto/paginated-appointments-response.dto.js';
 import { CreateAppointmentDto } from './dto/create-appointment.dto.js';
+import { InspectionReportResponseDto } from './dto/inspection-report-response.dto.js';
+import { SubmitInspectionReportDto } from './dto/submit-inspection-report.dto.js';
 
-/** Os dois GET podem trazer o endereço completo: não ficam em cache. */
+/**
+ * Os GET podem trazer dados reservados aos participantes (endereço completo,
+ * laudo): não ficam em cache.
+ */
 const NO_STORE_HEADERS = {
   'Cache-Control': {
     description: 'no-store: a resposta não deve ser guardada em cache',
@@ -319,5 +324,65 @@ export class AppointmentsController {
     @CurrentUser() user: JwtPayload,
   ): Promise<AppointmentResponseDto> {
     return this.appointments.cancel(id, user.sub);
+  }
+
+  @Post(':id/report')
+  @ApiOperationId('submitAppointmentReport')
+  @ApiUuidParam()
+  @HttpCode(200)
+  @ApiOkResponse({
+    type: InspectorAppointmentResponseDto,
+    description:
+      'Laudo enviado (ACCEPTED → COMPLETED); não pode ser alterado depois',
+  })
+  @ApiBadRequestResponse({
+    type: ErrorResponseDto,
+    description: `Dados inválidos (lista em errors), corpo malformado ou ${INVALID_UUID_DESCRIPTION}`,
+  })
+  @ApiBodyErrorResponses()
+  @ApiForbiddenResponse({
+    type: ErrorResponseDto,
+    description:
+      'Você não pode enviar o laudo deste agendamento (só o avaliador)',
+  })
+  @ApiNotFoundResponse({
+    type: ErrorResponseDto,
+    description: 'Agendamento não encontrado (ou você não participa dele)',
+  })
+  @ApiConflictResponse({
+    type: ErrorResponseDto,
+    description: `Estado não permite (só em ACCEPTED), envio antes do início da avaliação ou estado mudou, ${TRANSACTION_CONFLICT_DESCRIPTION}`,
+  })
+  submitReport(
+    @Param('id', parseIdPipe) id: string,
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: SubmitInspectionReportDto,
+  ): Promise<InspectorAppointmentResponseDto> {
+    return this.appointments.submitReport(id, user.sub, dto);
+  }
+
+  @Get(':id/report')
+  @ApiOperationId('getAppointmentReport')
+  @ApiUuidParam()
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({
+    type: InspectionReportResponseDto,
+    description: 'O laudo, igual para os três participantes',
+    headers: NO_STORE_HEADERS,
+  })
+  @ApiBadRequestResponse({
+    type: ErrorResponseDto,
+    description: INVALID_UUID_DESCRIPTION,
+  })
+  @ApiNotFoundResponse({
+    type: ErrorResponseDto,
+    description:
+      'Agendamento não encontrado (ou você não participa dele), ou laudo ainda não enviado',
+  })
+  getReport(
+    @Param('id', parseIdPipe) id: string,
+    @CurrentUser() user: JwtPayload,
+  ): Promise<InspectionReportResponseDto> {
+    return this.appointments.getReport(id, user.sub);
   }
 }

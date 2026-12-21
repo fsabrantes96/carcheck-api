@@ -175,10 +175,47 @@ model Appointment {
   endedBy              AppointmentActor?
   createdAt            DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime          @updatedAt @db.Timestamptz(3)
+  report               InspectionReport?
 
   @@index([buyerId, createdAt])
   @@index([sellerId, createdAt])
   @@index([inspectorUserId, startsAt])
   @@index([listingId, status])
   @@index([status, expiresAt])
+}
+
+enum InspectionItem {
+  ENGINE // motor
+  BODYWORK_PAINT // lataria e pintura
+  SUSPENSION_BRAKES // suspensão e freios
+  DOCUMENTS // documentos
+}
+
+enum InspectionResult {
+  OK
+  ATTENTION
+  PROBLEM
+}
+
+/// Laudo da avaliação, enviado uma vez e nunca alterado.
+/// ATENÇÃO: os CHECKs do tamanho do parecer e da observação ficam só no SQL da
+/// migration add_inspection_report; o Prisma não os enxerga. O mínimo de 4
+/// itens é garantido só pela API.
+model InspectionReport {
+  id            String                 @id @default(uuid())
+  appointmentId String                 @unique
+  appointment   Appointment            @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  conclusion    String
+  createdAt     DateTime               @default(now()) @db.Timestamptz(3)
+  items         InspectionReportItem[]
+}
+
+model InspectionReportItem {
+  reportId String
+  report   InspectionReport @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  item     InspectionItem
+  result   InspectionResult
+  note     String? // obrigatória em ATTENTION e PROBLEM
+
+  @@id([reportId, item])
 }

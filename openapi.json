@@ -2798,6 +2798,234 @@
           "appointments"
         ]
       }
+    },
+    "/appointments/{id}/report": {
+      "post": {
+        "operationId": "submitAppointmentReport",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitInspectionReportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Laudo enviado (ACCEPTED → COMPLETED); não pode ser alterado depois",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectorAppointmentResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados inválidos (lista em errors), corpo malformado ou Identificador inválido: o id precisa ser uuid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente, inválido ou expirado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Você não pode enviar o laudo deste agendamento (só o avaliador)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agendamento não encontrado (ou você não participa dele)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Estado não permite (só em ACCEPTED), envio antes do início da avaliação ou estado mudou, ou \"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição muito grande (acima de 100kb)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Formato da requisição não suportado: Content-Type diferente de application/json ou application/x-www-form-urlencoded, ou Content-Encoding/charset não suportado. Vem antes da autenticação",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 100 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "appointments"
+        ]
+      },
+      "get": {
+        "operationId": "getAppointmentReport",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "O laudo, igual para os três participantes",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionReportResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Identificador inválido: o id precisa ser uuid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente, inválido ou expirado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agendamento não encontrado (ou você não participa dele), ou laudo ainda não enviado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 100 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "appointments"
+        ]
+      }
     }
   },
   "info": {
@@ -2854,7 +3082,9 @@
           "INSPECTOR_NOT_VERIFIED",
           "PRICE_BELOW_MINIMUM",
           "INVALID_SCHEDULE",
-          "INSPECTOR_ADDRESS_MISSING"
+          "INSPECTOR_ADDRESS_MISSING",
+          "REPORT_TOO_EARLY",
+          "REPORT_NOT_FOUND"
         ],
         "description": "Código do erro, estável e legível por máquina. O cliente decide por ele, não pela mensagem, que é texto para pessoas e pode mudar. A lista pode crescer; trate code desconhecido pelo status HTTP."
       },
@@ -4070,7 +4300,8 @@
           "CONFIRM",
           "CANCEL",
           "SELLER_ACCEPT",
-          "SELLER_DECLINE"
+          "SELLER_DECLINE",
+          "COMPLETE_WITH_REPORT"
         ],
         "description": "Ação sobre o agendamento. A lista pode crescer; trate valor desconhecido sem quebrar."
       },
@@ -4140,7 +4371,7 @@
           },
           "availableActions": {
             "type": "array",
-            "description": "Ações que quem chama pode executar agora",
+            "description": "Ações que quem chama pode executar agora. COMPLETE_WITH_REPORT (enviar o laudo) aparece ao avaliador em todo ACCEPTED, mas o envio só é aceito a partir do startsAt",
             "items": {
               "$ref": "#/components/schemas/AppointmentAction"
             }
@@ -4245,7 +4476,7 @@
           },
           "availableActions": {
             "type": "array",
-            "description": "Ações que quem chama pode executar agora",
+            "description": "Ações que quem chama pode executar agora. COMPLETE_WITH_REPORT (enviar o laudo) aparece ao avaliador em todo ACCEPTED, mas o envio só é aceito a partir do startsAt",
             "items": {
               "$ref": "#/components/schemas/AppointmentAction"
             }
@@ -4345,7 +4576,7 @@
           },
           "availableActions": {
             "type": "array",
-            "description": "Ações que quem chama pode executar agora",
+            "description": "Ações que quem chama pode executar agora. COMPLETE_WITH_REPORT (enviar o laudo) aparece ao avaliador em todo ACCEPTED, mas o envio só é aceito a partir do startsAt",
             "items": {
               "$ref": "#/components/schemas/AppointmentAction"
             }
@@ -4466,6 +4697,135 @@
           "total",
           "page",
           "limit"
+        ]
+      },
+      "InspectionItem": {
+        "type": "string",
+        "enum": [
+          "ENGINE",
+          "BODYWORK_PAINT",
+          "SUSPENSION_BRAKES",
+          "DOCUMENTS"
+        ],
+        "description": "Item avaliado no laudo. A lista pode crescer; trate valor desconhecido sem quebrar."
+      },
+      "InspectionResult": {
+        "type": "string",
+        "enum": [
+          "OK",
+          "ATTENTION",
+          "PROBLEM"
+        ],
+        "description": "Resultado de um item do laudo. A lista pode crescer; trate valor desconhecido sem quebrar."
+      },
+      "InspectionReportItemDto": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/InspectionItem"
+              }
+            ]
+          },
+          "result": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/InspectionResult"
+              }
+            ]
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500,
+            "description": "Observação do item: obrigatória em ATTENTION e PROBLEM; em OK é opcional, e ausente, null ou vazia vira null"
+          }
+        },
+        "required": [
+          "item",
+          "result"
+        ]
+      },
+      "SubmitInspectionReportDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "minItems": 4,
+            "maxItems": 4,
+            "description": "Um de cada item avaliado, em qualquer ordem, sem repetir",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InspectionReportItemDto"
+            }
+          },
+          "conclusion": {
+            "type": "string",
+            "minLength": 20,
+            "maxLength": 2000,
+            "description": "Parecer final do avaliador"
+          }
+        },
+        "required": [
+          "items",
+          "conclusion"
+        ]
+      },
+      "InspectionReportItemResponseDto": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/InspectionItem"
+              }
+            ]
+          },
+          "result": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/InspectionResult"
+              }
+            ]
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "item",
+          "result",
+          "note"
+        ]
+      },
+      "InspectionReportResponseDto": {
+        "type": "object",
+        "properties": {
+          "appointmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "description": "Os itens avaliados, sempre na ordem do enum InspectionItem",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InspectionReportItemResponseDto"
+            }
+          },
+          "conclusion": {
+            "type": "string"
+          },
+          "submittedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "appointmentId",
+          "items",
+          "conclusion",
+          "submittedAt"
         ]
       },
       "AppointmentResponseDto": {

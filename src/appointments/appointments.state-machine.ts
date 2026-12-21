@@ -53,8 +53,8 @@ const TRANSITIONS: Record<AppointmentAction, Transition> = {
   APPROVE: { from: ['REPORT_SUBMITTED'], to: 'COMPLETED' },
   OPEN_DISPUTE: { from: ['REPORT_SUBMITTED'], to: 'DISPUTED' },
   AUTO_RELEASE: { from: ['REPORT_SUBMITTED'], to: 'COMPLETED' },
-  // Provisório: sem origem, até o feat.
-  COMPLETE_WITH_REPORT: { from: [], to: 'COMPLETED' },
+  // O laudo conclui direto: sem aprovação do comprador nem disputa.
+  COMPLETE_WITH_REPORT: { from: ['ACCEPTED'], to: 'COMPLETED' },
 };
 
 const PERMISSIONS: Record<AppointmentAction, readonly Actor[]> = {
@@ -70,8 +70,7 @@ const PERMISSIONS: Record<AppointmentAction, readonly Actor[]> = {
   AUTO_RELEASE: ['SYSTEM'],
   SELLER_ACCEPT: ['SELLER'],
   SELLER_DECLINE: ['SELLER'],
-  // Provisório: ninguém, até o feat.
-  COMPLETE_WITH_REPORT: [],
+  COMPLETE_WITH_REPORT: ['INSPECTOR'],
 };
 
 /** Ações que têm rota nesta versão da API (o resto só está declarado). */
@@ -81,6 +80,7 @@ export const ROUTE_ACTIONS: readonly AppointmentAction[] = [
   'ACCEPT',
   'DECLINE',
   'CANCEL',
+  'COMPLETE_WITH_REPORT',
 ];
 
 /**
@@ -94,6 +94,7 @@ export const CONTRACT_ACTIONS: readonly AppointmentAction[] = [
   'CANCEL',
   'SELLER_ACCEPT',
   'SELLER_DECLINE',
+  'COMPLETE_WITH_REPORT',
 ];
 
 export type Decision =
