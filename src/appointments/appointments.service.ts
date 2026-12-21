@@ -53,6 +53,8 @@ import type { AppointmentResponseDto } from './dto/appointment-response.dto.js';
 import type { ListAppointmentsQueryDto } from './dto/list-appointments-query.dto.js';
 import type { PaginatedAppointmentsResponseDto } from './dto/paginated-appointments-response.dto.js';
 import type { CreateAppointmentDto } from './dto/create-appointment.dto.js';
+import type { InspectionReportResponseDto } from './dto/inspection-report-response.dto.js';
+import type { SubmitInspectionReportDto } from './dto/submit-inspection-report.dto.js';
 import { MEETING_PLACE_SELECT } from './meeting-place.js';
 
 const NOT_FOUND_MESSAGE = 'Agendamento não encontrado';
@@ -93,6 +95,9 @@ const ACTION_VERB: Record<
 };
 
 type RouteAction = keyof typeof ACTION_VERB;
+
+/** Provisório: vazio, até o feat. */
+export const FORBIDDEN_ACTION_MESSAGE: Record<string, string> = {};
 
 /** O que a transição lê do agendamento antes de decidir. */
 type TransitionSnapshot = {
@@ -461,6 +466,25 @@ export class AppointmentsService {
       endedAt: now,
     });
     return appointmentResponseFor(role, await this.load(id));
+  }
+
+  /** Provisório: não faz nada, até o feat. */
+  submitReport(
+    _id: string,
+    _userId: string,
+    _dto: SubmitInspectionReportDto,
+  ): Promise<InspectorAppointmentResponseDto> {
+    return Promise.resolve(
+      undefined as unknown as InspectorAppointmentResponseDto,
+    );
+  }
+
+  /** Provisório: não faz nada, até o feat. */
+  getReport(
+    _id: string,
+    _userId: string,
+  ): Promise<InspectionReportResponseDto> {
+    return Promise.resolve(undefined as unknown as InspectionReportResponseDto);
   }
 
   /**

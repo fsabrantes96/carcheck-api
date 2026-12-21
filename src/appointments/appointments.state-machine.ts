@@ -22,7 +22,8 @@ export type AppointmentAction =
   | 'OPEN_DISPUTE' // declarado (branch de disputa)
   | 'AUTO_RELEASE' // declarado (branch de laudo)
   | 'SELLER_ACCEPT' // o vendedor aprova o pedido (seção 11)
-  | 'SELLER_DECLINE'; // o vendedor recusa o pedido, sem motivo (seção 11)
+  | 'SELLER_DECLINE' // o vendedor recusa o pedido, sem motivo (seção 11)
+  | 'COMPLETE_WITH_REPORT'; // o avaliador envia o laudo e conclui
 
 type Transition = {
   from: readonly Status[];
@@ -52,6 +53,8 @@ const TRANSITIONS: Record<AppointmentAction, Transition> = {
   APPROVE: { from: ['REPORT_SUBMITTED'], to: 'COMPLETED' },
   OPEN_DISPUTE: { from: ['REPORT_SUBMITTED'], to: 'DISPUTED' },
   AUTO_RELEASE: { from: ['REPORT_SUBMITTED'], to: 'COMPLETED' },
+  // Provisório: sem origem, até o feat.
+  COMPLETE_WITH_REPORT: { from: [], to: 'COMPLETED' },
 };
 
 const PERMISSIONS: Record<AppointmentAction, readonly Actor[]> = {
@@ -67,6 +70,8 @@ const PERMISSIONS: Record<AppointmentAction, readonly Actor[]> = {
   AUTO_RELEASE: ['SYSTEM'],
   SELLER_ACCEPT: ['SELLER'],
   SELLER_DECLINE: ['SELLER'],
+  // Provisório: ninguém, até o feat.
+  COMPLETE_WITH_REPORT: [],
 };
 
 /** Ações que têm rota nesta versão da API (o resto só está declarado). */

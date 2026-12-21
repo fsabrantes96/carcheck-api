@@ -62,6 +62,8 @@ describe('ErrorCode de domínio', () => {
     'PRICE_BELOW_MINIMUM',
     'INVALID_SCHEDULE',
     'INSPECTOR_ADDRESS_MISSING',
+    'REPORT_TOO_EARLY',
+    'REPORT_NOT_FOUND',
   ])('tem o code %s', (code) => {
     expect(ERROR_CODES).toContain(code);
   });

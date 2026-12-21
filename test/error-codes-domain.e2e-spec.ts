@@ -196,6 +196,52 @@ describe('Codes de domínio (e2e)', () => {
     });
   });
 
+  describe('laudo', () => {
+    /** Confirmado para daqui a 72h: o início ainda não chegou. */
+    async function acceptedAppointment(): Promise<string> {
+      const listingId = await createListing();
+      const created = await requestAppointment(listingId).expect(201);
+      const id = created.body.id as string;
+      await approveAsSeller(app, seller, id);
+      await act(inspector, id, 'accept').expect(200);
+      return id;
+    }
+
+    it('REPORT_TOO_EARLY: envio antes do início da avaliação', async () => {
+      const id = await acceptedAppointment();
+
+      const res = await server()
+        .post(`/appointments/${id}/report`)
+        .set(auth(inspector))
+        .send({
+          items: [
+            'ENGINE',
+            'BODYWORK_PAINT',
+            'SUSPENSION_BRAKES',
+            'DOCUMENTS',
+          ].map((item) => ({ item, result: 'OK' })),
+          conclusion: 'Carro em bom estado geral, vale a compra.',
+        });
+
+      expectCoded(
+        res,
+        409,
+        'REPORT_TOO_EARLY',
+        'O laudo só pode ser enviado a partir do horário de início da avaliação',
+      );
+    });
+
+    it('REPORT_NOT_FOUND: participante lê um agendamento sem laudo', async () => {
+      const id = await acceptedAppointment();
+
+      const res = await server()
+        .get(`/appointments/${id}/report`)
+        .set(auth(buyer));
+
+      expectCoded(res, 404, 'REPORT_NOT_FOUND', 'Laudo não encontrado');
+    });
+  });
+
   describe('avaliadores', () => {
     it('INSPECTOR_PROFILE_EXISTS: segundo perfil', async () => {
       const res = await server()
