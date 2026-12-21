@@ -17,10 +17,10 @@ export type AppointmentAction =
   | 'CANCEL'
   | 'EXPIRE'
   | 'MARK_PAID' // declarado (branch de pagamento)
-  | 'SUBMIT_REPORT' // declarado (branch de laudo)
-  | 'APPROVE' // declarado (branch de laudo)
+  | 'SUBMIT_REPORT' // declarado (caminho pago)
+  | 'APPROVE' // declarado (caminho pago)
   | 'OPEN_DISPUTE' // declarado (branch de disputa)
-  | 'AUTO_RELEASE' // declarado (branch de laudo)
+  | 'AUTO_RELEASE' // declarado (caminho pago)
   | 'SELLER_ACCEPT' // o vendedor aprova o pedido (seção 11)
   | 'SELLER_DECLINE' // o vendedor recusa o pedido, sem motivo (seção 11)
   | 'COMPLETE_WITH_REPORT'; // o avaliador envia o laudo e conclui

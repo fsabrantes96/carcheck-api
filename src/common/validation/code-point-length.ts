@@ -1,7 +1,7 @@
 import { ValidateBy } from 'class-validator';
 import type { ValidationOptions } from 'class-validator';
 
-export const CODE_POINT_LENGTH = 'codePointLength';
+const CODE_POINT_LENGTH = 'codePointLength';
 
 /**
  * Tamanho do texto em code points, como o char_length do Postgres. O

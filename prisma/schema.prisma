@@ -125,9 +125,9 @@ enum AppointmentStatus {
   ACCEPTED // avaliador aceitou: confirmado, sem prazo
   AWAITING_PAYMENT // declarado (branch de pagamento)
   PAID // declarado (branch de pagamento)
-  REPORT_SUBMITTED // declarado (branch de laudo)
+  REPORT_SUBMITTED // declarado (caminho pago)
   DISPUTED // declarado (branch de disputa)
-  COMPLETED // declarado
+  COMPLETED // final: laudo enviado
   DECLINED // final: o vendedor ou o avaliador recusou (endedBy diz quem)
   CANCELLED // final
   EXPIRED // final
@@ -198,9 +198,9 @@ enum InspectionResult {
 }
 
 /// Laudo da avaliação, enviado uma vez e nunca alterado.
-/// ATENÇÃO: os CHECKs do tamanho do parecer e da observação ficam só no SQL da
-/// migration add_inspection_report; o Prisma não os enxerga. O mínimo de 4
-/// itens é garantido só pela API.
+/// ATENÇÃO: os três CHECKs (tamanho do parecer, tamanho da observação e
+/// observação obrigatória) ficam só no SQL da migration add_inspection_report;
+/// o Prisma não os enxerga. O mínimo de 4 itens é garantido só pela API.
 model InspectionReport {
   id            String                 @id @default(uuid())
   appointmentId String                 @unique
