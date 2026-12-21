@@ -53,7 +53,7 @@ enum AppointmentStatus {
   ACCEPTED          // avaliador aceitou: confirmado, sem prazo
   AWAITING_PAYMENT  // declarado (branch de pagamento)
   PAID              // declarado (branch de pagamento)
-  REPORT_SUBMITTED  // declarado (branch de laudo)
+  REPORT_SUBMITTED  // declarado (caminho pago)
   DISPUTED          // declarado (branch de disputa)
   COMPLETED         // final: laudo enviado (PR #60)
   DECLINED          // final: o vendedor ou o avaliador recusou
@@ -162,7 +162,7 @@ ALTER TABLE "Appointment"
 
 **PR #60:** a migration `20261221115721_add_inspection_report` cria os enums `InspectionItem` e `InspectionResult`, as tabelas `InspectionReport` (uma por agendamento) e `InspectionReportItem` (chave `reportId` + `item`) e três CHECKs, que ficam só no SQL: `InspectionReport_conclusion_chk` (parecer de 20 a 2000 caracteres), `InspectionReportItem_note_required_chk` (observação obrigatória fora de `OK`) e `InspectionReportItem_note_chk` (observação nula, ou não vazia e de até 500). Ela tem vários comandos: aplicar com a API parada (risco 26 do `docs/audit.md`).
 
-**Estados que ocupam o horário:** `ACCEPTED`, `AWAITING_PAYMENT` e `PAID`. `AWAITING_SELLER` e `REQUESTED` não ocupam (senão qualquer comprador travaria a agenda do avaliador só pedindo). O laudo só é aceito com `agora >= startsAt`, então um agendamento com laudo (`COMPLETED`) já começou e não ocupa o horário. Na criação há só uma checagem branda (409); a garantia é a constraint, aplicada no aceite. `ACCEPTED` e `PAID` ocupam o horário **sem prazo** (constante `PERMANENT_SLOT_STATUSES`): nunca são expirados nem tratados como livres, mesmo com `expiresAt` preenchido. Dos estados que ocupam o horário, só `AWAITING_PAYMENT` pode vencer (constante `EXPIRING_SLOT_STATUSES`). `AWAITING_SELLER` e `REQUESTED` também vencem, mas não ocupam horário; a lista completa dos que vencem é `EXPIRABLE_STATUSES` (seção 4).
+**Estados que ocupam o horário:** `ACCEPTED`, `AWAITING_PAYMENT` e `PAID`. `AWAITING_SELLER` e `REQUESTED` não ocupam (senão qualquer comprador travaria a agenda do avaliador só pedindo). `COMPLETED` também não ocupa: o laudo é aceito com `agora >= startsAt`, então um envio antes do `endsAt` libera o resto do horário, e um pedido sobreposto em `REQUESTED`, que comece depois do envio, pode ser aceito. Na criação há só uma checagem branda (409); a garantia é a constraint, aplicada no aceite. `ACCEPTED` e `PAID` ocupam o horário **sem prazo** (constante `PERMANENT_SLOT_STATUSES`): nunca são expirados nem tratados como livres, mesmo com `expiresAt` preenchido. Dos estados que ocupam o horário, só `AWAITING_PAYMENT` pode vencer (constante `EXPIRING_SLOT_STATUSES`). `AWAITING_SELLER` e `REQUESTED` também vencem, mas não ocupam horário; a lista completa dos que vencem é `EXPIRABLE_STATUSES` (seção 4).
 
 ### Verificado no PR B (2026-11-11, Prisma 7.10.1 com `@prisma/adapter-pg`)
 
@@ -407,7 +407,7 @@ Base (sem dinheiro e **sem ids de usuário**): `id`, `status`, `myRole`, `listin
 - **Duas tabelas** (`InspectionReport` e `InspectionReportItem`). O banco garante no máximo 4 itens sem repetição; o mínimo de 4 é garantido só pela API.
 - **CHECKs** do tamanho do parecer e da observação e da observação obrigatória, e **contagem por code points** na API, porque o `@MaxLength` desconta o U+FE0F e o `char_length` conta.
 - **Sem `endedAt` nem `endedBy`** em `COMPLETED` (o `Appointment_ended_chk` exige `endedBy` nulo).
-- **Enums abertos:** `InspectionItem` e `InspectionResult` só crescem.
+- **Enums abertos:** `InspectionItem` e `InspectionResult` só crescem. Um valor novo em `InspectionItem` é uma mudança incompatível no envio, porque o `POST` exige um item de cada, e os laudos enviados antes dele podem não ter o item novo.
 
 **Premissas confirmadas:** `ACCEPT` exige `verified` no momento do aceite; sem campo de motivo; `ARCHIVED` é final e `SOLD` só vai para `ARCHIVED`; `PATCH` em anúncio arquivado responde 409; `POST /appointments` com limite de 10/min.
 
@@ -443,7 +443,7 @@ Continua aberto (risco 9 do `docs/audit.md`):
 - **Fotos:** fora da PR #60.
 - **Aprovação e disputa:** o comprador não aprova nem contesta o laudo.
 - **Nota do avaliador:** não existe.
-- **No-show:** sem check-in, nada distingue a avaliação que não aconteceu.
+- **No-show:** sem check-in, nada distingue a avaliação que não aconteceu. Num no-show, o avaliador consegue enviar o laudo no `startsAt` e encerrar o agendamento em `COMPLETED`.
 
 ## 11. Local da avaliação e aprovação do vendedor
 
