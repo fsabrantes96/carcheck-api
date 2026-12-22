@@ -64,7 +64,9 @@ export class PhotoProcessor {
       // O original é decodificado uma vez; as duas versões saem dos pixels.
       const { data, info } = await sharp(input, {
         limitInputPixels: PHOTO_MAX_INPUT_PIXELS,
-        failOn: 'warning',
+        // 'error', não 'warning': há câmeras que gravam cabeçalhos que só geram
+        // aviso no libjpeg. Arquivo cortado continua sendo erro.
+        failOn: 'error',
       })
         .autoOrient()
         .flatten({ background: '#ffffff' })
