@@ -38,6 +38,8 @@ describe('openapi.json', () => {
     vi.stubEnv('APPOINTMENT_DURATION_MINUTES', '60');
     vi.stubEnv('APPOINTMENT_MIN_NOTICE_HOURS', '24');
     vi.stubEnv('JOBS_ENABLED', 'false');
+    vi.stubEnv('PHOTOS_DIR', './uploads');
+    vi.stubEnv('PHOTOS_BASE_URL', 'http://localhost:3000/photos');
     // Gera com /docs desligado, como em produção: o documento não passa pelo
     // configureApp. A igualdade com o /docs-json servido (flag ligada) é
     // conferida em test/openapi-contract.e2e-spec.ts.

@@ -11,6 +11,42 @@ function messageOf(config: Record<string, unknown>): string {
   throw new Error('validateEnv deveria ter lançado');
 }
 
+describe('validateEnv: fotos', () => {
+  it('aplica os padrões de PHOTOS_DIR e PHOTOS_BASE_URL', () => {
+    expect(validateEnv(valid)).toMatchObject({
+      PHOTOS_DIR: './uploads',
+      PHOTOS_BASE_URL: 'http://localhost:3000/photos',
+    });
+  });
+
+  it('usa os valores informados e tira a barra do fim da URL', () => {
+    expect(
+      validateEnv({
+        ...valid,
+        PHOTOS_DIR: '/dados/fotos',
+        PHOTOS_BASE_URL: 'https://api.exemplo.com/photos/',
+      }),
+    ).toMatchObject({
+      PHOTOS_DIR: '/dados/fotos',
+      PHOTOS_BASE_URL: 'https://api.exemplo.com/photos',
+    });
+  });
+
+  it.each([
+    'fotos',
+    '/photos',
+    'ftp://exemplo.com/photos',
+    'http:fotos',
+    'https:/fotos',
+    'https://exemplo.com/photos?v=1',
+    'https://exemplo.com/photos#a',
+  ])('recusa PHOTOS_BASE_URL "%s"', (url) => {
+    expect(() => validateEnv({ ...valid, PHOTOS_BASE_URL: url })).toThrow(
+      'PHOTOS_BASE_URL',
+    );
+  });
+});
+
 describe('validateEnv', () => {
   it('converte PLATFORM_FEE_BPS para número e aplica os padrões das outras variáveis', () => {
     const result = validateEnv(valid);

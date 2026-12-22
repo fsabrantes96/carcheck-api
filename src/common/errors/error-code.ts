@@ -59,6 +59,11 @@ export const ErrorCode = {
   REPORT_TOO_EARLY: 'REPORT_TOO_EARLY',
   /** O agendamento ainda não tem laudo. */
   REPORT_NOT_FOUND: 'REPORT_NOT_FOUND',
+  /** O anúncio já tem o máximo de fotos. */
+  PHOTO_LIMIT_REACHED: 'PHOTO_LIMIT_REACHED',
+  /** Não é imagem aceita, está corrompida ou passa do limite de pixels. */
+  INVALID_PHOTO: 'INVALID_PHOTO',
+  PHOTO_NOT_FOUND: 'PHOTO_NOT_FOUND',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

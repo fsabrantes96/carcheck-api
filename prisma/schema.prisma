@@ -100,11 +100,26 @@ model Listing {
   status       ListingStatus   @default(ACTIVE)
   vehicle      VehicleDetails?
   appointments Appointment[]
+  photos       ListingPhoto[]
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
 
   @@index([status, createdAt])
   @@index([sellerId])
+}
+
+/// Foto do anúncio. Os arquivos (versões card e full) ficam fora do banco, com
+/// o nome montado a partir do id. A capa é a primeira por position e id.
+model ListingPhoto {
+  id        String   @id @default(uuid())
+  listingId String
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  position  Int
+  width     Int // da versão full
+  height    Int // da versão full
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([listingId, position])
 }
 
 model VehicleDetails {

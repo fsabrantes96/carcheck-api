@@ -90,6 +90,8 @@ src/
 ├── inspectors/  perfil de avaliador
 ├── appointments/ agendamento de avaliações (máquina de estados, respostas por perfil)
 ├── listings/    anúncios de veículos (CRUD, filtros e ciclo de vida)
+├── photos/      fotos dos anúncios (envio, processamento e rota pública)
+├── storage/     armazenamento de arquivos (hoje, disco local)
 ├── prisma/      PrismaService e PrismaModule
 └── generated/   Prisma Client gerado (não versionado)
 ```
@@ -124,6 +126,17 @@ src/
 - A resposta pública não traz `sellerId` nem `status`; as rotas do dono devolvem o status.
 
 O desenho completo do agendamento, que depende destas regras, está em [docs/appointments-design.md](docs/appointments-design.md).
+
+## Fotos do anúncio
+
+- `POST /listings/:id/photos` (dono): um arquivo por requisição, em multipart, no campo `file`. Aceita JPEG, PNG e WebP, até 10 MB e 50 milhões de pixels; no máximo 10 fotos por anúncio.
+- `PUT /listings/:id/photos/order` (dono): `{ "photoIds": [...] }` com as fotos do anúncio na nova ordem. A primeira é a capa.
+- `DELETE /listings/:id/photos/:photoId` (dono).
+- `GET /photos/:photoId/card` e `/full` (público): WebP. Quem tem o endereço vê a foto, em qualquer status do anúncio.
+- A imagem é recodificada e perde os metadados (inclusive a localização); o original não é guardado.
+- Arquivar o anúncio apaga as fotos; pausar, reativar e vender as mantêm.
+
+Os arquivos ficam em `PHOTOS_DIR` (padrão `./uploads`, fora do git), e as URLs são montadas com `PHOTOS_BASE_URL` (padrão `http://localhost:3000/photos`). Em produção, defina as duas.
 
 ## Agendamento de avaliação
 
@@ -161,6 +174,7 @@ Variáveis novas (ver `.env.example`): `PLATFORM_FEE_BPS` (obrigatória), `MIN_I
 - [x] Perfil de avaliador, com endereço (só o bairro é público)
 - [x] Anúncios de veículos (CRUD + filtros)
 - [x] Ciclo de vida do anúncio (pausar, reativar, vender, arquivar)
+- [x] Fotos do anúncio (envio, ordem, exclusão; disco local)
 - [x] Agendamento de avaliação (pedido, aceite, recusa e cancelamento; o aceite do avaliador confirma)
 - [x] Aprovação do vendedor antes do avaliador
 - [x] Endereço da avaliação no agendamento (cópia do endereço do avaliador no pedido)

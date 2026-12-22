@@ -1,5 +1,9 @@
 import { realpathSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
+import {
+  E2E_PHOTOS_BASE_URL,
+  e2ePhotosDir,
+} from './test/support/photos-dir.js';
 import { e2eDatabaseUrl } from './test/support/test-database.js';
 
 export default defineConfig({
@@ -24,6 +28,9 @@ export default defineConfig({
       APPOINTMENT_MIN_NOTICE_HOURS: '48',
       // Sem cron nos e2e: os testes chamam AppointmentExpiryService.expireDue direto.
       JOBS_ENABLED: 'false',
+      // Fotos numa pasta temporária, apagada pelo global setup no fim.
+      PHOTOS_DIR: e2ePhotosDir(),
+      PHOTOS_BASE_URL: E2E_PHOTOS_BASE_URL,
     },
     // Os arquivos dividem o mesmo banco e limpam as tabelas: um por vez.
     fileParallelism: false,

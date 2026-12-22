@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -10,7 +11,11 @@ import { LISTING_CANCELLABLE_STATUSES } from '../appointments/appointments.const
 import { CLOCK, SystemClock } from '../common/clock/clock.js';
 import type { Clock } from '../common/clock/clock.js';
 import { ErrorCode, withCode } from '../common/errors/error-code.js';
+import { PHOTOS_CONFIG } from '../config/photos-config.js';
+import type { PhotosConfig } from '../config/photos-config.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { FILE_STORAGE } from '../storage/file-storage.js';
+import type { FileStorage } from '../storage/file-storage.js';
 import {
   isPrismaError,
   PRISMA_RECORD_NOT_FOUND,
@@ -19,6 +24,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateListingDto } from './dto/create-listing.dto.js';
 import { ListListingsQueryDto } from './dto/list-listings-query.dto.js';
 import { ListingResponseDto } from './dto/listing-response.dto.js';
+import type { ListingWithRelations } from './dto/listing-response.dto.js';
 import type { PageQueryDto } from '../common/dto/page-query.dto.js';
 import { MyListingResponseDto } from './dto/my-listing-response.dto.js';
 import { PaginatedListingsResponseDto } from './dto/paginated-listings-response.dto.js';
@@ -27,8 +33,8 @@ import { UpdateListingDto } from './dto/update-listing.dto.js';
 import type { VehicleDto } from './dto/vehicle.dto.js';
 import { decideListingTransition } from './listings.state-machine.js';
 import type { ListingAction } from './listings.state-machine.js';
-
-const include = { seller: true, vehicle: true } as const;
+import { LISTING_INCLUDE as include } from './listing-include.js';
+import { removePhotoFiles } from '../photos/photo-files.js';
 
 /**
  * Ordem das listagens paginadas: mais novos primeiro e, no mesmo createdAt,
@@ -53,8 +59,14 @@ function toVehicleData(vehicle: VehicleDto) {
 
 @Injectable()
 export class ListingsService {
+  private readonly logger = new Logger(ListingsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
+    @Inject(FILE_STORAGE)
+    private readonly storage: FileStorage,
+    @Inject(PHOTOS_CONFIG)
+    private readonly photosConfig: PhotosConfig,
     // Opcional com padrão: só carimba o endedAt dos agendamentos cancelados.
     @Optional()
     @Inject(CLOCK)
@@ -77,7 +89,7 @@ export class ListingsService {
       },
       include,
     });
-    return MyListingResponseDto.from(listing);
+    return this.toOwnerResponse(listing);
   }
 
   async findAll(
@@ -126,7 +138,9 @@ export class ListingsService {
     ]);
 
     return {
-      items: listings.map((l) => ListingResponseDto.from(l)),
+      items: listings.map((l) =>
+        ListingResponseDto.from(l, this.photosConfig.baseUrl),
+      ),
       total,
       page,
       limit,
@@ -142,7 +156,7 @@ export class ListingsService {
       throw new NotFoundException(
         withCode(ErrorCode.LISTING_NOT_FOUND, 'Anúncio não encontrado'),
       );
-    return ListingResponseDto.from(listing);
+    return ListingResponseDto.from(listing, this.photosConfig.baseUrl);
   }
 
   async findMine(
@@ -167,7 +181,7 @@ export class ListingsService {
     ]);
 
     return {
-      items: listings.map((l) => MyListingResponseDto.from(l)),
+      items: listings.map((l) => this.toOwnerResponse(l)),
       total,
       page,
       limit,
@@ -187,7 +201,7 @@ export class ListingsService {
       throw new NotFoundException(
         withCode(ErrorCode.LISTING_NOT_FOUND, 'Anúncio não encontrado'),
       );
-    return MyListingResponseDto.from(listing);
+    return this.toOwnerResponse(listing);
   }
 
   async update(
@@ -213,7 +227,7 @@ export class ListingsService {
         },
         include,
       });
-      return MyListingResponseDto.from(listing);
+      return this.toOwnerResponse(listing);
     } catch (error) {
       if (isPrismaError(error, PRISMA_RECORD_NOT_FOUND)) {
         // Consulta de apoio: só decide se o motivo foi o anúncio arquivado.
@@ -262,7 +276,11 @@ export class ListingsService {
       where: { id },
       include,
     });
-    return MyListingResponseDto.from(listing);
+    return this.toOwnerResponse(listing);
+  }
+
+  private toOwnerResponse(listing: ListingWithRelations): MyListingResponseDto {
+    return MyListingResponseDto.from(listing, this.photosConfig.baseUrl);
   }
 
   /**
@@ -299,6 +317,7 @@ export class ListingsService {
     }
 
     const to = decision.to;
+    let removedPhotoIds: string[] = [];
     await this.prisma.$transaction(async (tx) => {
       // 1) UPDATE do anúncio primeiro: pega o lock da linha, e uma criação de
       // agendamento concorrente (SELECT ... FOR SHARE) espera esta transação.
@@ -345,7 +364,20 @@ export class ListingsService {
           endedAt: this.clock.now(),
         },
       });
+
+      // 4) Arquivar apaga as fotos; pausar e vender as mantêm. O lock do passo
+      // 1 impede um envio concorrente de criar uma foto no meio.
+      if (to === 'ARCHIVED') {
+        const photos = await tx.listingPhoto.findMany({
+          where: { listingId: id },
+          select: { id: true },
+        });
+        await tx.listingPhoto.deleteMany({ where: { listingId: id } });
+        removedPhotoIds = photos.map((photo) => photo.id);
+      }
     });
+    // Depois do commit: se a transação falhar, os arquivos ficam.
+    await removePhotoFiles(this.storage, removedPhotoIds, this.logger);
   }
 
   private async assertOwner(id: string, userId: string): Promise<void> {

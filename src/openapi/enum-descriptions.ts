@@ -32,6 +32,7 @@ export const NAMED_ENUM_DESCRIPTIONS: Record<string, string> = {
   ListingStatus: 'Status do anúncio.',
   InspectorSort: 'Ordem da lista de avaliadores.',
   AppointmentSort: 'Ordem da lista de agendamentos.',
+  PhotoVariant: 'Versão de uma foto de anúncio.',
   BrazilianState: BRAZILIAN_STATE_DESCRIPTION,
 };
 

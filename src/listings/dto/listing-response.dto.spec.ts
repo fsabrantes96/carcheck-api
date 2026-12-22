@@ -28,13 +28,20 @@ const entity = {
     fuel: 'FLEX' as const,
     transmission: 'MANUAL' as const,
   },
+  photos: [
+    { id: 'p2', listingId: 'l1', position: 0, width: 1600, height: 1200 },
+    { id: 'p1', listingId: 'l1', position: 1, width: 800, height: 1600 },
+  ],
 };
+
+const BASE = 'http://api/photos';
 
 const PUBLIC_KEYS = [
   'city',
   'createdAt',
   'description',
   'id',
+  'photos',
   'priceCents',
   'sellerName',
   'state',
@@ -43,14 +50,41 @@ const PUBLIC_KEYS = [
 ];
 
 describe('ListingResponseDto (resposta pública)', () => {
+  it('traz as fotos na ordem recebida, com as URLs e sem position', () => {
+    const dto = ListingResponseDto.from(entity, BASE);
+
+    expect(dto).toHaveProperty('photos', [
+      {
+        id: 'p2',
+        width: 1600,
+        height: 1200,
+        cardUrl: 'http://api/photos/p2/card',
+        fullUrl: 'http://api/photos/p2/full',
+      },
+      {
+        id: 'p1',
+        width: 800,
+        height: 1600,
+        cardUrl: 'http://api/photos/p1/card',
+        fullUrl: 'http://api/photos/p1/full',
+      },
+    ]);
+  });
+
+  it('traz photos vazio quando o anúncio não tem foto', () => {
+    const dto = ListingResponseDto.from({ ...entity, photos: [] }, BASE);
+
+    expect(dto).toHaveProperty('photos', []);
+  });
+
   it('tem exatamente os campos públicos: sem sellerId e sem status', () => {
-    const dto = ListingResponseDto.from(entity);
+    const dto = ListingResponseDto.from(entity, BASE);
 
     expect(Object.keys(dto).sort()).toEqual(PUBLIC_KEYS);
   });
 
   it('não expõe dados do vendedor além do nome', () => {
-    const json = JSON.stringify(ListingResponseDto.from(entity));
+    const json = JSON.stringify(ListingResponseDto.from(entity, BASE));
 
     expect(json).not.toContain('passwordHash');
     expect(json).not.toContain('maria@x.com');
@@ -58,7 +92,7 @@ describe('ListingResponseDto (resposta pública)', () => {
   });
 
   it('copia o veículo campo a campo, sem id nem listingId', () => {
-    const dto = ListingResponseDto.from(entity);
+    const dto = ListingResponseDto.from(entity, BASE);
 
     expect(dto.vehicle).toEqual({
       brand: 'Volkswagen',
@@ -73,7 +107,7 @@ describe('ListingResponseDto (resposta pública)', () => {
 
 describe('MyListingResponseDto (resposta do dono)', () => {
   it('tem os campos públicos mais status, e continua sem sellerId', () => {
-    const dto = MyListingResponseDto.from(entity);
+    const dto = MyListingResponseDto.from(entity, BASE);
 
     expect(dto).toBeInstanceOf(MyListingResponseDto);
     expect(Object.keys(dto).sort()).toEqual([...PUBLIC_KEYS, 'status'].sort());

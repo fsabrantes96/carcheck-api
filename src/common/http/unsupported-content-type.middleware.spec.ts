@@ -26,6 +26,51 @@ function run(headers: Record<string, string>, matches: boolean) {
   return { req, next };
 }
 
+describe('rejectUnsupportedContentType: multipart só no envio de foto', () => {
+  /** Erro passado ao next por um corpo multipart/form-data (undefined = passou). */
+  function multipart(method: string, path: string): unknown {
+    const next = vi.fn();
+    rejectUnsupportedContentType(
+      {
+        method,
+        path,
+        headers: { 'content-length': '10' },
+        is: (types: string | string[]) =>
+          [types].flat().includes('multipart/form-data')
+            ? 'multipart/form-data'
+            : false,
+      } as unknown as Request,
+      {} as Response,
+      next as NextFunction,
+    );
+    return next.mock.calls[0]?.[0];
+  }
+
+  it.each(['/listings/abc/photos', '/LISTINGS/abc/Photos/'])(
+    'deixa passar POST %s',
+    (path) => {
+      expect(multipart('POST', path)).toBeUndefined();
+    },
+  );
+
+  it.each([
+    '/listings',
+    '/listings/abc',
+    '/listings/abc/photos/order',
+    '/x/listings/abc/photos',
+  ])('recusa POST %s com 415', (path) => {
+    expect(multipart('POST', path)).toBeInstanceOf(
+      UnsupportedMediaTypeException,
+    );
+  });
+
+  it('recusa PUT na rota do envio com 415', () => {
+    expect(multipart('PUT', '/listings/abc/photos')).toBeInstanceOf(
+      UnsupportedMediaTypeException,
+    );
+  });
+});
+
 describe('rejectUnsupportedContentType', () => {
   it('aceita JSON e urlencoded, os tipos que a API sabe ler', () => {
     expect(ACCEPTED_BODY_CONTENT_TYPES).toEqual([

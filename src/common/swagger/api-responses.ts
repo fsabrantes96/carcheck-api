@@ -8,7 +8,10 @@ import {
   ApiUnsupportedMediaTypeResponse,
 } from '@nestjs/swagger';
 import { ErrorResponseDto } from '../dto/error-response.dto.js';
-import { UNSUPPORTED_MEDIA_TYPE_MESSAGE } from '../http/http-error-messages.js';
+import {
+  PHOTO_TOO_LARGE_MESSAGE,
+  UNSUPPORTED_MEDIA_TYPE_MESSAGE,
+} from '../http/http-error-messages.js';
 import { ACCEPTED_BODY_CONTENT_TYPES, BODY_SIZE_LIMIT } from '../limits.js';
 import {
   GLOBAL_THROTTLE_LIMIT,
@@ -73,6 +76,20 @@ export function ApiBodyErrorResponses(): MethodDecorator {
     ApiUnsupportedMediaTypeResponse({
       type: ErrorResponseDto,
       description: `${UNSUPPORTED_MEDIA_TYPE_MESSAGE}: Content-Type diferente de ${ACCEPTED_BODY_CONTENT_TYPES.join(' ou ')}, ou Content-Encoding/charset não suportado. Vem antes da autenticação`,
+    }),
+  );
+}
+
+/** 413 e 415 do envio de foto, que não é um corpo JSON. */
+export function ApiPhotoUploadErrorResponses(): MethodDecorator {
+  return applyDecorators(
+    ApiPayloadTooLargeResponse({
+      type: ErrorResponseDto,
+      description: PHOTO_TOO_LARGE_MESSAGE,
+    }),
+    ApiUnsupportedMediaTypeResponse({
+      type: ErrorResponseDto,
+      description: `${UNSUPPORTED_MEDIA_TYPE_MESSAGE}: esta rota recebe multipart/form-data. Vem antes da autenticação`,
     }),
   );
 }

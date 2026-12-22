@@ -196,6 +196,55 @@ describe('Codes de domínio (e2e)', () => {
     });
   });
 
+  describe('fotos do anúncio', () => {
+    const upload = (listingId: string, file: Buffer) =>
+      server()
+        .post(`/listings/${listingId}/photos`)
+        .set(auth(seller))
+        .attach('file', file, 'foto.jpg');
+
+    it('INVALID_PHOTO: arquivo que não é imagem aceita', async () => {
+      const listingId = await createListing();
+
+      const res = await upload(listingId, Buffer.from('não é imagem'));
+
+      expectCoded(
+        res,
+        400,
+        'INVALID_PHOTO',
+        'Envie uma imagem JPEG, PNG ou WebP válida, com no máximo 50 milhões de pixels',
+      );
+    });
+
+    it('PHOTO_LIMIT_REACHED: a 11ª foto', async () => {
+      const listingId = await createListing();
+      await prisma.listingPhoto.createMany({
+        data: Array.from({ length: 10 }, (_, position) => ({
+          listingId,
+          position,
+          width: 64,
+          height: 48,
+        })),
+      });
+
+      // A quantidade é conferida antes de a imagem ser processada.
+      const res = await upload(listingId, Buffer.from('x'));
+
+      expectCoded(
+        res,
+        409,
+        'PHOTO_LIMIT_REACHED',
+        'O anúncio já tem o máximo de 10 fotos',
+      );
+    });
+
+    it('PHOTO_NOT_FOUND: foto inexistente', async () => {
+      const res = await server().get(`/photos/${UNKNOWN_ID}/card`);
+
+      expectCoded(res, 404, 'PHOTO_NOT_FOUND', 'Foto não encontrada');
+    });
+  });
+
   describe('laudo', () => {
     /** Confirmado para daqui a 72h: o início ainda não chegou. */
     async function acceptedAppointment(): Promise<string> {
