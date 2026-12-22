@@ -42,6 +42,25 @@ export const jpegWithGps = (width: number, height: number) =>
     .withMetadata({ orientation: 6 })
     .toBuffer();
 
+/**
+ * JPEG baseline que decodifica normalmente, mas gera o aviso "Invalid SOS
+ * parameters" no libjpeg: o campo Se do cabeçalho SOS vale 0 em vez de 63.
+ */
+export async function jpegWithSosWarning(
+  width: number,
+  height: number,
+): Promise<Buffer> {
+  const data = await jpeg(width, height);
+  const sos = data.indexOf(Buffer.from([0xff, 0xda]));
+  // Depois do marcador vem o tamanho do segmento; Se é o penúltimo byte dele.
+  const se = sos + 2 + data.readUInt16BE(sos + 2) - 2;
+  if (sos < 0 || data[se] !== 63) {
+    throw new Error('cabeçalho SOS inesperado: a imagem não é baseline');
+  }
+  data[se] = 0;
+  return data;
+}
+
 /** O EXIF tem o ponteiro para o bloco de GPS (tag 0x8825 no IFD0)? */
 export function hasGpsBlock(exif: Buffer): boolean {
   const start = exif.subarray(0, 4).toString('latin1') === 'Exif' ? 6 : 0;

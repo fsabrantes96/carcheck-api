@@ -4,6 +4,7 @@ import {
   hasGpsBlock,
   jpeg,
   jpegWithGps,
+  jpegWithSosWarning,
   png,
   transparentPng,
   webp,
@@ -76,6 +77,31 @@ describe('PhotoProcessor', () => {
     await expect(
       processor.process(whole.subarray(0, Math.floor(whole.length / 2))),
     ).rejects.toMatchObject(INVALID_PHOTO);
+  });
+
+  it('aceita um JPEG que só gera aviso no cabeçalho', async () => {
+    const input = await jpegWithSosWarning(800, 600);
+    await expect(
+      sharp(input, { failOn: 'warning' }).raw().toBuffer(),
+    ).rejects.toThrow('Invalid SOS parameters');
+
+    const processing = processor.process(input);
+
+    await expect(processing).resolves.toMatchObject({
+      width: 800,
+      height: 600,
+    });
+    const out = await processing;
+    expect(await sizeOf(out.full)).toEqual({
+      format: 'webp',
+      width: 800,
+      height: 600,
+    });
+    expect(await sizeOf(out.card)).toEqual({
+      format: 'webp',
+      width: 640,
+      height: 480,
+    });
   });
 
   it('recusa uma imagem acima de 50 milhões de pixels com INVALID_PHOTO', async () => {
