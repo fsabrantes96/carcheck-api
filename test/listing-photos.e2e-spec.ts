@@ -11,7 +11,7 @@ import {
 } from './support/fixtures.js';
 import type { TestUser } from './support/fixtures.js';
 import { jpeg } from './support/images.js';
-import { E2E_PHOTOS_BASE_URL, e2ePhotosDir } from './support/photos-dir.js';
+import { E2E_PHOTOS_BASE_URL } from './support/photos-dir.js';
 import {
   closeTestApp,
   createTestApp,
@@ -28,10 +28,13 @@ interface Photo {
   fullUrl: string;
 }
 
+// A pasta que a aplicação usa (PHOTOS_DIR do vitest.config.e2e.ts). O teste
+// roda num worker: não dá para recalculá-la pelo pid.
+const filePath = (photoId: string, variant: string) =>
+  join(process.env.PHOTOS_DIR!, `${photoId}-${variant}.webp`);
+
 const filesOf = (photoId: string) =>
-  ['card', 'full'].map((variant) =>
-    existsSync(join(e2ePhotosDir(), `${photoId}-${variant}.webp`)),
-  );
+  ['card', 'full'].map((variant) => existsSync(filePath(photoId, variant)));
 
 describe('Fotos do anúncio (e2e)', () => {
   let app: INestApplication<App>;
@@ -520,7 +523,7 @@ describe('Fotos do anúncio (e2e)', () => {
 
     it('linha sem arquivo: 404 PHOTO_NOT_FOUND com no-store', async () => {
       const [photo] = await addPhotos(1);
-      rmSync(join(e2ePhotosDir(), `${photo!.id}-card.webp`));
+      rmSync(filePath(photo!.id, 'card'));
 
       await expectPhotoNotFound(photo!.id);
     });
