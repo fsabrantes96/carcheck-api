@@ -33,6 +33,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import type { JwtPayload } from '../auth/types/jwt-payload.js';
 import { ErrorResponseDto } from '../common/dto/error-response.dto.js';
 import { PHOTO_MISSING_MESSAGE } from '../common/http/http-error-messages.js';
+import { PHOTOS_PER_LISTING_MAX } from '../common/limits.js';
 import {
   ApiBodyErrorResponses,
   ApiCommonErrorResponses,
@@ -127,7 +128,7 @@ export class ListingPhotosController {
   @ApiOkResponse({ type: MyListingResponseDto })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,
-    description: `${INVALID_UUID_DESCRIPTION}, ou dados inválidos (lista em errors): id repetido ou que não é uuid`,
+    description: `${INVALID_UUID_DESCRIPTION}, dados inválidos (lista em errors): lista ausente, mais de ${PHOTOS_PER_LISTING_MAX} ids, id repetido ou que não é uuid; ou corpo malformado (INVALID_BODY)`,
   })
   @ApiBodyErrorResponses()
   @ApiUnauthorizedResponse({

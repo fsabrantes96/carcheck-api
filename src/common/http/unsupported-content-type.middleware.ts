@@ -29,8 +29,8 @@ function acceptedTypes(req: Request): string[] {
 /**
  * Recusa com 415 um corpo cujo Content-Type não está em
  * ACCEPTED_BODY_CONTENT_TYPES (ou que não tem Content-Type), fora o multipart
- * do envio de foto. Sem isso, o
- * parser JSON ignorava o corpo e a resposta era um 400 de validação.
+ * do envio de foto. Sem isso, o parser JSON ignorava o corpo e a resposta era
+ * um 400 de validação.
  *
  * Fica logo depois do helmet, antes dos parsers e do roteamento: o 415 vem
  * antes da autenticação (sem token e com corpo text/plain, a resposta é 415,

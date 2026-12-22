@@ -1,4 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
+import {
+  PHOTO_CARD_MAX_WIDTH,
+  PHOTO_FULL_MAX_SIDE,
+} from '../../common/limits.js';
 import { photoUrl, PhotoVariant } from '../photo-variant.js';
 
 /** Foto de um anúncio nas respostas. A primeira da lista é a capa. */
@@ -10,10 +14,13 @@ export class ListingPhotoResponseDto {
   height: number;
   @ApiProperty({
     format: 'uri',
-    description: 'WebP com largura máxima de 640',
+    description: `WebP com largura máxima de ${PHOTO_CARD_MAX_WIDTH}`,
   })
   cardUrl: string;
-  @ApiProperty({ format: 'uri', description: 'WebP com lado maior até 1600' })
+  @ApiProperty({
+    format: 'uri',
+    description: `WebP com lado maior até ${PHOTO_FULL_MAX_SIDE}`,
+  })
   fullUrl: string;
 
   static from(
