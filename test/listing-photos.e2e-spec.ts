@@ -237,6 +237,34 @@ describe('Fotos do anúncio (e2e)', () => {
       });
     });
 
+    it('boundary com espaços em volta do "=": 400 INVALID_BODY, não 500', async () => {
+      const res = await request(server())
+        .post(`/listings/${listingId}/photos`)
+        .set('Authorization', auth(seller))
+        .set('Content-Type', 'multipart/form-data; boundary = x')
+        .send('--x--\r\n');
+
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({
+        code: 'INVALID_BODY',
+        message: 'Corpo da requisição inválido',
+      });
+    });
+
+    it('multipart/mixed com Content-Length: 0: 415 UNSUPPORTED_MEDIA_TYPE em pt-BR', async () => {
+      const res = await request(server())
+        .post(`/listings/${listingId}/photos`)
+        .set('Authorization', auth(seller))
+        .set('Content-Type', 'multipart/mixed')
+        .set('Content-Length', '0');
+
+      expect(res.status).toBe(415);
+      expect(res.body).toMatchObject({
+        code: 'UNSUPPORTED_MEDIA_TYPE',
+        message: 'Formato da requisição não suportado',
+      });
+    });
+
     it('arquivo acima de 10 MB: 413 PAYLOAD_TOO_LARGE em pt-BR', async () => {
       // `resolves`: se o servidor fechar a conexão, a falha é de asserção.
       await expect(
