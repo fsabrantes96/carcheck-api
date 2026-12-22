@@ -123,13 +123,26 @@ export const BODY_SIZE_LIMIT = '100kb';
 /**
  * Content-Types de corpo que a API lê (um parser registrado para cada um no
  * configureApp). Corpo de outro tipo, ou sem Content-Type, recebe 415 antes
- * do roteamento (rejectUnsupportedContentType). Ao aceitar upload de fotos,
- * entra aqui 'multipart/form-data', junto com o parser dele.
+ * do roteamento (rejectUnsupportedContentType). 'multipart/form-data' não
+ * entra aqui: o middleware o libera só na rota do envio de foto.
  */
 export const ACCEPTED_BODY_CONTENT_TYPES: readonly string[] = [
   'application/json',
   'application/x-www-form-urlencoded',
 ];
+
+// Fotos dos anúncios
+export const PHOTOS_PER_LISTING_MAX = 10;
+/** Tamanho máximo do arquivo recebido (10 MB). */
+export const PHOTO_FILE_MAX_BYTES = 10 * 1024 * 1024;
+/** Pixels da imagem recebida, conferidos antes de decodificar. */
+export const PHOTO_MAX_INPUT_PIXELS = 50_000_000;
+/** Largura máxima da versão card. */
+export const PHOTO_CARD_MAX_WIDTH = 640;
+/** Lado maior máximo da versão full. */
+export const PHOTO_FULL_MAX_SIDE = 1600;
+/** Imagens processadas ao mesmo tempo; o resto espera (memória). */
+export const PHOTO_PROCESSING_CONCURRENCY = 2;
 
 // Horários livres do avaliador (GET /inspectors/:id/available-slots)
 /** Tamanho do texto aaaa-mm-dd do parâmetro `from`. */

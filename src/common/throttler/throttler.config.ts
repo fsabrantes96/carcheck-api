@@ -31,3 +31,16 @@ export const AUTH_THROTTLE = {
 export const APPOINTMENT_CREATE_THROTTLE = {
   default: { ttl: ONE_MINUTE_MS, limit: 10 },
 };
+
+/** Limite do envio de foto: 30 por minuto por IP. */
+export const PHOTO_UPLOAD_THROTTLE = {
+  default: { ttl: ONE_MINUTE_MS, limit: 30 },
+};
+
+/**
+ * Limite da leitura de fotos: 1000 por minuto por IP, porque uma lista de
+ * anúncios carrega muitas imagens.
+ */
+export const PHOTO_READ_THROTTLE = {
+  default: { ttl: ONE_MINUTE_MS, limit: 1000 },
+};

@@ -9,14 +9,9 @@ import {
   VEHICLE_YEAR_MIN,
 } from '../../common/limits.js';
 import { ApiBrazilianState } from '../../common/validation/brazilian-state.js';
+import { ListingPhotoResponseDto } from '../../photos/dto/listing-photo-response.dto.js';
 
 export type ListingWithRelations = {
-  photos?: {
-    id: string;
-    position: number;
-    width: number;
-    height: number;
-  }[];
   id: string;
   sellerId: string;
   title: string;
@@ -35,6 +30,13 @@ export type ListingWithRelations = {
     fuel: FuelType;
     transmission: Transmission;
   } | null;
+  /** Já na ordem de exibição (LISTING_INCLUDE). */
+  photos: {
+    id: string;
+    position: number;
+    width: number;
+    height: number;
+  }[];
 };
 
 export class VehicleResponseDto {
@@ -71,14 +73,20 @@ export class ListingResponseDto {
   @ApiProperty({ type: VehicleResponseDto, nullable: true })
   vehicle: VehicleResponseDto | null;
   @ApiProperty() createdAt: Date;
+  @ApiProperty({
+    type: [ListingPhotoResponseDto],
+    description: 'Na ordem de exibição; a primeira é a capa',
+  })
+  photos: ListingPhotoResponseDto[];
 
   static from(
     listing: ListingWithRelations,
-    _photosBaseUrl?: string,
+    photosBaseUrl: string,
   ): ListingResponseDto {
     return ListingResponseDto.fillPublicFields(
       new ListingResponseDto(),
       listing,
+      photosBaseUrl,
     );
   }
 
@@ -86,6 +94,7 @@ export class ListingResponseDto {
   protected static fillPublicFields<T extends ListingResponseDto>(
     dto: T,
     listing: ListingWithRelations,
+    photosBaseUrl: string,
   ): T {
     dto.id = listing.id;
     dto.sellerName = listing.seller.name;
@@ -105,6 +114,9 @@ export class ListingResponseDto {
           transmission: listing.vehicle.transmission,
         }
       : null;
+    dto.photos = listing.photos.map((photo) =>
+      ListingPhotoResponseDto.from(photo, photosBaseUrl),
+    );
     return dto;
   }
 }

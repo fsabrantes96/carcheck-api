@@ -1907,6 +1907,476 @@
         ]
       }
     },
+    "/listings/{id}/photos": {
+      "post": {
+        "operationId": "uploadListingPhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Uma imagem JPEG, PNG ou WebP, sem outros campos no corpo"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Foto gravada no fim da lista do anúncio",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyListingResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Identificador inválido: o id precisa ser uuid, arquivo ausente ou campo errado (lista em errors), multipart malformado (INVALID_BODY) ou imagem recusada (INVALID_PHOTO)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente, inválido ou expirado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Este anúncio não pertence a você",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Anúncio não encontrado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Anúncio arquivado não pode ser alterado, ou o anúncio já tem o máximo de fotos (PHOTO_LIMIT_REACHED), ou \"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Arquivo muito grande: no máximo 10 MB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Formato da requisição não suportado: esta rota recebe multipart/form-data. Vem antes da autenticação",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 30 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "listings"
+        ]
+      }
+    },
+    "/listings/{id}/photos/order": {
+      "put": {
+        "operationId": "reorderListingPhotos",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderListingPhotosDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyListingResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Identificador inválido: o id precisa ser uuid, ou dados inválidos (lista em errors): id repetido ou que não é uuid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente, inválido ou expirado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Este anúncio não pertence a você",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Anúncio não encontrado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Anúncio arquivado não pode ser alterado, ou as fotos mudaram (STATE_CHANGED), ou \"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição muito grande (acima de 100kb)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Formato da requisição não suportado: Content-Type diferente de application/json ou application/x-www-form-urlencoded, ou Content-Encoding/charset não suportado. Vem antes da autenticação",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 100 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "listings"
+        ]
+      }
+    },
+    "/listings/{id}/photos/{photoId}": {
+      "delete": {
+        "operationId": "deleteListingPhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "photoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Foto apagada"
+          },
+          "400": {
+            "description": "Identificador inválido: o id precisa ser uuid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente, inválido ou expirado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Este anúncio não pertence a você",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Anúncio não encontrado, ou a foto não é deste anúncio (PHOTO_NOT_FOUND)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Anúncio arquivado não pode ser alterado, ou \"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 100 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "listings"
+        ]
+      }
+    },
+    "/photos/{photoId}/{variant}": {
+      "get": {
+        "operationId": "getPhoto",
+        "parameters": [
+          {
+            "name": "photoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "variant",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/PhotoVariant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A imagem. Pública: quem tem o endereço vê, em qualquer status do anúncio",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Identificador inválido: o id precisa ser uuid, ou variante inválida (lista em errors)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Foto não encontrada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 1000 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "photos"
+        ]
+      }
+    },
     "/appointments": {
       "post": {
         "operationId": "createAppointment",
@@ -3084,7 +3554,10 @@
           "INVALID_SCHEDULE",
           "INSPECTOR_ADDRESS_MISSING",
           "REPORT_TOO_EARLY",
-          "REPORT_NOT_FOUND"
+          "REPORT_NOT_FOUND",
+          "PHOTO_LIMIT_REACHED",
+          "INVALID_PHOTO",
+          "PHOTO_NOT_FOUND"
         ],
         "description": "Código do erro, estável e legível por máquina. O cliente decide por ele, não pela mensagem, que é texto para pessoas e pode mudar. A lista pode crescer; trate code desconhecido pelo status HTTP."
       },
@@ -3838,6 +4311,40 @@
           "transmission"
         ]
       },
+      "ListingPhotoResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "width": {
+            "type": "integer",
+            "description": "Largura da versão full"
+          },
+          "height": {
+            "type": "integer",
+            "description": "Altura da versão full"
+          },
+          "cardUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "WebP com largura máxima de 640"
+          },
+          "fullUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "WebP com lado maior até 1600"
+          }
+        },
+        "required": [
+          "id",
+          "width",
+          "height",
+          "cardUrl",
+          "fullUrl"
+        ]
+      },
       "ListingResponseDto": {
         "type": "object",
         "properties": {
@@ -3884,6 +4391,13 @@
           "createdAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "photos": {
+            "description": "Na ordem de exibição; a primeira é a capa",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListingPhotoResponseDto"
+            }
           }
         },
         "required": [
@@ -3895,7 +4409,8 @@
           "city",
           "state",
           "vehicle",
-          "createdAt"
+          "createdAt",
+          "photos"
         ]
       },
       "PaginatedListingsResponseDto": {
@@ -3981,6 +4496,13 @@
             "format": "date-time",
             "type": "string"
           },
+          "photos": {
+            "description": "Na ordem de exibição; a primeira é a capa",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListingPhotoResponseDto"
+            }
+          },
           "status": {
             "allOf": [
               {
@@ -3999,6 +4521,7 @@
           "state",
           "vehicle",
           "createdAt",
+          "photos",
           "status"
         ]
       },
@@ -4176,6 +4699,32 @@
             "$ref": "#/components/schemas/VehicleDto"
           }
         }
+      },
+      "ReorderListingPhotosDto": {
+        "type": "object",
+        "properties": {
+          "photoIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 10,
+            "uniqueItems": true,
+            "description": "Exatamente as fotos atuais do anúncio, na nova ordem; a primeira é a capa"
+          }
+        },
+        "required": [
+          "photoIds"
+        ]
+      },
+      "PhotoVariant": {
+        "type": "string",
+        "enum": [
+          "card",
+          "full"
+        ],
+        "description": "Versão de uma foto de anúncio."
       },
       "AppointmentStatus": {
         "type": "string",

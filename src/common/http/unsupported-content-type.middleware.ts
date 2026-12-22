@@ -15,9 +15,21 @@ function hasBody(req: Request): boolean {
   return Number.isFinite(length) && length > 0;
 }
 
+/** A rota do envio de foto, casada como o Express: sem olhar a caixa nem a barra final. */
+const PHOTO_UPLOAD_PATH = /^\/listings\/[^/]+\/photos\/?$/i;
+
+/** multipart/form-data só no POST da rota do envio de foto. */
+function acceptedTypes(req: Request): string[] {
+  const upload = req.method === 'POST' && PHOTO_UPLOAD_PATH.test(req.path);
+  return upload
+    ? [...ACCEPTED_BODY_CONTENT_TYPES, 'multipart/form-data']
+    : [...ACCEPTED_BODY_CONTENT_TYPES];
+}
+
 /**
  * Recusa com 415 um corpo cujo Content-Type não está em
- * ACCEPTED_BODY_CONTENT_TYPES (ou que não tem Content-Type). Sem isso, o
+ * ACCEPTED_BODY_CONTENT_TYPES (ou que não tem Content-Type), fora o multipart
+ * do envio de foto. Sem isso, o
  * parser JSON ignorava o corpo e a resposta era um 400 de validação.
  *
  * Fica logo depois do helmet, antes dos parsers e do roteamento: o 415 vem
@@ -31,7 +43,7 @@ export function rejectUnsupportedContentType(
   _res: Response,
   next: NextFunction,
 ): void {
-  if (!hasBody(req) || req.is([...ACCEPTED_BODY_CONTENT_TYPES])) {
+  if (!hasBody(req) || req.is(acceptedTypes(req))) {
     next();
     return;
   }

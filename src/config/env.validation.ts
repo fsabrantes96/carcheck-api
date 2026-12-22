@@ -81,6 +81,38 @@ const DOCS_ENABLED_DEFAULT = true;
 const DOCS_ENABLED_HINT =
   'liga o Swagger UI (/docs) e o JSON do OpenAPI (/docs-json), true ou false (padrão true; desligue em produção)';
 
+/** Variáveis das fotos dos anúncios, já conferidas. */
+export interface PhotosEnv {
+  /** Pasta das fotos no disco. Padrão ./uploads. */
+  PHOTOS_DIR: string;
+  /**
+   * Base das URLs das fotos nas respostas, sem barra no fim. O padrão aponta
+   * para localhost: em produção, precisa ser definida.
+   */
+  PHOTOS_BASE_URL: string;
+}
+
+const PHOTOS_DIR_DEFAULT = './uploads';
+const PHOTOS_BASE_URL_DEFAULT = 'http://localhost:3000/photos';
+
+/** Ausente ou em branco → `fallback`; o que não é texto → undefined. */
+function parseText(raw: unknown, fallback: string): string | undefined {
+  if (raw === undefined) return fallback;
+  if (typeof raw !== 'string') return undefined;
+  return raw.trim() || fallback;
+}
+
+/** URL http(s) absoluta, sem query nem fragmento; devolve sem a barra final. */
+function parseBaseUrl(raw: unknown): string | undefined {
+  const text = parseText(raw, PHOTOS_BASE_URL_DEFAULT);
+  if (text === undefined || /[?#]/.test(text) || !URL.canParse(text)) {
+    return undefined;
+  }
+  const { protocol } = new URL(text);
+  if (protocol !== 'http:' && protocol !== 'https:') return undefined;
+  return text.replace(/\/+$/, '');
+}
+
 /**
  * Lê um boolean do ambiente: ausente ou vazio → `fallback`; "true"/"false"
  * sem diferenciar maiúsculas e com espaços em volta; boolean já convertido
@@ -132,9 +164,9 @@ function parseInteger(raw: unknown): number | undefined {
  */
 export function validateEnv(
   config: Record<string, unknown>,
-): Record<string, unknown> & BusinessEnv & JobsEnv & DocsEnv {
+): Record<string, unknown> & BusinessEnv & JobsEnv & DocsEnv & PhotosEnv {
   const problems: string[] = [];
-  const parsed = {} as BusinessEnv & JobsEnv & DocsEnv;
+  const parsed = {} as BusinessEnv & JobsEnv & DocsEnv & PhotosEnv;
 
   for (const [name, rule] of Object.entries(RULES) as [
     keyof BusinessEnv,
@@ -179,6 +211,22 @@ export function validateEnv(
     );
   } else {
     parsed.DOCS_ENABLED = docsEnabled;
+  }
+
+  const photosDir = parseText(config.PHOTOS_DIR, PHOTOS_DIR_DEFAULT);
+  if (photosDir === undefined) {
+    problems.push('PHOTOS_DIR inválida: caminho da pasta das fotos.');
+  } else {
+    parsed.PHOTOS_DIR = photosDir;
+  }
+
+  const photosBaseUrl = parseBaseUrl(config.PHOTOS_BASE_URL);
+  if (photosBaseUrl === undefined) {
+    problems.push(
+      `PHOTOS_BASE_URL inválida (recebido: ${JSON.stringify(config.PHOTOS_BASE_URL)}): URL http ou https absoluta, sem query nem fragmento (padrão ${PHOTOS_BASE_URL_DEFAULT}).`,
+    );
+  } else {
+    parsed.PHOTOS_BASE_URL = photosBaseUrl;
   }
 
   if (problems.length > 0) {

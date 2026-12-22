@@ -14,11 +14,12 @@ export class MyListingResponseDto extends ListingResponseDto {
 
   static override from(
     listing: ListingWithRelations,
-    _photosBaseUrl?: string,
+    photosBaseUrl: string,
   ): MyListingResponseDto {
     const dto = ListingResponseDto.fillPublicFields(
       new MyListingResponseDto(),
       listing,
+      photosBaseUrl,
     );
     dto.status = listing.status;
     return dto;

@@ -1,5 +1,6 @@
 import { ErrorCode, withCode } from '../errors/error-code.js';
 import type { CodedErrorBody } from '../errors/error-code.js';
+import { PHOTO_FILE_MAX_BYTES, PHOTO_MAX_INPUT_PIXELS } from '../limits.js';
 
 /**
  * Mensagens das respostas de erro que não nascem num service: camada do
@@ -20,6 +21,17 @@ export const PAYLOAD_TOO_LARGE_MESSAGE = 'Corpo da requisição muito grande';
 export const UNSUPPORTED_MEDIA_TYPE_MESSAGE =
   'Formato da requisição não suportado';
 export const INTERNAL_ERROR_MESSAGE = 'Erro interno do servidor';
+
+// Envio de foto (POST /listings/:id/photos) e rota pública das fotos.
+export const PHOTO_MISSING_MESSAGE = 'Envie o arquivo da foto no campo "file"';
+export const PHOTO_UNEXPECTED_FIELD_MESSAGE =
+  'Campo de arquivo inesperado: use "file"';
+export const PHOTO_TOO_MANY_FILES_MESSAGE = 'Envie um arquivo por vez';
+export const PHOTO_EXTRA_FIELDS_MESSAGE =
+  'Envie só o arquivo, sem outros campos';
+export const PHOTO_TOO_LARGE_MESSAGE = `Arquivo muito grande: no máximo ${PHOTO_FILE_MAX_BYTES / (1024 * 1024)} MB`;
+export const INVALID_PHOTO_MESSAGE = `Envie uma imagem JPEG, PNG ou WebP válida, com no máximo ${PHOTO_MAX_INPUT_PIXELS / 1_000_000} milhões de pixels`;
+export const INVALID_PHOTO_VARIANT_MESSAGE = 'variant precisa ser card ou full';
 
 /**
  * Mensagens, por status, dos erros da camada do Express que o Nest converte
