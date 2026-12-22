@@ -24,11 +24,16 @@ function listing(overrides: Record<string, unknown> = {}) {
 }
 
 describe('ListingPhotosService', () => {
+  /** Só o que o service usa fora da transação. */
   let prisma: {
     listing: {
       findUnique: ReturnType<typeof vi.fn>;
       findUniqueOrThrow: ReturnType<typeof vi.fn>;
     };
+    $transaction: ReturnType<typeof vi.fn>;
+  };
+  /** O cliente da transação, separado: o que é do tx não passa pelo prisma. */
+  let tx: {
     listingPhoto: {
       findMany: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
@@ -36,7 +41,6 @@ describe('ListingPhotosService', () => {
       deleteMany: ReturnType<typeof vi.fn>;
     };
     $queryRaw: ReturnType<typeof vi.fn>;
-    $transaction: ReturnType<typeof vi.fn>;
   };
   let processor: { process: ReturnType<typeof vi.fn> };
   let storage: {
@@ -59,7 +63,7 @@ describe('ListingPhotosService', () => {
 
   /** A linha do anúncio lida com o lock, dentro da transação. */
   function locked(sellerId = 'u1', status = 'ACTIVE') {
-    prisma.$queryRaw.mockResolvedValue([{ sellerId, status }]);
+    tx.$queryRaw.mockResolvedValue([{ sellerId, status }]);
   }
 
   const photosAt = (...positions: number[]) =>
@@ -67,7 +71,7 @@ describe('ListingPhotosService', () => {
 
   const createdId = () =>
     (
-      prisma.listingPhoto.create.mock.calls[0]?.[0] as
+      tx.listingPhoto.create.mock.calls[0]?.[0] as
         { data: { id: string } } | undefined
     )?.data.id;
 
@@ -76,9 +80,25 @@ describe('ListingPhotosService', () => {
       .map(([key]) => String(key))
       .sort((a, b) => a.localeCompare(b));
 
+  /** O lock é o primeiro comando do tx: vem antes de cada um dos `others`. */
+  function expectLockFirst(...others: ReturnType<typeof vi.fn>[]) {
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    const [strings] = tx.$queryRaw.mock.calls[0] as [string[]];
+    expect(strings.join('?')).toMatch(
+      /FROM "Listing" WHERE "id" = \?\s+FOR NO KEY UPDATE\s*$/,
+    );
+    const lock = tx.$queryRaw.mock.invocationCallOrder[0]!;
+    for (const other of others) {
+      expect(lock).toBeLessThan(other.mock.invocationCallOrder[0]!);
+    }
+  }
+
   beforeEach(() => {
     prisma = {
       listing: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn() },
+      $transaction: vi.fn(),
+    };
+    tx = {
       listingPhoto: {
         findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({}),
@@ -86,10 +106,9 @@ describe('ListingPhotosService', () => {
         deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       $queryRaw: vi.fn(),
-      $transaction: vi.fn(),
     };
     prisma.$transaction.mockImplementation(
-      (run: (tx: typeof prisma) => Promise<unknown>) => run(prisma),
+      (run: (client: typeof tx) => Promise<unknown>) => run(tx),
     );
     prisma.listing.findUniqueOrThrow.mockResolvedValue(listing());
     preCheck();
@@ -119,7 +138,7 @@ describe('ListingPhotosService', () => {
 
   describe('upload', () => {
     it('grava as duas versões com o id da foto e põe a foto no fim', async () => {
-      prisma.listingPhoto.findMany.mockResolvedValue(photosAt(0, 4));
+      tx.listingPhoto.findMany.mockResolvedValue(photosAt(0, 4));
 
       await upload();
 
@@ -129,7 +148,7 @@ describe('ListingPhotosService', () => {
         [`${id}-full.webp`, Buffer.from('full')],
         [`${id}-card.webp`, Buffer.from('card')],
       ]);
-      expect(prisma.listingPhoto.create).toHaveBeenCalledWith({
+      expect(tx.listingPhoto.create).toHaveBeenCalledWith({
         data: { id, listingId: 'l1', position: 5, width: 800, height: 600 },
       });
     });
@@ -145,7 +164,7 @@ describe('ListingPhotosService', () => {
 
     it('não processa a imagem de um anúncio que já tem 10 fotos', async () => {
       preCheck({ photos: 10 });
-      prisma.listingPhoto.findMany.mockResolvedValue(
+      tx.listingPhoto.findMany.mockResolvedValue(
         photosAt(0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
       );
 
@@ -165,7 +184,7 @@ describe('ListingPhotosService', () => {
       'não processa a imagem de um anúncio %s (%s)',
       async (_nome, expected, row) => {
         prisma.listing.findUnique.mockResolvedValue(row);
-        prisma.$queryRaw.mockResolvedValue(row ? [row] : []);
+        tx.$queryRaw.mockResolvedValue(row ? [row] : []);
 
         await expect(upload()).rejects.toMatchObject(code(expected));
 
@@ -178,35 +197,24 @@ describe('ListingPhotosService', () => {
 
       await expect(upload()).rejects.toMatchObject(code('INVALID_STATE'));
 
-      expect(prisma.listingPhoto.create).not.toHaveBeenCalled();
+      expect(tx.listingPhoto.create).not.toHaveBeenCalled();
     });
 
     it('10ª foto surgida entre a checagem e o lock: 409 PHOTO_LIMIT_REACHED', async () => {
       preCheck({ photos: 9 });
-      prisma.listingPhoto.findMany.mockResolvedValue(
+      tx.listingPhoto.findMany.mockResolvedValue(
         photosAt(0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
       );
 
       await expect(upload()).rejects.toMatchObject(code('PHOTO_LIMIT_REACHED'));
 
-      expect(prisma.listingPhoto.create).not.toHaveBeenCalled();
+      expect(tx.listingPhoto.create).not.toHaveBeenCalled();
     });
 
     it('trava o anúncio com FOR NO KEY UPDATE como primeiro comando da transação', async () => {
       await upload();
 
-      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
-      const [strings] = prisma.$queryRaw.mock.calls[0] as [string[]];
-      expect(strings.join('?')).toMatch(
-        /FROM "Listing" WHERE "id" = \?\s+FOR NO KEY UPDATE\s*$/,
-      );
-      const lock = prisma.$queryRaw.mock.invocationCallOrder[0]!;
-      expect(lock).toBeLessThan(
-        prisma.listingPhoto.findMany.mock.invocationCallOrder[0]!,
-      );
-      expect(lock).toBeLessThan(
-        prisma.listingPhoto.create.mock.invocationCallOrder[0]!,
-      );
+      expectLockFirst(tx.listingPhoto.findMany, tx.listingPhoto.create);
     });
 
     it('processa a imagem e grava os arquivos antes de abrir a transação', async () => {
@@ -223,7 +231,7 @@ describe('ListingPhotosService', () => {
     });
 
     it('apaga os arquivos gravados quando a transação falha', async () => {
-      prisma.listingPhoto.create.mockRejectedValue(new Error('banco'));
+      tx.listingPhoto.create.mockRejectedValue(new Error('banco'));
 
       await expect(upload()).rejects.toThrow('banco');
 
@@ -246,19 +254,25 @@ describe('ListingPhotosService', () => {
   describe('remove', () => {
     const remove = () => service.remove('l1', 'u1', 'p1');
 
+    it('trava o anúncio com FOR NO KEY UPDATE como primeiro comando da transação', async () => {
+      await remove();
+
+      expectLockFirst(tx.listingPhoto.deleteMany);
+    });
+
     it('apaga a linha e depois os dois arquivos', async () => {
       await remove();
 
       expect(deletedKeys()).toEqual(['p1-card.webp', 'p1-full.webp']);
       expect(
-        prisma.listingPhoto.deleteMany.mock.invocationCallOrder[0],
+        tx.listingPhoto.deleteMany.mock.invocationCallOrder[0],
       ).toBeLessThan(storage.delete.mock.invocationCallOrder[0]!);
     });
 
     it('não apaga os arquivos quando a transação falha', async () => {
       prisma.$transaction.mockImplementation(
-        async (run: (tx: typeof prisma) => Promise<unknown>) => {
-          await run(prisma);
+        async (run: (client: typeof tx) => Promise<unknown>) => {
+          await run(tx);
           throw new Error('commit');
         },
       );
@@ -269,7 +283,7 @@ describe('ListingPhotosService', () => {
     });
 
     it('foto que não existe no anúncio: 404 PHOTO_NOT_FOUND, sem apagar arquivo', async () => {
-      prisma.listingPhoto.deleteMany.mockResolvedValue({ count: 0 });
+      tx.listingPhoto.deleteMany.mockResolvedValue({ count: 0 });
 
       await expect(remove()).rejects.toMatchObject(code('PHOTO_NOT_FOUND'));
 
@@ -279,13 +293,19 @@ describe('ListingPhotosService', () => {
 
   describe('reorder', () => {
     beforeEach(() => {
-      prisma.listingPhoto.findMany.mockResolvedValue(photosAt(0, 1));
+      tx.listingPhoto.findMany.mockResolvedValue(photosAt(0, 1));
+    });
+
+    it('trava o anúncio com FOR NO KEY UPDATE como primeiro comando da transação', async () => {
+      await service.reorder('l1', 'u1', ['p1', 'p0']);
+
+      expectLockFirst(tx.listingPhoto.findMany, tx.listingPhoto.update);
     });
 
     it('grava as posições na ordem pedida', async () => {
       await service.reorder('l1', 'u1', ['p1', 'p0']);
 
-      expect(prisma.listingPhoto.update.mock.calls).toEqual([
+      expect(tx.listingPhoto.update.mock.calls).toEqual([
         [{ where: { id: 'p1' }, data: { position: 0 } }],
         [{ where: { id: 'p0' }, data: { position: 1 } }],
       ]);
@@ -301,7 +321,7 @@ describe('ListingPhotosService', () => {
           code('STATE_CHANGED'),
         );
 
-        expect(prisma.listingPhoto.update).not.toHaveBeenCalled();
+        expect(tx.listingPhoto.update).not.toHaveBeenCalled();
       },
     );
   });

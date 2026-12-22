@@ -1065,9 +1065,14 @@ describe('ListingsService', () => {
       expect(prisma.listingPhoto.deleteMany).toHaveBeenCalledWith({
         where: { listingId: 'l1' },
       });
-      expect(storage.delete.mock.calls.map(([key]) => key).sort()).toHaveLength(
-        2,
-      );
+      expect(
+        storage.delete.mock.calls
+          .map(([key]) => key)
+          .sort((a, b) => a.localeCompare(b)),
+      ).toEqual(['p1-card.webp', 'p1-full.webp']);
+      expect(
+        prisma.listingPhoto.deleteMany.mock.invocationCallOrder[0],
+      ).toBeLessThan(storage.delete.mock.invocationCallOrder[0]!);
     });
 
     it('não apaga os arquivos quando a transação do arquivamento falha', async () => {

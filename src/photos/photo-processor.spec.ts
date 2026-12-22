@@ -71,6 +71,45 @@ describe('PhotoProcessor', () => {
     expect(sharpSpy.calls).toEqual([]);
   });
 
+  // Controle do teste acima: sem o espião no lugar, a lista ficaria vazia.
+  it('entrega ao sharp a imagem válida, que o espião registra', async () => {
+    const input = await jpeg(32, 24);
+    sharpSpy.calls.length = 0;
+
+    await processor.process(input);
+
+    expect(sharpSpy.calls).toContain(input);
+  });
+
+  it('processa no máximo 2 imagens ao mesmo tempo, e todas terminam', async () => {
+    let running = 0;
+    let peak = 0;
+    const release: (() => void)[] = [];
+    vi.spyOn(
+      processor as unknown as { encode: () => Promise<unknown> },
+      'encode',
+    ).mockImplementation(async () => {
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise<void>((resolve) => release.push(resolve));
+      running--;
+      return {};
+    });
+    const input = Buffer.from([0xff, 0xd8, 0xff]);
+
+    const all = Array.from({ length: 5 }, () => processor.process(input));
+
+    expect(release).toHaveLength(2);
+    for (let finished = 0; finished < all.length; finished++) {
+      release[finished]!();
+      // Esvazia as microtarefas: a próxima da fila começa antes de seguir.
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    await Promise.all(all);
+    expect(release).toHaveLength(5);
+    expect(peak).toBe(2);
+  });
+
   it('recusa uma imagem truncada com INVALID_PHOTO', async () => {
     const whole = await jpeg(400, 300);
 
@@ -146,12 +185,13 @@ describe('PhotoProcessor', () => {
     expect([...pixels.subarray(0, 3)]).toEqual([255, 255, 255]);
   });
 
-  it('não deixa passar EXIF, GPS, XMP nem IPTC', async () => {
+  it('não deixa passar EXIF, GPS nem XMP', async () => {
     const input = await jpegWithGps(1600, 1200);
     const before = await sharp(input).metadata();
     expect(before.orientation).toBe(6);
     expect(before.exif?.includes('CarCheckCam')).toBe(true);
     expect(hasGpsBlock(before.exif!)).toBe(true);
+    expect(before.xmp?.includes('CarCheckCam')).toBe(true);
 
     const out = await processor.process(input);
 

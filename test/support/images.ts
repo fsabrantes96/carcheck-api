@@ -31,7 +31,14 @@ export const transparentPng = (width: number, height: number) =>
     .png()
     .toBuffer();
 
-/** JPEG com marca da câmera, GPS e orientação 6 (girar 90° para a direita). */
+const XMP =
+  '<x:xmpmeta xmlns:x="adobe:ns:meta/">' +
+  '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +
+  '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">' +
+  '<dc:creator>CarCheckCam</dc:creator>' +
+  '</rdf:Description></rdf:RDF></x:xmpmeta>';
+
+/** JPEG com marca da câmera, GPS, XMP e orientação 6 (90° para a direita). */
 export const jpegWithGps = (width: number, height: number) =>
   solid(width, height)
     .jpeg()
@@ -40,6 +47,7 @@ export const jpegWithGps = (width: number, height: number) =>
       IFD3: { GPSLatitudeRef: 'S', GPSLatitude: '23/1 30/1 0/1' },
     })
     .withMetadata({ orientation: 6 })
+    .withXmp(XMP)
     .toBuffer();
 
 /**

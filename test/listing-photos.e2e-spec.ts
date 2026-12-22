@@ -1,8 +1,9 @@
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import type { Prisma } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   listingPayload,
@@ -284,6 +285,94 @@ describe('Fotos do anúncio (e2e)', () => {
       }
     });
 
+    /** Os arquivos da pasta das fotos, para ver que nada sobrou. */
+    const storedFiles = () =>
+      existsSync(process.env.PHOTOS_DIR!)
+        ? readdirSync(process.env.PHOTOS_DIR!).sort((a, b) =>
+            a.localeCompare(b),
+          )
+        : [];
+
+    /** Espera alguma conexão do banco atual ficar parada num lock. */
+    async function expectSomeoneWaitingForLock() {
+      const deadline = Date.now() + 3_000;
+      let waiting = 0;
+      while (waiting === 0 && Date.now() < deadline) {
+        // Fora da transação do teste: dentro dela a visão ficaria congelada.
+        const rows = await prisma.$queryRaw<{ pid: number }[]>`
+          SELECT pid FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        waiting = rows.length;
+        if (waiting === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      }
+      expect(waiting).toBeGreaterThan(0);
+    }
+
+    /**
+     * Trava o anúncio numa transação do teste, aplica `change`, dispara o envio
+     * e só confirma quando ele estiver esperando o lock. FOR NO KEY UPDATE, e
+     * não FOR UPDATE: este faria o INSERT da foto esperar pela chave
+     * estrangeira mesmo sem o lock do service.
+     */
+    async function uploadWhileLocked(
+      id: string,
+      change: (tx: Prisma.TransactionClient) => Promise<unknown>,
+    ): Promise<request.Response> {
+      let pending: Promise<request.Response> | undefined;
+      await prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT 1 FROM "Listing" WHERE "id" = ${id} FOR NO KEY UPDATE`;
+          await change(tx);
+          // A requisição do supertest só parte com o then.
+          pending = upload(id).then((res) => res);
+          await expectSomeoneWaitingForLock();
+        },
+        { timeout: 15_000 },
+      );
+      return pending!;
+    }
+
+    const photoRow = (position: number) => ({
+      listingId,
+      position,
+      width: 64,
+      height: 48,
+    });
+
+    it('envio que espera o lock e encontra a 10ª foto: 409 PHOTO_LIMIT_REACHED, sem sobrar arquivo', async () => {
+      await prisma.listingPhoto.createMany({
+        data: Array.from({ length: 9 }, (_, i) => photoRow(i)),
+      });
+      const before = storedFiles();
+
+      const res = await uploadWhileLocked(listingId, (tx) =>
+        tx.listingPhoto.create({ data: photoRow(9) }),
+      );
+
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ code: 'PHOTO_LIMIT_REACHED' });
+      expect(await photoIdsInDb()).toHaveLength(10);
+      expect(storedFiles()).toEqual(before);
+    });
+
+    it('envio que espera o lock e encontra o anúncio arquivado: 409 INVALID_STATE, sem linha nem arquivo', async () => {
+      const before = storedFiles();
+
+      const res = await uploadWhileLocked(listingId, (tx) =>
+        tx.listing.update({
+          where: { id: listingId },
+          data: { status: 'ARCHIVED' },
+        }),
+      );
+
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ code: 'INVALID_STATE' });
+      expect(await photoIdsInDb()).toEqual([]);
+      expect(storedFiles()).toEqual(before);
+    });
+
     it('declara o limite próprio de 30 por minuto', async () => {
       const res = await upload();
 
@@ -328,9 +417,17 @@ describe('Fotos do anúncio (e2e)', () => {
       await expectCode(send(listingId, seller), 409, 'INVALID_STATE');
     });
 
-    it('sem token: 401 UNAUTHENTICATED', async () => {
+    it('token inválido: 401 UNAUTHENTICATED', async () => {
       await expectCode(
         send(listingId, { ...seller, token: 'x' }),
+        401,
+        'UNAUTHENTICATED',
+      );
+    });
+
+    it('sem o cabeçalho Authorization: 401 UNAUTHENTICATED', async () => {
+      await expectCode(
+        send(listingId, seller).unset('Authorization'),
         401,
         'UNAUTHENTICATED',
       );
