@@ -36,6 +36,8 @@ describe('validateEnv: fotos', () => {
     'fotos',
     '/photos',
     'ftp://exemplo.com/photos',
+    'http:fotos',
+    'https:/fotos',
     'https://exemplo.com/photos?v=1',
     'https://exemplo.com/photos#a',
   ])('recusa PHOTOS_BASE_URL "%s"', (url) => {
