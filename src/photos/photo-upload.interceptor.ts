@@ -3,6 +3,7 @@ import {
   HttpException,
   Injectable,
   PayloadTooLargeException,
+  UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import type {
   CallHandler,
@@ -18,6 +19,7 @@ import {
   PHOTO_TOO_LARGE_MESSAGE,
   PHOTO_TOO_MANY_FILES_MESSAGE,
   PHOTO_UNEXPECTED_FIELD_MESSAGE,
+  UNSUPPORTED_MEDIA_TYPE_MESSAGE,
 } from '../common/http/http-error-messages.js';
 import { PHOTO_FILE_MAX_BYTES } from '../common/limits.js';
 
@@ -30,8 +32,15 @@ export interface UploadedPhoto {
   size: number;
 }
 
-/** Erros do cliente que interrompe o envio, emitidos pelo multer. */
-const ABORTED_MESSAGES = new Set(['Request aborted', 'Request closed']);
+/**
+ * Erros simples (não HttpException) do multer e do busboy que são corpo
+ * inválido do cliente: envio interrompido ou Content-Type que o busboy não lê.
+ */
+const INVALID_BODY_ERRORS = new Set([
+  'Request aborted',
+  'Request closed',
+  'Malformed content type',
+]);
 
 /**
  * Troca os erros do multer e do busboy, em inglês e que repetem o nome do
@@ -54,10 +63,19 @@ export function translateUploadError(error: unknown): unknown {
   if (typeof multerCode === 'string' && multerCode.includes('FIELD')) {
     return new BadRequestException([PHOTO_EXTRA_FIELDS_MESSAGE]);
   }
+  // O Nest já converte o multipart que não é form-data, com mensagem em inglês.
+  if (error instanceof HttpException && error.getStatus() === 415) {
+    return new UnsupportedMediaTypeException(
+      withCode(
+        ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+        UNSUPPORTED_MEDIA_TYPE_MESSAGE,
+      ),
+    );
+  }
   const malformed =
     error instanceof HttpException
       ? error.getStatus() === 400
-      : error instanceof Error && ABORTED_MESSAGES.has(error.message);
+      : error instanceof Error && INVALID_BODY_ERRORS.has(error.message);
   return malformed
     ? new BadRequestException(
         withCode(ErrorCode.INVALID_BODY, INVALID_BODY_MESSAGE),
