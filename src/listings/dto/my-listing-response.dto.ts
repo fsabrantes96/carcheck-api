@@ -12,7 +12,10 @@ export class MyListingResponseDto extends ListingResponseDto {
   @ApiProperty({ enum: ListingStatus, enumName: 'ListingStatus' })
   status: ListingStatus;
 
-  static override from(listing: ListingWithRelations): MyListingResponseDto {
+  static override from(
+    listing: ListingWithRelations,
+    _photosBaseUrl?: string,
+  ): MyListingResponseDto {
     const dto = ListingResponseDto.fillPublicFields(
       new MyListingResponseDto(),
       listing,

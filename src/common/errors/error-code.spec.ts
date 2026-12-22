@@ -69,6 +69,15 @@ describe('ErrorCode de domínio', () => {
   });
 });
 
+describe('ErrorCode das fotos', () => {
+  it.each(['PHOTO_LIMIT_REACHED', 'INVALID_PHOTO', 'PHOTO_NOT_FOUND'])(
+    'tem o code %s',
+    (code) => {
+      expect(ERROR_CODES).toContain(code);
+    },
+  );
+});
+
 describe('codes removidos antes de o front consumir o enum', () => {
   it.each(['USER_NOT_FOUND', 'METHOD_NOT_ALLOWED'])('não tem %s', (code) => {
     expect(ERROR_CODES).not.toContain(code);

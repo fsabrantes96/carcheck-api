@@ -10,7 +10,11 @@ import { LISTING_CANCELLABLE_STATUSES } from '../appointments/appointments.const
 import { CLOCK, SystemClock } from '../common/clock/clock.js';
 import type { Clock } from '../common/clock/clock.js';
 import { ErrorCode, withCode } from '../common/errors/error-code.js';
+import { PHOTOS_CONFIG } from '../config/photos-config.js';
+import type { PhotosConfig } from '../config/photos-config.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { FILE_STORAGE } from '../storage/file-storage.js';
+import type { FileStorage } from '../storage/file-storage.js';
 import {
   isPrismaError,
   PRISMA_RECORD_NOT_FOUND,
@@ -55,6 +59,12 @@ function toVehicleData(vehicle: VehicleDto) {
 export class ListingsService {
   constructor(
     private readonly prisma: PrismaService,
+    @Optional()
+    @Inject(FILE_STORAGE)
+    readonly storage: FileStorage | undefined,
+    @Optional()
+    @Inject(PHOTOS_CONFIG)
+    readonly photos: PhotosConfig | undefined,
     // Opcional com padrão: só carimba o endedAt dos agendamentos cancelados.
     @Optional()
     @Inject(CLOCK)

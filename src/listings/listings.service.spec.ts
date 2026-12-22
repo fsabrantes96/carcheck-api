@@ -34,6 +34,11 @@ const createDto = {
   vehicle,
 } satisfies CreateListingDto;
 
+// A ordem das fotos é conferida à parte, num teste só.
+const INCLUDE = { seller: true, vehicle: true, photos: expect.any(Object) };
+
+const PHOTOS_CONFIG = { dir: 'uploads', baseUrl: 'http://api/photos' };
+
 // O cast representa o body de um PATCH e permite simular campos que o DTO não
 // declara (ex.: `status`, que saiu do UpdateListingDto).
 function updateDto(
@@ -63,6 +68,7 @@ function listingEntity(overrides: Record<string, unknown> = {}) {
     updatedAt: new Date('2026-11-10T12:00:00.000Z'),
     seller: { id: 'u1', name: 'Maria', passwordHash: 'hash' },
     vehicle: { id: 'v1', listingId: 'l1', ...vehicle },
+    photos: [],
     ...overrides,
   };
 }
@@ -83,6 +89,10 @@ type PrismaMock = {
     findFirst: ReturnType<typeof vi.fn>;
     updateMany: ReturnType<typeof vi.fn>;
   };
+  listingPhoto: {
+    findMany: ReturnType<typeof vi.fn>;
+    deleteMany: ReturnType<typeof vi.fn>;
+  };
   $transaction: ReturnType<typeof vi.fn>;
 };
 
@@ -97,8 +107,18 @@ function query(
 describe('ListingsService', () => {
   let prisma: PrismaMock;
   let service: ListingsService;
+  let storage: {
+    save: () => Promise<void>;
+    read: () => Promise<Buffer | null>;
+    delete: ReturnType<typeof vi.fn<(key: string) => Promise<void>>>;
+  };
 
   beforeEach(() => {
+    storage = {
+      save: () => Promise.resolve(),
+      read: () => Promise.resolve(null),
+      delete: vi.fn<(key: string) => Promise<void>>().mockResolvedValue(),
+    };
     prisma = {
       listing: {
         create: vi.fn(),
@@ -115,6 +135,10 @@ describe('ListingsService', () => {
         findFirst: vi.fn().mockResolvedValue(null),
         updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
+      listingPhoto: {
+        findMany: vi.fn().mockResolvedValue([]),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
       $transaction: vi.fn(),
     };
     // Forma de array: as "queries" já são as promises devolvidas pelos mocks.
@@ -124,7 +148,11 @@ describe('ListingsService', () => {
         ? (arg as (tx: PrismaMock) => Promise<unknown>)(prisma)
         : Promise.all(arg as Promise<unknown>[]),
     );
-    service = new ListingsService(prisma as unknown as PrismaService);
+    service = new ListingsService(
+      prisma as unknown as PrismaService,
+      storage,
+      PHOTOS_CONFIG,
+    );
   });
 
   describe('create', () => {
@@ -153,7 +181,7 @@ describe('ListingsService', () => {
             },
           },
         },
-        include: { seller: true, vehicle: true },
+        include: INCLUDE,
       });
     });
 
@@ -173,6 +201,7 @@ describe('ListingsService', () => {
         state: createDto.state,
         status: 'ACTIVE',
         vehicle,
+        photos: [],
         createdAt: new Date('2026-11-10T12:00:00.000Z'),
       });
       expect(JSON.stringify(result)).not.toContain('passwordHash');
@@ -227,7 +256,7 @@ describe('ListingsService', () => {
       expect(prisma.listing.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: 'l1', status: { not: 'ARCHIVED' } },
-          include: { seller: true, vehicle: true },
+          include: INCLUDE,
         }),
       );
     });
@@ -445,7 +474,7 @@ describe('ListingsService', () => {
       expect(findManyArgs()).toEqual(
         expect.objectContaining({
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          include: { seller: true, vehicle: true },
+          include: INCLUDE,
         }),
       );
     });
@@ -493,7 +522,7 @@ describe('ListingsService', () => {
 
       expect(prisma.listing.findFirst).toHaveBeenCalledWith({
         where: { id: 'l1', status: 'ACTIVE' },
-        include: { seller: true, vehicle: true },
+        include: INCLUDE,
       });
     });
 
@@ -545,7 +574,7 @@ describe('ListingsService', () => {
 
       expect(prisma.listing.findFirst).toHaveBeenCalledWith({
         where: { id: 'l1', sellerId: 'u1', status: { not: 'ARCHIVED' } },
-        include: { seller: true, vehicle: true },
+        include: INCLUDE,
       });
     });
 
@@ -594,7 +623,7 @@ describe('ListingsService', () => {
 
       expect(prisma.listing.findMany).toHaveBeenCalledWith({
         where: WHERE,
-        include: { seller: true, vehicle: true },
+        include: INCLUDE,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: 0,
         take: 20,
@@ -755,7 +784,7 @@ describe('ListingsService', () => {
 
         expect(prisma.listing.findUniqueOrThrow).toHaveBeenCalledWith({
           where: { id: 'l1' },
-          include: { seller: true, vehicle: true },
+          include: INCLUDE,
         });
         expect(result).toBeInstanceOf(ListingResponseDto);
         expect(result.status).toBe(to);
@@ -825,6 +854,8 @@ describe('ListingsService', () => {
     beforeEach(() => {
       service = new ListingsService(
         prisma as unknown as PrismaService,
+        storage,
+        PHOTOS_CONFIG,
         new FakeClock(NOW),
       );
       prisma.listing.findUnique.mockResolvedValue({
@@ -1000,6 +1031,57 @@ describe('ListingsService', () => {
 
       expect(result).toBeInstanceOf(MyListingResponseDto);
       expect(result).not.toHaveProperty('sellerId');
+    });
+  });
+
+  describe('fotos', () => {
+    function archivable() {
+      prisma.listing.findUnique.mockResolvedValue({
+        sellerId: 'u1',
+        status: 'ACTIVE',
+      });
+      prisma.listing.updateMany.mockResolvedValue({ count: 1 });
+      prisma.listingPhoto.findMany.mockResolvedValue([{ id: 'p1' }]);
+    }
+
+    it('lê as fotos ordenadas por position e depois por id', async () => {
+      prisma.listing.findFirst.mockResolvedValue(listingEntity());
+
+      await service.findOnePublic('l1');
+
+      const [args] = prisma.listing.findFirst.mock.calls[0] as [
+        { include: { photos?: unknown } },
+      ];
+      expect(args.include.photos).toEqual({
+        orderBy: [{ position: 'asc' }, { id: 'asc' }],
+      });
+    });
+
+    it('arquivar apaga as linhas das fotos e depois os arquivos', async () => {
+      archivable();
+
+      await service.remove('l1', 'u1');
+
+      expect(prisma.listingPhoto.deleteMany).toHaveBeenCalledWith({
+        where: { listingId: 'l1' },
+      });
+      expect(storage.delete.mock.calls.map(([key]) => key).sort()).toHaveLength(
+        2,
+      );
+    });
+
+    it('não apaga os arquivos quando a transação do arquivamento falha', async () => {
+      archivable();
+      prisma.$transaction.mockImplementation(
+        async (run: (tx: PrismaMock) => Promise<unknown>) => {
+          await run(prisma);
+          throw new Error('commit');
+        },
+      );
+
+      await expect(service.remove('l1', 'u1')).rejects.toThrow('commit');
+
+      expect(storage.delete).not.toHaveBeenCalled();
     });
   });
 

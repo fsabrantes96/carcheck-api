@@ -138,6 +138,10 @@ const OPERATION_IDS: [string, string, string][] = [
   ['post', '/listings/{id}/pause', 'pauseListing'],
   ['post', '/listings/{id}/activate', 'activateListing'],
   ['post', '/listings/{id}/mark-sold', 'markListingSold'],
+  ['post', '/listings/{id}/photos', 'uploadListingPhoto'],
+  ['put', '/listings/{id}/photos/order', 'reorderListingPhotos'],
+  ['delete', '/listings/{id}/photos/{photoId}', 'deleteListingPhoto'],
+  ['get', '/photos/{photoId}/{variant}', 'getPhoto'],
   ['post', '/appointments', 'createAppointment'],
   ['get', '/appointments', 'listAppointments'],
   ['get', '/appointments/{id}', 'getAppointment'],
@@ -180,6 +184,7 @@ const NAMED_ENUMS: Record<string, string[]> = {
   Role: Object.values(Role),
   InspectorSort: ['RECENT', 'PRICE_ASC'],
   AppointmentSort: ['RECENT', 'STARTS_AT_ASC'],
+  PhotoVariant: ['card', 'full'],
 };
 
 const enumRef = (name: string) => ({ $ref: `#/components/schemas/${name}` });

@@ -11,6 +11,12 @@ import {
 import { ApiBrazilianState } from '../../common/validation/brazilian-state.js';
 
 export type ListingWithRelations = {
+  photos?: {
+    id: string;
+    position: number;
+    width: number;
+    height: number;
+  }[];
   id: string;
   sellerId: string;
   title: string;
@@ -66,7 +72,10 @@ export class ListingResponseDto {
   vehicle: VehicleResponseDto | null;
   @ApiProperty() createdAt: Date;
 
-  static from(listing: ListingWithRelations): ListingResponseDto {
+  static from(
+    listing: ListingWithRelations,
+    _photosBaseUrl?: string,
+  ): ListingResponseDto {
     return ListingResponseDto.fillPublicFields(
       new ListingResponseDto(),
       listing,
