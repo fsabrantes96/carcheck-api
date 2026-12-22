@@ -105,11 +105,15 @@ function parseText(raw: unknown, fallback: string): string | undefined {
 /** URL http(s) absoluta, sem query nem fragmento; devolve sem a barra final. */
 function parseBaseUrl(raw: unknown): string | undefined {
   const text = parseText(raw, PHOTOS_BASE_URL_DEFAULT);
-  if (text === undefined || /[?#]/.test(text) || !URL.canParse(text)) {
+  // O "//" é exigido no texto: o URL aceita "http:fotos", que não é absoluta.
+  if (
+    text === undefined ||
+    !/^https?:\/\//i.test(text) ||
+    /[?#]/.test(text) ||
+    !URL.canParse(text)
+  ) {
     return undefined;
   }
-  const { protocol } = new URL(text);
-  if (protocol !== 'http:' && protocol !== 'https:') return undefined;
   return text.replace(/\/+$/, '');
 }
 
