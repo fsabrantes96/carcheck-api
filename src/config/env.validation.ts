@@ -121,14 +121,38 @@ const EMAIL_ENABLED_DEFAULT = false;
 const EMAIL_ENABLED_HINT =
   'liga o envio de e-mails, true ou false (padrão false)';
 
-/** Um endereço só, sem vírgula nem quebra de linha, com ou sem nome. */
+/**
+ * Um endereço só, sem vírgula nem quebra de linha, com ou sem nome. O ":" fora
+ * do nome é recusado, para uma URL não passar por endereço.
+ */
 const EMAIL_FROM_PATTERN =
-  /^(?:[^<>@,;\r\n]*<[^\s<>@,;]+@[^\s<>@,;]+>|[^\s<>@,;]+@[^\s<>@,;]+)$/;
+  /^(?:[^<>@,;\r\n]*<[^\s<>@,;:]+@[^\s<>@,;:]+>|[^\s<>@,;:]+@[^\s<>@,;:]+)$/;
 
-/** URL smtp:// ou smtps:// com servidor. */
+/** O único parâmetro aceito: os da URL venceriam as opções do código. */
+const SMTP_QUERY_PATTERN = /^\?requireTLS=(true|false)$/;
+
+/** URL smtp:// ou smtps:// com servidor, sem fragmento. */
 function isSmtpUrl(text: string): boolean {
   if (!/^smtps?:\/\//i.test(text) || !URL.canParse(text)) return false;
-  return new URL(text).hostname !== '';
+  const extra = text.search(/[?#]/);
+  if (extra >= 0 && !SMTP_QUERY_PATTERN.test(text.slice(extra))) return false;
+  const { hostname } = new URL(text);
+  // O nodemailer aplica ao host as regras de uma URL http, mais estritas que
+  // as de smtp:, e o erro dele traz a URL inteira, com a senha.
+  return hostname !== '' && URL.canParse(`http://${hostname}`);
+}
+
+/** Como a parseBaseUrl, mas sem usuário nem senha: a URL vai nos e-mails. */
+function parseWebBaseUrl(text: string): string | undefined {
+  const base = parseBaseUrl(text, '');
+  if (base === undefined) return undefined;
+  const { username, password } = new URL(base);
+  return username === '' && password === '' ? base : undefined;
+}
+
+/** Parece uma URL com credenciais, qualquer que seja a variável. */
+function looksLikeCredentials(raw: unknown): boolean {
+  return typeof raw === 'string' && raw.includes('://') && raw.includes('@');
 }
 
 interface EmailRule {
@@ -143,7 +167,7 @@ interface EmailRule {
 const EMAIL_RULES: EmailRule[] = [
   {
     name: 'SMTP_URL',
-    hint: 'servidor de envio, URL smtp:// ou smtps://',
+    hint: 'servidor de envio, URL smtp:// ou smtps://, sem fragmento e sem parâmetros além de requireTLS=true|false',
     parse: (text) => (isSmtpUrl(text) ? text : undefined),
     secret: true,
   },
@@ -154,8 +178,8 @@ const EMAIL_RULES: EmailRule[] = [
   },
   {
     name: 'WEB_BASE_URL',
-    hint: 'endereço do front, URL http ou https absoluta, sem query nem fragmento',
-    parse: (text) => parseBaseUrl(text, ''),
+    hint: 'endereço do front, URL http ou https absoluta, sem usuário, senha, query nem fragmento',
+    parse: parseWebBaseUrl,
   },
 ];
 
@@ -173,7 +197,10 @@ function validateEmailSettings(
     }
     const value = typeof raw === 'string' ? parse(raw.trim()) : undefined;
     if (value === undefined) {
-      const received = secret ? '' : ` (recebido: ${JSON.stringify(raw)})`;
+      const received =
+        secret || looksLikeCredentials(raw)
+          ? ''
+          : ` (recebido: ${JSON.stringify(raw)})`;
       problems.push(`${name} inválida${received}: ${hint}.`);
       continue;
     }

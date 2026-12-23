@@ -40,7 +40,8 @@ const minutesAfter = (from: Date, minutes: number) =>
   new Date(from.getTime() + minutes * 60_000);
 
 /**
- * O que se guarda e se registra de um erro de envio: só o código. A mensagem
+ * O que se guarda e se registra de um erro de envio: só o código ou, sem um,
+ * o nome específico do erro (o genérico "Error" não diz nada). A mensagem
  * original pode trazer o endereço do destinatário.
  */
 export function errorCodeOf(error: unknown): string {
@@ -53,6 +54,13 @@ export function errorCodeOf(error: unknown): string {
       return code;
     }
     if (Number.isInteger(responseCode)) return `SMTP_${String(responseCode)}`;
+    if (
+      error instanceof Error &&
+      error.name !== 'Error' &&
+      /^[A-Za-z0-9]{1,40}$/.test(error.name)
+    ) {
+      return error.name;
+    }
   }
   return 'ERRO_DESCONHECIDO';
 }

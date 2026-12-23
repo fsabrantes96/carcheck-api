@@ -191,8 +191,7 @@ export class AppointmentsController {
   })
   @ApiConflictResponse({
     type: ErrorResponseDto,
-    description:
-      'Estado não permite (só em AWAITING_SELLER), prazo expirado ou estado mudou',
+    description: `Estado não permite (só em AWAITING_SELLER), prazo expirado ou estado mudou, ${TRANSACTION_CONFLICT_DESCRIPTION}`,
   })
   acceptAsSeller(
     @Param('id', parseIdPipe) id: string,

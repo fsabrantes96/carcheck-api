@@ -12,6 +12,25 @@ export interface SmtpEmailSenderOptions {
 }
 
 /**
+ * Cria o transporte sem conectar. O erro do nodemailer para uma URL que ele
+ * não lê traz a URL inteira, com a senha: sai um texto fixo, sem `cause`.
+ */
+function createTransport(url: string, timeoutMs: number) {
+  try {
+    return nodemailer.createTransport({
+      url,
+      connectionTimeout: timeoutMs,
+      greetingTimeout: timeoutMs,
+      socketTimeout: timeoutMs,
+      disableFileAccess: true,
+      disableUrlAccess: true,
+    });
+  } catch {
+    throw new Error('SMTP_URL recusada pela biblioteca de envio');
+  }
+}
+
+/**
  * Envio por SMTP. O construtor não conecta: cada envio abre a própria conexão.
  */
 export class SmtpEmailSender implements EmailSender {
@@ -27,14 +46,7 @@ export class SmtpEmailSender implements EmailSender {
   }: SmtpEmailSenderOptions) {
     this.from = from;
     this.domain = from.slice(from.lastIndexOf('@') + 1).replace('>', '');
-    this.transport = nodemailer.createTransport({
-      url,
-      connectionTimeout: timeoutMs,
-      greetingTimeout: timeoutMs,
-      socketTimeout: timeoutMs,
-      disableFileAccess: true,
-      disableUrlAccess: true,
-    });
+    this.transport = createTransport(url, timeoutMs);
   }
 
   async send({ id, to, subject, text, html }: OutgoingEmail): Promise<void> {
