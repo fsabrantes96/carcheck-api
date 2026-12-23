@@ -42,8 +42,28 @@ describe('errorCodeOf (o que vai para o lastError e para o log)', () => {
     expect(errorCodeOf(error)).toBe(expected);
   });
 
+  const named = (name: string) =>
+    Object.assign(new Error('550 vendedor@x.com recusado'), { name });
+
+  it.each([
+    ['um TypeError', new TypeError('Vera Vendedora'), 'TypeError'],
+    [
+      'um code que não é código',
+      Object.assign(new RangeError('x'), { code: 'vendedor@x.com' }),
+      'RangeError',
+    ],
+    ['um nome de 40 caracteres', named('A'.repeat(40)), 'A'.repeat(40)],
+  ])('sem código conhecido, %s registra o name', (_case, error, expected) => {
+    expect(errorCodeOf(error)).toBe(expected);
+  });
+
   it.each([
     new Error('550 vendedor@x.com recusado'),
+    named('vendedor@x.com'),
+    named('Vera Vendedora'),
+    named('A'.repeat(41)),
+    named(''),
+    { name: 'TypeError' },
     { code: 'vendedor@x.com' },
     { code: 'Vera Vendedora' },
     { responseCode: 'vendedor@x.com' },

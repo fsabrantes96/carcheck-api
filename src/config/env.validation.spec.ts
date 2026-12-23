@@ -381,6 +381,66 @@ describe('validateEnv: e-mail', () => {
     expect(message).not.toContain('segredo');
   });
 
+  it.each(['smtp://user:segredo@a%20b', 'smtp://user:segredo@1.2.3.999'])(
+    'recusa SMTP_URL %j, que o nodemailer não lê, sem o valor',
+    (url) => {
+      const message = messageOf({ ...enabled, SMTP_URL: url });
+
+      expect(message).toContain('SMTP_URL inválida');
+      expect(message).not.toContain('segredo');
+    },
+  );
+
+  it.each(['true', 'false'])('aceita SMTP_URL com requireTLS=%s', (value) => {
+    const url = `smtp://usuario:segredo@smtp.exemplo.com?requireTLS=${value}`;
+
+    expect(validateEnv({ ...enabled, SMTP_URL: url }).SMTP_URL).toBe(url);
+  });
+
+  it.each([
+    '?logger=true',
+    '?debug=true',
+    '?connectionTimeout=600000',
+    '?tls.rejectUnauthorized=false',
+    '?requireTLS=1',
+    '?requireTLS=true&logger=true',
+    '?requireTLS=false&requireTLS=true',
+    '#fragmento',
+    '?requireTLS=true#fragmento',
+  ])('recusa SMTP_URL terminada em %j, sem o valor', (suffix) => {
+    const message = messageOf({
+      ...enabled,
+      SMTP_URL: `smtp://usuario:segredo@smtp.exemplo.com${suffix}`,
+    });
+
+    expect(message).toContain('SMTP_URL inválida');
+    expect(message).not.toContain('segredo');
+  });
+
+  it.each(['EMAIL_FROM', 'WEB_BASE_URL'])(
+    'uma URL com senha posta em %s não aparece na mensagem de erro',
+    (name) => {
+      const message = messageOf({
+        ...enabled,
+        [name]: 'smtp://usuario:segredo@smtp.exemplo.com',
+      });
+
+      expect(message).toContain(`${name} inválida`);
+      expect(message).not.toContain('segredo');
+    },
+  );
+
+  it.each([
+    'http://usuario:segredo@app.exemplo.com',
+    'https://segredo@app.exemplo.com',
+    'https://:segredo@app.exemplo.com',
+  ])('recusa WEB_BASE_URL com usuário ou senha (%j), sem o valor', (url) => {
+    const message = messageOf({ ...enabled, WEB_BASE_URL: url });
+
+    expect(message).toContain('WEB_BASE_URL inválida');
+    expect(message).not.toContain('segredo');
+  });
+
   it('a senha do SMTP_URL não aparece quando outra variável está errada', () => {
     const message = messageOf({
       ...enabled,

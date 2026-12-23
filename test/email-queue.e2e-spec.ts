@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { enqueueEmail } from '../src/email/email-queue.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   approveAsSeller,
@@ -139,6 +140,24 @@ describe('Fila de e-mails (e2e)', () => {
         where: { kind: 'INSPECTOR_REQUEST_PENDING' },
       }),
     ).toBe(1);
+  });
+
+  it('o mesmo aviso posto duas vezes deixa uma linha só, sem erro e sem mudar a primeira', async () => {
+    const id = await createRequest();
+    const before = await prisma.emailMessage.findMany();
+
+    await enqueueEmail(
+      prisma,
+      {
+        kind: 'SELLER_REQUEST_PENDING',
+        userId: seller.id,
+        appointmentId: id,
+      },
+      new Date('2031-01-01T00:00:00.000Z'),
+    );
+
+    expect(before).toHaveLength(1);
+    expect(await prisma.emailMessage.findMany()).toEqual(before);
   });
 
   describe('quando a gravação da fila falha no banco', () => {

@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import nodemailer from 'nodemailer';
 import { startSmtpServer } from '../../test/support/smtp-server.js';
 import type { TestSmtpServer } from '../../test/support/smtp-server.js';
@@ -95,6 +96,50 @@ describe('SmtpEmailSender', () => {
       disableUrlAccess: true,
     });
   });
+
+  it('com requireTLS=true na URL, não envia a um servidor sem STARTTLS', async () => {
+    server = await startSmtpServer();
+    const sender = new SmtpEmailSender({
+      url: `${server.url}?requireTLS=true`,
+      from: FROM,
+    });
+
+    await expect(sender.send(email)).rejects.toMatchObject({ code: 'ETLS' });
+    expect(server.messages).toHaveLength(0);
+  });
+
+  it('com requireTLS=false na URL, envia sem TLS', async () => {
+    server = await startSmtpServer();
+    const sender = new SmtpEmailSender({
+      url: `${server.url}?requireTLS=false`,
+      from: FROM,
+    });
+
+    await sender.send(email);
+
+    expect(server.messages).toHaveLength(1);
+  });
+
+  it.each(['smtp://user:segredo@a%20b', 'smtp://user:segredo@1.2.3.999'])(
+    'com a URL %j, que o nodemailer recusa, lança um erro fixo, sem a URL',
+    (url) => {
+      let thrown: unknown;
+      try {
+        new SmtpEmailSender({ url, from: FROM });
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBeInstanceOf(Error);
+      expect((thrown as Error).message).toBe(
+        'SMTP_URL recusada pela biblioteca de envio',
+      );
+      expect((thrown as Error).cause).toBeUndefined();
+      expect(inspect(thrown, { depth: 10, showHidden: true })).not.toContain(
+        'segredo',
+      );
+    },
+  );
 
   it('desiste com ETIMEDOUT quando o servidor não responde', async () => {
     server = await startSmtpServer({ silent: true });

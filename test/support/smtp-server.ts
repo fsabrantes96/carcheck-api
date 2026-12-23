@@ -64,7 +64,9 @@ export async function startSmtpServer(
         const address = /<([^>]*)>/.exec(line)?.[1] ?? '';
         if (command === 'MAIL') from = address;
         if (command === 'RCPT') to.push(address);
-        if (command === 'DATA') {
+        if (command === 'STAR') {
+          reply('502 sem STARTTLS');
+        } else if (command === 'DATA') {
           data = [];
           reply('354 fim com .');
         } else if (command === 'QUIT') {
