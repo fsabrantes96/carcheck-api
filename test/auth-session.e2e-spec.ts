@@ -124,13 +124,20 @@ describe.each([
       .expect(200);
   }
 
-  it('o login grava um único cookie, com o mesmo JWT do corpo e os atributos exatos', async () => {
+  it('o login grava um único cookie, com um JWT válido do usuário que entrou e os atributos exatos', async () => {
     const res = await login();
-    const { accessToken } = res.body as { accessToken: string };
+    const token = sessionTokenFrom(res);
+    const claims = await context.app
+      .get(JwtService, { strict: false })
+      .verifyAsync<{ sub: string; email: string }>(token);
+    const user = await context.prisma.user.findUniqueOrThrow({
+      where: { email: 'maria@x.com' },
+    });
 
-    expect(setCookies(res).map((line) => redacted(line, accessToken))).toEqual([
+    expect(setCookies(res).map((line) => redacted(line, token))).toEqual([
       mode.loginLine,
     ]);
+    expect(claims).toMatchObject({ sub: user.id, email: user.email });
   });
 
   it('o Max-Age do cookie é a duração do token', async () => {
@@ -144,11 +151,19 @@ describe.each([
     expect(setCookies(res)[0]).toContain(`; Max-Age=${mode.expiresIn};`);
   });
 
-  it('o login responde com Cache-Control: no-store e o mesmo corpo de antes', async () => {
+  it('o login responde com Cache-Control: no-store e só o user no corpo', async () => {
     const res = await login();
 
     expect(res.headers['cache-control']).toBe('no-store');
-    expect(Object.keys(res.body).sort()).toEqual(['accessToken', 'user']);
+    expect(Object.keys(res.body).sort()).toEqual(['user']);
+  });
+
+  it('o texto da resposta do login não contém o token do cookie', async () => {
+    const res = await login();
+    const token = sessionTokenFrom(res);
+
+    // Booleano de propósito: a falha não imprime o token nem o corpo.
+    expect(res.text.includes(token)).toBe(false);
   });
 
   it.each([

@@ -137,7 +137,7 @@ describe('Auth (e2e)', () => {
   });
 
   describe('POST /auth/login', () => {
-    it('devolve 200 com accessToken', async () => {
+    it('devolve 200 com o usuário e sem o accessToken', async () => {
       await request(app.getHttpServer())
         .post('/auth/register')
         .send({
@@ -152,7 +152,7 @@ describe('Auth (e2e)', () => {
         .send({ email: 'maria@x.com', password: DEFAULT_PASSWORD })
         .expect(200);
 
-      expect(typeof res.body.accessToken).toBe('string');
+      expect(Object.keys(res.body as object)).toEqual(['user']);
       expect(res.body.user.email).toBe('maria@x.com');
       expect(res.body.user).not.toHaveProperty('passwordHash');
     });

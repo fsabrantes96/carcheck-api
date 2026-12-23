@@ -5,6 +5,8 @@ import {
   ThrottlerStorageService,
 } from '@nestjs/throttler';
 import type { ExecutionContext } from '@nestjs/common';
+import type { Response } from 'express';
+import type { AuthService } from './auth.service.js';
 import {
   GUARDS_METADATA,
   HTTP_CODE_METADATA,
@@ -144,6 +146,38 @@ describe('AuthController (rate limit)', () => {
 
       await expect(guard.canActivate(context('me'))).resolves.toBe(true);
     });
+  });
+});
+
+describe('AuthController (login)', () => {
+  it('grava o token no cookie e devolve só o user', async () => {
+    const user = {
+      id: 'u1',
+      name: 'Maria Silva',
+      email: 'maria@x.com',
+      createdAt: new Date('2026-11-10T12:00:00.000Z'),
+    };
+    const auth = {
+      login: vi.fn().mockResolvedValue({ accessToken: 'token-jwt', user }),
+    };
+    const res = { cookie: vi.fn() };
+    const controller = new AuthController(auth as unknown as AuthService, {
+      name: '__Host-carcheck_session',
+      secure: true,
+      maxAgeSeconds: 900,
+    });
+
+    const body = await controller.login(
+      { email: 'maria@x.com', password: 'senha12345' },
+      res as unknown as Response,
+    );
+
+    expect(res.cookie).toHaveBeenCalledWith(
+      '__Host-carcheck_session',
+      'token-jwt',
+      expect.objectContaining({ httpOnly: true }),
+    );
+    expect(body).toEqual({ user });
   });
 });
 
