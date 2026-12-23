@@ -177,7 +177,9 @@ Variáveis novas (ver `.env.example`): `PLATFORM_FEE_BPS` (obrigatória), `MIN_I
 
 ## E-mails
 
-- O vendedor é avisado de um pedido novo e, depois da aprovação, o avaliador é avisado. Nos dois casos há 24h para responder. O e-mail não traz nome de pessoa nem o endereço completo.
+- O vendedor é avisado de um pedido novo e, depois da aprovação, o avaliador é avisado. Nos dois casos há 24h para responder.
+- O resultado também é avisado: a recusa do vendedor, ao comprador; o aceite e a recusa do avaliador, ao comprador e ao vendedor; o laudo pronto, ao comprador. Cancelamento e expiração ainda não avisam.
+- Nenhum e-mail traz nome de pessoa, o endereço completo, preço ou o conteúdo do laudo.
 - O aviso entra numa fila no banco, na mesma transação do pedido. Um job envia a cada minuto, com novas tentativas quando o envio falha, e descarta o aviso que deixou de valer. Com `JOBS_ENABLED=false`, nada é enviado.
 - Em desenvolvimento, o `docker compose up -d` sobe o Mailpit, que recebe tudo e mostra em `http://localhost:8025`. Nada sai para fora.
 
@@ -205,6 +207,7 @@ Os valores do `.env.example` são os do Mailpit. Em produção, use `smtps://` (
 - [x] Endereço da avaliação no agendamento (cópia do endereço do avaliador no pedido)
 - [x] Expiração automática dos prazos (job a cada minuto)
 - [x] Avisos por e-mail de pedido esperando resposta (fila no banco; Mailpit em desenvolvimento)
+- [x] Avisos por e-mail do resultado do pedido (confirmado ou recusado) e do laudo pronto
 - [x] Contrato de erros (`code` em toda resposta de erro, mensagens em pt-BR, `no-store`)
 - [x] Contrato para o front (operationId explícito, enums nomeados, listagem de avaliadores paginada e detalhe do avaliador, `roles` no `/auth/me`)
 - [x] Horários livres do avaliador (`GET /inspectors/:id/available-slots`, grade fixa de segunda a sábado, das 8h às 18h em Brasília)

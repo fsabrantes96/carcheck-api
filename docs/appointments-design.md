@@ -228,6 +228,17 @@ O envio do laudo (`COMPLETE_WITH_REPORT`) faz as checagens 1 e 2, depois o horá
 
 **Regra geral do lock do perfil:** toda escrita que coloca ou mantém uma linha no conjunto de `Appointment_inspector_slot_excl` (status `ACCEPTED`, `AWAITING_PAYMENT` ou `PAID`), seja entrando nele ou continuando nele com uma versão nova da linha, pega antes o lock do perfil do avaliador (`FOR NO KEY UPDATE`), como **primeira instrução da transação**. Quem travasse uma linha de `Appointment` antes e o perfil depois poderia fechar um ciclo de deadlock com o `ACCEPT`. O `ACCEPT` segue a regra, e a futura transição para `PAID` deve segui-la.
 
+**Avisos por e-mail do resultado (PR #66):** o aviso entra na fila na mesma transação da mudança de estado, depois da gravação; quem agiu não recebe.
+
+| Ação | Quem recebe | Só é enviado com |
+| --- | --- | --- |
+| Recusa do vendedor | comprador | `DECLINED` |
+| Aceite do avaliador | comprador e vendedor | `ACCEPTED` e `startsAt` no futuro |
+| Recusa do avaliador | comprador e vendedor | `DECLINED` |
+| Envio do laudo | comprador | `COMPLETED` |
+
+Um 409 não grava aviso, e uma falha na fila desfaz a mudança de estado. Um aviso com mais de 48 horas é descartado. O e-mail não traz nome de pessoa, rua, preço nem o conteúdo do laudo. O cancelamento, a expiração e o cancelamento pelo anúncio ainda não avisam ninguém.
+
 ## 4. Expiração
 
 Horários vêm de um relógio injetável (`CLOCK`), nunca do `now()` do banco.
@@ -472,7 +483,7 @@ Decidido em 2026-12-11 (PR #51). A PR #51 implementa o endereço no perfil do av
 - **Avaliador durante `AWAITING_SELLER`:** vê o pedido e só pode cancelar.
 - **Vendedor durante `AWAITING_SELLER`:** aprova ou recusa. Não cancela (409 `INVALID_STATE`): ele sai pela recusa, que grava `DECLINED` com `endedBy = SELLER`, sem `sellerAcceptedAt`.
 - **Local antes de aprovar:** o vendedor decide pelo `meetingArea` (bairro, cidade e estado) copiado no pedido.
-- **Sem lock:** a aprovação do vendedor grava o estado e o aviso por e-mail numa transação, sem o lock do perfil; a recusa continua num `updateMany` só, sem transação e sem o lock. Nenhuma das duas precisa dele: `REQUESTED` e `DECLINED` ficam fora da exclusion constraint. A aprovação não confere o horário do avaliador nem o `verified`; o aceite confere os dois.
+- **Sem lock:** a aprovação e a recusa do vendedor, assim como a recusa do avaliador, gravam o estado e os avisos por e-mail numa transação, sem o lock do perfil. Nenhuma delas precisa dele: `REQUESTED` e `DECLINED` ficam fora da exclusion constraint. A aprovação não confere o horário do avaliador nem o `verified`; o aceite confere os dois.
 - **Pedido repetido:** depois da recusa do vendedor, o comprador pode pedir de novo. Risco aceito: ele pode insistir com o vendedor (risco 86 do `docs/audit.md`).
 
 Ações que cada papel tem em cada estado (`availableActions`):
