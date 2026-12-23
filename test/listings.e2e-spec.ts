@@ -805,6 +805,20 @@ describe('Listings (e2e)', () => {
       });
     });
 
+    it.each(['/listings/mine', '/listings/mine/:id'])(
+      'GET %s responde 200 com Cache-Control: no-store (os anúncios do dono não ficam em cache)',
+      async (route) => {
+        const { id } = await createListing();
+
+        const res = await request(app.getHttpServer())
+          .get(route.replace(':id', id))
+          .set('Authorization', `Bearer ${seller.token}`);
+
+        expect(res.status).toBe(200);
+        expect(res.headers['cache-control']).toBe('no-store');
+      },
+    );
+
     it('GET /listings/mine continua respondendo a lista paginada', async () => {
       const { id } = await createListing();
 

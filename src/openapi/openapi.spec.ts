@@ -33,6 +33,7 @@ describe('openapi.json', () => {
     );
     vi.stubEnv('JWT_SECRET', 'segredo-apenas-para-gerar-o-openapi');
     vi.stubEnv('JWT_EXPIRES_IN_SECONDS', '3600');
+    vi.stubEnv('COOKIE_SECURE', 'true');
     vi.stubEnv('PLATFORM_FEE_BPS', '1000');
     vi.stubEnv('MIN_INSPECTION_PRICE_CENTS', '5000');
     vi.stubEnv('APPOINTMENT_DURATION_MINUTES', '60');

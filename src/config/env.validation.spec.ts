@@ -262,6 +262,41 @@ describe('DOCS_ENABLED', () => {
   });
 });
 
+describe('COOKIE_SECURE', () => {
+  const HINT =
+    'cookie de sessão só por https, true ou false (padrão true; false só em desenvolvimento em http).';
+
+  it('ausente vale true: esquecer a variável em produção é seguro', () => {
+    expect(validateEnv(valid).COOKIE_SECURE).toBe(true);
+  });
+
+  it('vazia é tratada como ausente (true)', () => {
+    expect(validateEnv({ ...valid, COOKIE_SECURE: '  ' }).COOKIE_SECURE).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ['true', true],
+    ['false', false],
+    ['TRUE', true],
+    [' False ', false],
+  ])('aceita %j como %s', (raw, expected) => {
+    expect(validateEnv({ ...valid, COOKIE_SECURE: raw }).COOKIE_SECURE).toBe(
+      expected,
+    );
+  });
+
+  it.each(['sim', 'yes', '1', '0', 'off'])(
+    'rejeita COOKIE_SECURE = %s mostrando o valor recebido',
+    (raw) => {
+      expect(messageOf({ ...valid, COOKIE_SECURE: raw })).toContain(
+        `COOKIE_SECURE inválida (recebido: "${raw}"): ${HINT}`,
+      );
+    },
+  );
+});
+
 describe('isDocsEnabled (lida do process.env no configureApp)', () => {
   it('ausente vale true, como no validateEnv', () => {
     expect(isDocsEnabled({})).toBe(true);

@@ -108,6 +108,20 @@
         },
         "responses": {
           "200": {
+            "headers": {
+              "Set-Cookie": {
+                "description": "Cookie de sessão com o mesmo JWT do accessToken: HttpOnly, SameSite=Strict, Path=/, sem Domain e com Max-Age igual à duração do token. Nome __Host-carcheck_session, com Secure; em desenvolvimento em http (COOKIE_SECURE=false), carcheck_session, sem Secure",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "description": "",
             "content": {
               "application/json": {
@@ -159,6 +173,54 @@
           },
           "429": {
             "description": "Muitas requisições. Tente novamente em instantes. Limite: 5 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Cookie de sessão apagado (responde igual sem cookie ou com cookie inválido). Não revoga o token",
+            "headers": {
+              "Set-Cookie": {
+                "description": "O cookie de sessão vazio e vencido, com o mesmo nome e os mesmos atributos do login",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 100 requisições por minuto por IP.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1142,6 +1204,14 @@
         "responses": {
           "200": {
             "description": "Anúncios do usuário, sem os arquivados, paginados",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1217,6 +1287,14 @@
         ],
         "responses": {
           "200": {
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "description": "",
             "content": {
               "application/json": {
@@ -3500,7 +3578,7 @@
   },
   "info": {
     "title": "CarCheck API",
-    "description": "",
+    "description": "As rotas autenticadas aceitam o cookie de sessão, gravado pelo POST /auth/login, ou o token no header Authorization (Bearer).",
     "version": "0.1",
     "contact": {}
   },

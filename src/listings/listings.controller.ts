@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Param,
   Patch,
@@ -50,6 +51,10 @@ import { ListingsService } from './listings.service.js';
 const NOT_OWNER = 'Este anúncio não pertence a você';
 const NOT_FOUND = 'Anúncio não encontrado';
 const CANCELS_OPEN_APPOINTMENTS = `Os agendamentos em aberto do anúncio (${LISTING_CANCELLABLE_STATUSES.join(', ')}) são cancelados (CANCELLED, endedBy SELLER).`;
+const NO_STORE_HEADER = {
+  description: 'no-store: a resposta não deve ser guardada em cache',
+  schema: { type: 'string' },
+};
 
 @ApiTags('listings')
 @ApiCommonErrorResponses()
@@ -74,9 +79,12 @@ export class ListingsController {
   @ApiOperationId('listMyListings')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
+  // Anúncios do dono, com o status: não ficam em cache.
+  @Header('Cache-Control', 'no-store')
   @ApiOkResponse({
     type: PaginatedMyListingsResponseDto,
     description: 'Anúncios do usuário, sem os arquivados, paginados',
+    headers: { 'Cache-Control': NO_STORE_HEADER },
   })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,
@@ -98,7 +106,11 @@ export class ListingsController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiUuidParam()
-  @ApiOkResponse({ type: MyListingResponseDto })
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({
+    type: MyListingResponseDto,
+    headers: { 'Cache-Control': NO_STORE_HEADER },
+  })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,
     description: INVALID_UUID_DESCRIPTION,

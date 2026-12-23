@@ -121,6 +121,7 @@ function isDiscriminatorLiteral(
 const OPERATION_IDS: [string, string, string][] = [
   ['post', '/auth/register', 'registerUser'],
   ['post', '/auth/login', 'login'],
+  ['post', '/auth/logout', 'logout'],
   ['get', '/auth/me', 'getCurrentUser'],
   ['get', '/inspectors', 'listInspectors'],
   ['post', '/inspectors/me', 'createMyInspectorProfile'],
@@ -837,6 +838,45 @@ describe('Contrato OpenAPI (e2e)', () => {
       });
     });
 
+    type WithHeaders = Response & {
+      headers?: Record<string, { description: string }>;
+    };
+
+    it('POST /auth/login documenta os headers Set-Cookie e Cache-Control: no-store no 200', () => {
+      const ok = op('post', '/auth/login')?.responses['200'] as
+        WithHeaders | undefined;
+
+      expect(ok?.headers?.['Set-Cookie']?.description ?? '').toContain(
+        'HttpOnly',
+      );
+      expect(ok?.headers?.['Cache-Control']?.description ?? '').toContain(
+        'no-store',
+      );
+    });
+
+    it('POST /auth/logout é pública, sem corpo, e documenta o 204 com os headers', () => {
+      const route = op('post', '/auth/logout');
+      const noContent = route?.responses['204'] as WithHeaders | undefined;
+
+      expect(route).toBeDefined();
+      expect(route?.security).toBeUndefined();
+      expect(route?.requestBody).toBeUndefined();
+      expect(noContent?.content).toBeUndefined();
+      expect(Object.keys(noContent?.headers ?? {}).sort()).toEqual([
+        'Cache-Control',
+        'Set-Cookie',
+      ]);
+    });
+
+    it('a descrição geral diz que as rotas autenticadas aceitam o cookie de sessão ou o Bearer', () => {
+      const { description } = (
+        doc as unknown as { info: { description: string } }
+      ).info;
+
+      expect(description).toContain('cookie de sessão');
+      expect(description).toContain('Bearer');
+    });
+
     it('GET /auth/me documenta o header Cache-Control: no-store no 200', () => {
       const ok = op('get', '/auth/me').responses['200'] as Response & {
         headers?: Record<string, { description: string }>;
@@ -844,6 +884,17 @@ describe('Contrato OpenAPI (e2e)', () => {
 
       expect(ok.headers?.['Cache-Control']?.description).toContain('no-store');
     });
+
+    it.each(['/listings/mine', '/listings/mine/{id}'])(
+      'GET %s documenta o header Cache-Control: no-store no 200',
+      (path) => {
+        const ok = op('get', path)?.responses['200'] as WithHeaders | undefined;
+
+        expect(ok?.headers?.['Cache-Control']?.description ?? '').toContain(
+          'no-store',
+        );
+      },
+    );
 
     it('GET /inspectors/me documenta o header Cache-Control: no-store no 200', () => {
       const ok = op('get', '/inspectors/me').responses['200'] as Response & {

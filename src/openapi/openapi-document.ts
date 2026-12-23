@@ -17,6 +17,9 @@ import { applyEnumDescriptions } from './enum-descriptions.js';
 export function buildOpenApiDocument(app: INestApplication): OpenAPIObject {
   const config = new DocumentBuilder()
     .setTitle('CarCheck API')
+    .setDescription(
+      'As rotas autenticadas aceitam o cookie de sessão, gravado pelo POST /auth/login, ou o token no header Authorization (Bearer).',
+    )
     .setVersion('0.1')
     .addBearerAuth()
     .build();
