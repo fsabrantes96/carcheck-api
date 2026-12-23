@@ -73,7 +73,7 @@
 | **concurrency-test-pattern** | Executa duas ações simultaneamente e verifica que apenas uma delas seja concluída com sucesso. |
 | **time-travel-test-pattern** | Testa expirações e janelas de tempo utilizando um relógio falso. |
 | **security-checklist** | Fornece um checklist por rota: guards, ownership, validação, dados expostos, limites de tamanho e rate limit. |
-| **swagger-completeness** | Verifica se todas as rotas documentam respostas de sucesso e erro, além de `@ApiBearerAuth` quando protegidas. |
+| **swagger-completeness** | Verifica se todas as rotas documentam respostas de sucesso e erro, além de `@ApiCookieAuth` quando protegidas. |
 | **pr-review-checklist** | Define o checklist de revisão de diffs: código de debug, segredos, vazamento de entities, imports não utilizados e CI aprovado. |
 | **lgpd-data-map** | Cria um inventário de dados pessoais, identificando o que é armazenado, por que, por quanto tempo e quem pode visualizar. |
 
