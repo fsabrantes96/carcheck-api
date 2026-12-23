@@ -16,6 +16,7 @@ import { BUSINESS_RULES } from '../config/business-rules.js';
 import type { BusinessRules } from '../config/business-rules.js';
 import type {
   AppointmentStatus,
+  EmailKind,
   ListingStatus,
   Prisma,
 } from '../generated/prisma/client.js';
@@ -386,16 +387,25 @@ export class AppointmentsService {
     return SellerAppointmentResponseDto.from(await this.load(id));
   }
 
-  /** Vendedor recusa o pedido, sem motivo (DECLINED, endedBy SELLER). */
+  /**
+   * Vendedor recusa o pedido, sem motivo (DECLINED, endedBy SELLER). O estado
+   * e o aviso ao comprador são gravados na mesma transação, sem o lock do
+   * perfil: DECLINED não ocupa o horário.
+   */
   async declineAsSeller(
     id: string,
     userId: string,
   ): Promise<SellerAppointmentResponseDto> {
     const { snapshot, now } = await this.prepare(id, userId, 'SELLER_DECLINE');
-    await this.write(this.prisma, snapshot, now, {
-      status: 'DECLINED',
-      endedBy: 'SELLER',
-      endedAt: now,
+    await this.prisma.$transaction(async (tx) => {
+      await this.write(tx, snapshot, now, {
+        status: 'DECLINED',
+        endedBy: 'SELLER',
+        endedAt: now,
+      });
+      await this.notify(tx, 'APPOINTMENT_DECLINED', id, now, [
+        snapshot.buyerId,
+      ]);
     });
     return SellerAppointmentResponseDto.from(await this.load(id));
   }
@@ -456,21 +466,35 @@ export class AppointmentsService {
         acceptedAt: now,
         expiresAt: null,
       });
+      await this.notify(tx, 'APPOINTMENT_CONFIRMED', id, now, [
+        snapshot.buyerId,
+        snapshot.sellerId,
+      ]);
     });
 
     return InspectorAppointmentResponseDto.from(await this.load(id));
   }
 
-  /** Avaliador recusa o pedido. */
+  /**
+   * Avaliador recusa o pedido. O estado e os avisos ao comprador e ao vendedor
+   * são gravados na mesma transação, sem o lock do perfil: DECLINED não ocupa o
+   * horário.
+   */
   async decline(
     id: string,
     userId: string,
   ): Promise<InspectorAppointmentResponseDto> {
     const { snapshot, now } = await this.prepare(id, userId, 'DECLINE');
-    await this.write(this.prisma, snapshot, now, {
-      status: 'DECLINED',
-      endedBy: 'INSPECTOR',
-      endedAt: now,
+    await this.prisma.$transaction(async (tx) => {
+      await this.write(tx, snapshot, now, {
+        status: 'DECLINED',
+        endedBy: 'INSPECTOR',
+        endedAt: now,
+      });
+      await this.notify(tx, 'APPOINTMENT_DECLINED', id, now, [
+        snapshot.buyerId,
+        snapshot.sellerId,
+      ]);
     });
     return InspectorAppointmentResponseDto.from(await this.load(id));
   }
@@ -527,6 +551,7 @@ export class AppointmentsService {
           },
         },
       });
+      await this.notify(tx, 'REPORT_READY', id, now, [snapshot.buyerId]);
     });
 
     return InspectorAppointmentResponseDto.from(await this.load(id));
@@ -651,6 +676,22 @@ export class AppointmentsService {
           'O agendamento mudou de estado; recarregue e tente novamente',
         ),
       );
+    }
+  }
+
+  /**
+   * Põe o aviso na fila para cada destinatário. Chame com o `tx` que gravou o
+   * estado, depois da gravação: quem não muda o estado não avisa.
+   */
+  private async notify(
+    db: Pick<PrismaService, 'emailMessage'>,
+    kind: EmailKind,
+    appointmentId: string,
+    now: Date,
+    userIds: string[],
+  ): Promise<void> {
+    for (const userId of userIds) {
+      await enqueueEmail(db, { kind, userId, appointmentId }, now);
     }
   }
 

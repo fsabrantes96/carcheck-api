@@ -1,20 +1,30 @@
+import type { Participant } from '../appointments/appointments.state-machine.js';
 import { formatZonedDateTime } from '../common/time/zoned-time.js';
-import type { EmailKind } from '../generated/prisma/client.js';
+import type {
+  AppointmentActor,
+  EmailKind,
+} from '../generated/prisma/client.js';
 import { APP_NAME } from './app-name.js';
 
 /** Fuso das datas nos e-mails, para todos os destinatários. */
 const EMAIL_TIME_ZONE = 'America/Sao_Paulo';
 
 /**
- * Tudo o que os avisos de pedido mostram. Sem nome de pessoa e sem endereço
- * completo: o que não está aqui não tem como sair no e-mail.
+ * Tudo o que os avisos do agendamento usam. Sem nome de pessoa, sem endereço
+ * completo, sem preço e sem o laudo: o que não está aqui não tem como sair no
+ * e-mail.
  */
 export interface AppointmentEmailData {
+  appointmentId: string;
+  /** Papel do destinatário neste agendamento. */
+  recipient: Participant;
+  /** Quem encerrou o agendamento; na recusa, o texto depende disto. */
+  endedBy: AppointmentActor | null;
   /** Título do anúncio, digitado pelo vendedor. */
   title: string;
   startsAt: Date;
-  /** Prazo para o destinatário responder. */
-  expiresAt: Date;
+  /** Prazo para o destinatário responder, nos avisos de pedido pendente. */
+  expiresAt: Date | null;
   neighborhood: string | null;
   city: string | null;
   /** Sem barra no fim. */
@@ -27,31 +37,129 @@ export interface EmailContent {
   html: string;
 }
 
+/** O que muda no corpo de um aviso para outro. */
+interface Body {
+  intro: string;
+  /** Data e, quando couber, local: um parágrafo só. */
+  details: string[];
+  /** Frase depois dos dados. */
+  note?: string;
+  linkLabel: string;
+  /** Caminho no front, a partir do webBaseUrl. */
+  path: string;
+}
+
 interface Template {
   /** Nunca leva texto digitado por usuário. */
   subject: string;
-  intro: (title: string) => string;
-  /** Aba de "Meus agendamentos" no front (parâmetro `visao`). */
-  view: 'vendedor' | 'avaliador';
+  /** `title` já vem numa linha só. */
+  body: (data: AppointmentEmailData, title: string) => Body;
+}
+
+const dateTime = (date: Date) => formatZonedDateTime(date, EMAIL_TIME_ZONE);
+
+const dateLine = ({ startsAt }: AppointmentEmailData) =>
+  `Data: ${dateTime(startsAt)} (horário de Brasília)`;
+
+const placeLines = ({ neighborhood, city }: AppointmentEmailData) =>
+  neighborhood && city ? [`Local: ${neighborhood}, ${city}`] : [];
+
+/** Aba de "Meus agendamentos" no front (parâmetro `visao`). */
+const listPath = (view: 'comprador' | 'vendedor' | 'avaliador') =>
+  `/agendamentos?visao=${view}`;
+
+/** Aviso de um pedido que espera a resposta do destinatário. */
+function pendingBody(
+  data: AppointmentEmailData,
+  intro: string,
+  view: 'vendedor' | 'avaliador',
+): Body {
+  return {
+    intro,
+    details: [dateLine(data), ...placeLines(data)],
+    note:
+      data.expiresAt === null
+        ? undefined
+        : `Responda até ${dateTime(data.expiresAt)}. Depois disso, o pedido vence.`,
+    linkLabel: 'Ver o pedido',
+    path: listPath(view),
+  };
 }
 
 /** Um aviso novo entra aqui; o Record não compila sem o texto dele. */
 const TEMPLATES: Record<EmailKind, Template> = {
   SELLER_REQUEST_PENDING: {
     subject: `Novo pedido de avaliação no ${APP_NAME}`,
-    intro: (title) =>
-      `Você recebeu um pedido de avaliação para o seu anúncio "${title}".`,
-    view: 'vendedor',
+    body: (data, title) =>
+      pendingBody(
+        data,
+        `Você recebeu um pedido de avaliação para o seu anúncio "${title}".`,
+        'vendedor',
+      ),
   },
   INSPECTOR_REQUEST_PENDING: {
     subject: 'Um pedido de avaliação espera a sua resposta',
-    intro: (title) =>
-      `O vendedor aprovou um pedido de avaliação do carro "${title}".`,
-    view: 'avaliador',
+    body: (data, title) =>
+      pendingBody(
+        data,
+        `O vendedor aprovou um pedido de avaliação do carro "${title}".`,
+        'avaliador',
+      ),
+  },
+  APPOINTMENT_CONFIRMED: {
+    subject: `Avaliação confirmada no ${APP_NAME}`,
+    body: (data, title) => {
+      const buyer = data.recipient === 'BUYER';
+      return {
+        intro: buyer
+          ? `O avaliador confirmou a avaliação do carro "${title}".`
+          : `O avaliador confirmou a avaliação do seu anúncio "${title}".`,
+        details: [dateLine(data), ...placeLines(data)],
+        note: 'O endereço completo está em Meus agendamentos.',
+        linkLabel: 'Ver o agendamento',
+        path: listPath(buyer ? 'comprador' : 'vendedor'),
+      };
+    },
+  },
+  APPOINTMENT_DECLINED: {
+    subject: 'Pedido de avaliação recusado',
+    body: (data, title) => {
+      const common = { details: [dateLine(data)], linkLabel: 'Ver o pedido' };
+      if (data.recipient !== 'BUYER') {
+        return {
+          ...common,
+          intro: `O avaliador recusou o pedido de avaliação do seu anúncio "${title}".`,
+          path: listPath('vendedor'),
+        };
+      }
+      const path = listPath('comprador');
+      if (data.endedBy === 'SELLER') {
+        return {
+          ...common,
+          intro: `O vendedor recusou o seu pedido de avaliação do carro "${title}".`,
+          path,
+        };
+      }
+      return {
+        ...common,
+        intro: `O avaliador recusou o seu pedido de avaliação do carro "${title}".`,
+        note: 'Você pode fazer um pedido a outro avaliador.',
+        path,
+      };
+    },
+  },
+  REPORT_READY: {
+    subject: 'O laudo da avaliação está pronto',
+    body: (data, title) => ({
+      intro: `O laudo da avaliação do carro "${title}" está pronto.`,
+      details: [dateLine(data)],
+      note: 'Para ler o laudo, entre na sua conta.',
+      linkLabel: 'Ver o laudo',
+      path: `/agendamentos/${data.appointmentId}/laudo`,
+    }),
   },
 };
 
-const LINK_LABEL = 'Ver o pedido';
 const FOOTER = `Você recebeu este e-mail porque tem uma conta no ${APP_NAME}.`;
 
 const HTML_ESCAPES: Record<string, string> = {
@@ -71,26 +179,19 @@ export function buildAppointmentEmail(
   kind: EmailKind,
   data: AppointmentEmailData,
 ): EmailContent {
-  const { subject, intro, view } = TEMPLATES[kind];
+  const { subject, body } = TEMPLATES[kind];
   // Uma quebra de linha no título criaria uma linha com cara de texto nosso.
-  const opening = intro(data.title.replace(/\s+/g, ' ').trim());
-  const when = `Data: ${formatZonedDateTime(data.startsAt, EMAIL_TIME_ZONE)} (horário de Brasília)`;
-  const where =
-    data.neighborhood && data.city
-      ? [`Local: ${data.neighborhood}, ${data.city}`]
-      : [];
-  const deadline = `Responda até ${formatZonedDateTime(data.expiresAt, EMAIL_TIME_ZONE)}. Depois disso, o pedido vence.`;
-  const link = `${data.webBaseUrl}/agendamentos?visao=${view}`;
+  const title = data.title.replace(/\s+/g, ' ').trim();
+  const { intro, details, note, linkLabel, path } = body(data, title);
+  const link = `${data.webBaseUrl}${path}`;
 
   const text = [
-    opening,
+    intro,
     '',
-    when,
-    ...where,
+    ...details,
     '',
-    deadline,
-    '',
-    `${LINK_LABEL}: ${link}`,
+    ...(note ? [note, ''] : []),
+    `${linkLabel}: ${link}`,
     '',
     FOOTER,
   ].join('\n');
@@ -99,10 +200,10 @@ export function buildAppointmentEmail(
     '<!DOCTYPE html>',
     '<html lang="pt-BR">',
     '<body>',
-    `<p>${escapeHtml(opening)}</p>`,
-    `<p>${[when, ...where].map(escapeHtml).join('<br>')}</p>`,
-    `<p>${escapeHtml(deadline)}</p>`,
-    `<p><a href="${escapeHtml(link)}">${LINK_LABEL}</a></p>`,
+    `<p>${escapeHtml(intro)}</p>`,
+    `<p>${details.map(escapeHtml).join('<br>')}</p>`,
+    ...(note ? [`<p>${escapeHtml(note)}</p>`] : []),
+    `<p><a href="${escapeHtml(link)}">${linkLabel}</a></p>`,
     `<p>${escapeHtml(FOOTER)}</p>`,
     '</body>',
     '</html>',
