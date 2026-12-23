@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
-  ApiBearerAuth,
+  ApiCookieAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiExtraModels,
@@ -77,7 +77,7 @@ const NO_STORE_HEADERS = {
 @ApiTags('appointments')
 @ApiExtraModels(...APPOINTMENT_RESPONSE_MODELS)
 @ApiCommonErrorResponses()
-@ApiBearerAuth()
+@ApiCookieAuth('session')
 @ApiUnauthorizedResponse({
   type: ErrorResponseDto,
   description: UNAUTHORIZED_DESCRIPTION,

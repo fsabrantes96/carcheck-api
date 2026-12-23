@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
-  ApiBearerAuth,
+  ApiCookieAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
@@ -78,7 +78,7 @@ export class ListingsController {
   @Get('mine')
   @ApiOperationId('listMyListings')
   @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   // Anúncios do dono, com o status: não ficam em cache.
   @Header('Cache-Control', 'no-store')
   @ApiOkResponse({
@@ -104,7 +104,7 @@ export class ListingsController {
   @Get('mine/:id')
   @ApiOperationId('getMyListing')
   @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   @ApiUuidParam()
   @Header('Cache-Control', 'no-store')
   @ApiOkResponse({
@@ -146,7 +146,7 @@ export class ListingsController {
   @Post()
   @ApiOperationId('createListing')
   @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   @ApiCreatedResponse({ type: MyListingResponseDto })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,
@@ -167,7 +167,7 @@ export class ListingsController {
   @Patch(':id')
   @ApiOperationId('updateListing')
   @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   @ApiUuidParam()
   @ApiOkResponse({ type: MyListingResponseDto })
   @ApiBadRequestResponse({
@@ -197,7 +197,7 @@ export class ListingsController {
   @ApiOperationId('pauseListing')
   @HttpCode(200)
   @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   @ApiUuidParam()
   @ApiOkResponse({
     type: MyListingResponseDto,
@@ -228,7 +228,7 @@ export class ListingsController {
   @ApiOperationId('activateListing')
   @HttpCode(200)
   @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   @ApiUuidParam()
   @ApiOkResponse({
     type: MyListingResponseDto,
@@ -259,7 +259,7 @@ export class ListingsController {
   @ApiOperationId('markListingSold')
   @HttpCode(200)
   @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   @ApiUuidParam()
   @ApiOkResponse({
     type: MyListingResponseDto,
@@ -290,7 +290,7 @@ export class ListingsController {
   @ApiOperationId('archiveListing')
   @HttpCode(204)
   @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   @ApiUuidParam()
   @ApiNoContentResponse({
     description: `Anúncio arquivado (status ARCHIVED); não é apagado do banco. ${CANCELS_OPEN_APPOINTMENTS}`,

@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
-  ApiBearerAuth,
+  ApiCookieAuth,
   ApiBody,
   ApiConflictResponse,
   ApiConsumes,
@@ -75,7 +75,7 @@ export class ListingPhotosController {
     type: ErrorResponseDto,
     description: throttleDescription(PHOTO_UPLOAD_THROTTLE.default.limit),
   })
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   @ApiUuidParam()
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -123,7 +123,7 @@ export class ListingPhotosController {
   @Put(':id/photos/order')
   @ApiOperationId('reorderListingPhotos')
   @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   @ApiUuidParam()
   @ApiOkResponse({ type: MyListingResponseDto })
   @ApiBadRequestResponse({
@@ -153,7 +153,7 @@ export class ListingPhotosController {
   @ApiOperationId('deleteListingPhoto')
   @HttpCode(204)
   @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   @ApiUuidParam()
   @ApiParam({ name: 'photoId', type: String, format: 'uuid' })
   @ApiNoContentResponse({ description: 'Foto apagada' })

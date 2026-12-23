@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
-  ApiBearerAuth,
+  ApiCookieAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiNoContentResponse,
@@ -91,13 +91,13 @@ export class AuthController {
     description: throttleDescription(AUTH_THROTTLE.default.limit),
   })
   @HttpCode(200)
-  // A resposta leva o token (corpo e cookie): não fica em cache.
+  // A resposta leva o token (no cookie): não fica em cache.
   @Header('Cache-Control', 'no-store')
   @ApiOkResponse({
     type: LoginResponseDto,
     headers: {
       'Set-Cookie': {
-        description: `Cookie de sessão com o mesmo JWT do accessToken: HttpOnly, SameSite=Strict, Path=/, sem Domain e com Max-Age igual à duração do token. Nome ${sessionCookieName(true)}, com Secure; em desenvolvimento em http (COOKIE_SECURE=false), ${sessionCookieName(false)}, sem Secure`,
+        description: `Cookie de sessão com o JWT: HttpOnly, SameSite=Strict, Path=/, sem Domain e com Max-Age igual à duração do token. Nome ${sessionCookieName(true)}, com Secure; em desenvolvimento em http (COOKIE_SECURE=false), ${sessionCookieName(false)}, sem Secure`,
         schema: { type: 'string' },
       },
       'Cache-Control': NO_STORE_HEADER,
@@ -123,7 +123,8 @@ export class AuthController {
       // O Express recebe milissegundos e escreve o Max-Age em segundos.
       maxAge: this.cookie.maxAgeSeconds * 1000,
     });
-    return session;
+    // Campo a campo: o token da sessão não pode chegar ao corpo.
+    return { user: session.user };
   }
 
   // Sem guard de propósito: quem está com a sessão vencida precisa sair. Só
@@ -151,7 +152,7 @@ export class AuthController {
   @Get('me')
   @ApiOperationId('getCurrentUser')
   @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   // Dados pessoais e roles: não ficam em cache (o filtro de erros já faz o
   // mesmo nas respostas de erro).
   @Header('Cache-Control', 'no-store')
