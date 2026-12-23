@@ -167,4 +167,13 @@ describe('AuthController (guards e status codes)', () => {
   it('login responde 200 (HttpCode explícito)', () => {
     expect(Reflect.getMetadata(HTTP_CODE_METADATA, handler('login'))).toBe(200);
   });
+
+  it('logout não tem guard e responde 204: quem está com a sessão vencida precisa sair', () => {
+    expect(AuthController.prototype).toHaveProperty('logout');
+    const logout = (AuthController.prototype as unknown as { logout: Handler })
+      .logout;
+
+    expect(Reflect.getMetadata(GUARDS_METADATA, logout)).toBeUndefined();
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, logout)).toBe(204);
+  });
 });

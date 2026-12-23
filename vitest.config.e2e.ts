@@ -22,6 +22,8 @@ export default defineConfig({
       DATABASE_URL: e2eDatabaseUrl(),
       JWT_SECRET: 'segredo-apenas-para-e2e',
       JWT_EXPIRES_IN_SECONDS: '3600',
+      // Fixa o cookie de sessão: sem isto, os e2e locais leriam o .env.
+      COOKIE_SECURE: 'true',
       PLATFORM_FEE_BPS: '1000',
       // Fixa a antecedência mínima: sem isto, os e2e locais leriam o .env e o
       // CI usaria o padrão, e os dois poderiam divergir.

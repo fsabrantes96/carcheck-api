@@ -1,6 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
 import type { JwtService } from '@nestjs/jwt';
+import type { SessionCookieConfig } from '../config/session-cookie-config.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 import type { AuthenticatedRequest, JwtPayload } from './types/jwt-payload.js';
 
@@ -18,13 +19,28 @@ function criarContexto(request: AuthenticatedRequest): ExecutionContext {
 
 const payload: JwtPayload = { sub: 'user-1', email: 'maria@x.com' };
 
+const sessionCookie: SessionCookieConfig = {
+  name: '__Host-carcheck_session',
+  secure: true,
+  maxAgeSeconds: 3600,
+};
+
+function criarRequestComCookie(
+  cookie: string,
+  authorization?: string,
+): AuthenticatedRequest {
+  const request = criarRequest(authorization);
+  request.headers.cookie = cookie;
+  return request;
+}
+
 describe('JwtAuthGuard', () => {
   let jwt: { verifyAsync: ReturnType<typeof vi.fn> };
   let guard: JwtAuthGuard;
 
   beforeEach(() => {
     jwt = { verifyAsync: vi.fn() };
-    guard = new JwtAuthGuard(jwt as unknown as JwtService);
+    guard = new JwtAuthGuard(jwt as unknown as JwtService, sessionCookie);
   });
 
   it('lança 401 "Token não informado" sem chamar verifyAsync quando não há header Authorization', async () => {
@@ -78,5 +94,103 @@ describe('JwtAuthGuard', () => {
 
     await expect(guard.canActivate(criarContexto(request))).resolves.toBe(true);
     expect(request.user).toEqual(payload);
+  });
+
+  describe('cookie de sessão', () => {
+    it('sem o header Authorization, verifica o token do cookie e preenche request.user', async () => {
+      jwt.verifyAsync.mockResolvedValue(payload);
+      const request = criarRequestComCookie(
+        'a=1; __Host-carcheck_session=do-cookie',
+      );
+
+      await expect(guard.canActivate(criarContexto(request))).resolves.toBe(
+        true,
+      );
+      expect(jwt.verifyAsync).toHaveBeenCalledWith('do-cookie');
+      expect(request.user).toEqual(payload);
+    });
+
+    it('com o header Authorization válido, ignora o cookie', async () => {
+      jwt.verifyAsync.mockResolvedValue(payload);
+
+      await guard.canActivate(
+        criarContexto(
+          criarRequestComCookie(
+            '__Host-carcheck_session=do-cookie',
+            'Bearer do-header',
+          ),
+        ),
+      );
+
+      expect(jwt.verifyAsync.mock.calls).toEqual([['do-header']]);
+    });
+
+    it('um Bearer inválido dá 401 sem cair para o cookie válido', async () => {
+      jwt.verifyAsync.mockImplementation((token: string) =>
+        token === 'do-cookie'
+          ? Promise.resolve(payload)
+          : Promise.reject(new Error('invalid signature')),
+      );
+
+      const promise = guard.canActivate(
+        criarContexto(
+          criarRequestComCookie(
+            '__Host-carcheck_session=do-cookie',
+            'Bearer ruim',
+          ),
+        ),
+      );
+
+      await expect(promise).rejects.toThrow('Token inválido ou expirado');
+      expect(jwt.verifyAsync.mock.calls).toEqual([['ruim']]);
+    });
+
+    it.each(['Basic x', 'Bearer', ''])(
+      'o header Authorization %j dá "Token não informado", sem cair para o cookie',
+      async (authorization) => {
+        jwt.verifyAsync.mockResolvedValue(payload);
+
+        const promise = guard.canActivate(
+          criarContexto(
+            criarRequestComCookie(
+              '__Host-carcheck_session=do-cookie',
+              authorization,
+            ),
+          ),
+        );
+
+        await expect(promise).rejects.toThrow('Token não informado');
+        expect(jwt.verifyAsync).not.toHaveBeenCalled();
+      },
+    );
+
+    it('cookie inválido dá 401 "Token inválido ou expirado"', async () => {
+      jwt.verifyAsync.mockRejectedValue(new Error('jwt expired'));
+
+      const promise = guard.canActivate(
+        criarContexto(criarRequestComCookie('__Host-carcheck_session=ruim')),
+      );
+
+      await expect(promise).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(promise).rejects.toThrow('Token inválido ou expirado');
+    });
+
+    it.each([
+      'carcheck_session=outro-nome',
+      '__Host-carcheck_session=',
+      'qualquer=1',
+    ])(
+      'o header Cookie %j, sem token na configuração atual, dá "Token não informado"',
+      async (cookie) => {
+        jwt.verifyAsync.mockResolvedValue(payload);
+
+        const promise = guard.canActivate(
+          criarContexto(criarRequestComCookie(cookie)),
+        );
+
+        await expect(promise).rejects.toThrow('Token não informado');
+        expect(jwt.verifyAsync).not.toHaveBeenCalled();
+      },
+    );
   });
 });
