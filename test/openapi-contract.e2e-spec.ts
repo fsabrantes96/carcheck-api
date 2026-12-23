@@ -877,6 +877,72 @@ describe('Contrato OpenAPI (e2e)', () => {
       expect(description).toContain('Bearer');
     });
 
+    it('a descrição geral diz que uma escrita vinda de outro site recebe 403 FORBIDDEN', () => {
+      const { description } = (
+        doc as unknown as { info: { description: string } }
+      ).info;
+
+      expect(description).toContain('outro site');
+      expect(description).toContain('403 FORBIDDEN');
+    });
+
+    it('o LoginResponseDto tem só o user, obrigatório', () => {
+      const schema = doc.components.schemas.LoginResponseDto;
+
+      expect(Object.keys(schema.properties ?? {})).toEqual(['user']);
+      expect(schema.required).toEqual(['user']);
+    });
+
+    it('o Set-Cookie do login não cita o accessToken', () => {
+      const ok = op('post', '/auth/login')?.responses['200'] as
+        WithHeaders | undefined;
+
+      expect(ok?.headers?.['Set-Cookie']?.description).not.toContain(
+        'accessToken',
+      );
+    });
+
+    it('o único esquema de segurança é o cookie de sessão, com o nome __Host-', () => {
+      const { securitySchemes } = doc.components as unknown as {
+        securitySchemes: Record<string, unknown>;
+      };
+
+      expect(securitySchemes).toEqual({
+        session: {
+          type: 'apiKey',
+          in: 'cookie',
+          name: '__Host-carcheck_session',
+        },
+      });
+    });
+
+    it('toda rota autenticada pede o esquema session, e só as públicas ficam sem security', () => {
+      const PUBLIC = [
+        'GET /inspectors',
+        'GET /inspectors/{id}',
+        'GET /listings',
+        'GET /listings/{id}',
+        'GET /photos/{photoId}/{variant}',
+        'POST /auth/login',
+        'POST /auth/logout',
+        'POST /auth/register',
+      ];
+      const all = operations(doc);
+      const open = all
+        .filter(([, operation]) => !operation.security)
+        .map(([name]) => name)
+        .sort();
+
+      expect(open).toEqual(PUBLIC);
+      for (const [name, operation] of all) {
+        if (PUBLIC.includes(name)) continue;
+        expect({ name, security: operation.security }).toEqual({
+          name,
+          security: [{ session: [] }],
+        });
+      }
+    });
+
     it('GET /auth/me documenta o header Cache-Control: no-store no 200', () => {
       const ok = op('get', '/auth/me').responses['200'] as Response & {
         headers?: Record<string, { description: string }>;

@@ -13,11 +13,11 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CurrentUserResponseDto } from './dto/current-user-response.dto.js';
 import { LoginDto } from './dto/login.dto.js';
-import { LoginResponseDto } from './dto/login-response.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { UserResponseDto } from './dto/user-response.dto.js';
 import { INVALID_TOKEN_MESSAGE } from './jwt-auth.guard.js';
 import type { JwtPayload } from './types/jwt-payload.js';
+import type { LoginSession } from './types/login-session.js';
 
 const BCRYPT_ROUNDS = 10;
 
@@ -63,7 +63,7 @@ export class AuthService {
     return UserResponseDto.from(user);
   }
 
-  async login(dto: LoginDto): Promise<LoginResponseDto> {
+  async login(dto: LoginDto): Promise<LoginSession> {
     const user = await this.prisma.user.findUnique({
       where: { email: dto.email },
     });

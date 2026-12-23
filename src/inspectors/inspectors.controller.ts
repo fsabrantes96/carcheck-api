@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
-  ApiBearerAuth,
+  ApiCookieAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
@@ -89,7 +89,7 @@ export class InspectorsController {
   @Post('me')
   @ApiOperationId('createMyInspectorProfile')
   @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   @ApiCreatedResponse({ type: InspectorResponseDto })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,
@@ -116,7 +116,7 @@ export class InspectorsController {
   @ApiOperationId('getMyInspectorProfile')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('INSPECTOR')
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   // Endereço completo: não fica em cache.
   @Header('Cache-Control', 'no-store')
   @ApiOkResponse({
@@ -152,7 +152,7 @@ export class InspectorsController {
   @ApiOperationId('updateMyInspectorProfile')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('INSPECTOR')
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   @ApiOkResponse({ type: InspectorResponseDto })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,
@@ -183,7 +183,7 @@ export class InspectorsController {
   @Get(':id/available-slots')
   @ApiOperationId('listInspectorAvailableSlots')
   @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
+  @ApiCookieAuth('session')
   @ApiUuidParam()
   @Header('Cache-Control', 'no-store')
   @ApiOkResponse({

@@ -6,6 +6,7 @@ import {
   APPOINTMENT_RESPONSE_SCHEMA_NAME,
   appointmentResponseSchema,
 } from '../appointments/dto/appointment-response.dto.js';
+import { sessionCookieName } from '../config/session-cookie-config.js';
 import { applyEnumDescriptions } from './enum-descriptions.js';
 
 /**
@@ -18,10 +19,11 @@ export function buildOpenApiDocument(app: INestApplication): OpenAPIObject {
   const config = new DocumentBuilder()
     .setTitle('CarCheck API')
     .setDescription(
-      'As rotas autenticadas aceitam o cookie de sessão, gravado pelo POST /auth/login, ou o token no header Authorization (Bearer).',
+      'As rotas autenticadas usam o cookie de sessão, gravado pelo POST /auth/login. O header Authorization com Bearer também é aceito, para testes e ferramentas. Em qualquer rota, uma escrita vinda de outro site recebe 403 FORBIDDEN.',
     )
     .setVersion('0.1')
-    .addBearerAuth()
+    // O nome é o de produção: o documento não depende do ambiente.
+    .addCookieAuth(sessionCookieName(true), undefined, 'session')
     .build();
   const document = SwaggerModule.createDocument(app, config, {
     operationIdFactory: missingOperationId,

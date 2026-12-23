@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { PrismaService } from '../../src/prisma/prisma.service.js';
+import { sessionTokenFrom } from './session-token.js';
 
 /** Chaves do formato único de erro (sem `errors`). */
 export const ERROR_KEYS = [
@@ -42,7 +43,7 @@ export async function registerAndLogin(
   return {
     id: (registered.body as { id: string }).id,
     email,
-    token: (login.body as { accessToken: string }).accessToken,
+    token: sessionTokenFrom(login),
   };
 }
 
