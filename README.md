@@ -104,9 +104,9 @@ src/
 
 ## Sessão
 
-- `POST /auth/login` devolve o `accessToken` no corpo e grava o mesmo token num cookie `HttpOnly`, `SameSite=Strict`.
+- `POST /auth/login` devolve `{ user }` no corpo e grava o token num cookie `HttpOnly`, `SameSite=Strict`. O token não vem no corpo.
 - `POST /auth/logout` apaga o cookie e responde 204, com ou sem sessão. Não revoga o token.
-- As rotas autenticadas aceitam o header `Authorization: Bearer` ou o cookie. Com o header presente, só ele vale.
+- As rotas autenticadas usam o cookie; o header `Authorization: Bearer` também é aceito, para testes e ferramentas. Com o header presente, só ele vale.
 - Requisições que alteram algo vindas de outro site (`Sec-Fetch-Site`) respondem 403.
 - `COOKIE_SECURE` (padrão `true`): use `false` só em desenvolvimento em http.
 
