@@ -77,6 +77,15 @@ export function zonedDayOf(instant: Date, timeZone: string): string {
     .slice(0, 10);
 }
 
+/** O instante no fuso, para leitura: "24/12/2026 às 15:00". */
+export function formatZonedDateTime(instant: Date, timeZone: string): string {
+  const wall = new Date(
+    wallClockAsUtc(instant.getTime(), timeZone),
+  ).toISOString();
+  const [year, month, date] = wall.slice(0, 10).split('-');
+  return `${date}/${month}/${year} às ${wall.slice(11, 16)}`;
+}
+
 /** O dia `count` dias depois (ou antes, se negativo) de `day`. */
 export function addDays(day: string, count: number): string {
   const [year, month, date] = parseDay(day);

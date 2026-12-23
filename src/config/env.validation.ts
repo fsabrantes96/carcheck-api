@@ -1,5 +1,5 @@
 /**
- * Validação das variáveis de ambiente das regras de negócio, dos jobs, da documentação, do cookie de sessão e das fotos, feita no boot
+ * Validação das variáveis de ambiente das regras de negócio, dos jobs, da documentação, do cookie de sessão, das fotos e do e-mail, feita no boot
  * pelo ConfigModule (opção `validate`). Se algo estiver errado, a aplicação
  * não sobe e a mensagem diz exatamente o que configurar.
  */
@@ -106,6 +106,81 @@ export interface PhotosEnv {
   PHOTOS_BASE_URL: string;
 }
 
+/** Variáveis do envio de e-mails, já conferidas. */
+export interface EmailEnv {
+  /** Liga o envio. Padrão false. A fila é gravada mesmo com o envio desligado. */
+  EMAIL_ENABLED: boolean;
+  /** Só conferidas (e usadas) com EMAIL_ENABLED=true. Pode conter senha. */
+  SMTP_URL?: string;
+  EMAIL_FROM?: string;
+  /** Base dos links do front nos e-mails, sem barra no fim. */
+  WEB_BASE_URL?: string;
+}
+
+const EMAIL_ENABLED_DEFAULT = false;
+const EMAIL_ENABLED_HINT =
+  'liga o envio de e-mails, true ou false (padrão false)';
+
+/** Um endereço só, sem vírgula nem quebra de linha, com ou sem nome. */
+const EMAIL_FROM_PATTERN =
+  /^(?:[^<>@,;\r\n]*<[^\s<>@,;]+@[^\s<>@,;]+>|[^\s<>@,;]+@[^\s<>@,;]+)$/;
+
+/** URL smtp:// ou smtps:// com servidor. */
+function isSmtpUrl(text: string): boolean {
+  if (!/^smtps?:\/\//i.test(text) || !URL.canParse(text)) return false;
+  return new URL(text).hostname !== '';
+}
+
+interface EmailRule {
+  name: 'SMTP_URL' | 'EMAIL_FROM' | 'WEB_BASE_URL';
+  hint: string;
+  /** Devolve o valor aceito, ou undefined se for inválido. */
+  parse: (text: string) => string | undefined;
+  /** O valor pode ter senha: nunca entra na mensagem de erro. */
+  secret?: boolean;
+}
+
+const EMAIL_RULES: EmailRule[] = [
+  {
+    name: 'SMTP_URL',
+    hint: 'servidor de envio, URL smtp:// ou smtps://',
+    parse: (text) => (isSmtpUrl(text) ? text : undefined),
+    secret: true,
+  },
+  {
+    name: 'EMAIL_FROM',
+    hint: 'remetente: um endereço, com ou sem nome (ex.: Nome <a@dominio>)',
+    parse: (text) => (EMAIL_FROM_PATTERN.test(text) ? text : undefined),
+  },
+  {
+    name: 'WEB_BASE_URL',
+    hint: 'endereço do front, URL http ou https absoluta, sem query nem fragmento',
+    parse: (text) => parseBaseUrl(text, ''),
+  },
+];
+
+/** Confere as variáveis exigidas com o envio ligado. */
+function validateEmailSettings(
+  config: Record<string, unknown>,
+  parsed: EmailEnv,
+  problems: string[],
+): void {
+  for (const { name, hint, parse, secret } of EMAIL_RULES) {
+    const raw = config[name];
+    if (raw === undefined || (typeof raw === 'string' && raw.trim() === '')) {
+      problems.push(`${name} é obrigatória com EMAIL_ENABLED=true: ${hint}.`);
+      continue;
+    }
+    const value = typeof raw === 'string' ? parse(raw.trim()) : undefined;
+    if (value === undefined) {
+      const received = secret ? '' : ` (recebido: ${JSON.stringify(raw)})`;
+      problems.push(`${name} inválida${received}: ${hint}.`);
+      continue;
+    }
+    parsed[name] = value;
+  }
+}
+
 const PHOTOS_DIR_DEFAULT = './uploads';
 const PHOTOS_BASE_URL_DEFAULT = 'http://localhost:3000/photos';
 
@@ -117,8 +192,8 @@ function parseText(raw: unknown, fallback: string): string | undefined {
 }
 
 /** URL http(s) absoluta, sem query nem fragmento; devolve sem a barra final. */
-function parseBaseUrl(raw: unknown): string | undefined {
-  const text = parseText(raw, PHOTOS_BASE_URL_DEFAULT);
+function parseBaseUrl(raw: unknown, fallback: string): string | undefined {
+  const text = parseText(raw, fallback);
   // O "//" é exigido no texto: o URL aceita "http:fotos", que não é absoluta.
   if (
     text === undefined ||
@@ -187,9 +262,15 @@ export function validateEnv(
   JobsEnv &
   DocsEnv &
   CookieEnv &
-  PhotosEnv {
+  PhotosEnv &
+  EmailEnv {
   const problems: string[] = [];
-  const parsed = {} as BusinessEnv & JobsEnv & DocsEnv & CookieEnv & PhotosEnv;
+  const parsed = {} as BusinessEnv &
+    JobsEnv &
+    DocsEnv &
+    CookieEnv &
+    PhotosEnv &
+    EmailEnv;
 
   for (const [name, rule] of Object.entries(RULES) as [
     keyof BusinessEnv,
@@ -255,13 +336,29 @@ export function validateEnv(
     parsed.PHOTOS_DIR = photosDir;
   }
 
-  const photosBaseUrl = parseBaseUrl(config.PHOTOS_BASE_URL);
+  const photosBaseUrl = parseBaseUrl(
+    config.PHOTOS_BASE_URL,
+    PHOTOS_BASE_URL_DEFAULT,
+  );
   if (photosBaseUrl === undefined) {
     problems.push(
       `PHOTOS_BASE_URL inválida (recebido: ${JSON.stringify(config.PHOTOS_BASE_URL)}): URL http ou https absoluta, sem query nem fragmento (padrão ${PHOTOS_BASE_URL_DEFAULT}).`,
     );
   } else {
     parsed.PHOTOS_BASE_URL = photosBaseUrl;
+  }
+
+  const emailEnabled = parseBoolean(
+    config.EMAIL_ENABLED,
+    EMAIL_ENABLED_DEFAULT,
+  );
+  if (emailEnabled === undefined) {
+    problems.push(
+      `EMAIL_ENABLED inválida (recebido: ${JSON.stringify(config.EMAIL_ENABLED)}): ${EMAIL_ENABLED_HINT}.`,
+    );
+  } else {
+    parsed.EMAIL_ENABLED = emailEnabled;
+    if (emailEnabled) validateEmailSettings(config, parsed, problems);
   }
 
   if (problems.length > 0) {

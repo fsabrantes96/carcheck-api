@@ -131,7 +131,9 @@ describe('Fila de e-mails (e2e)', () => {
 
     const responses = await Promise.all([sellerAccept(id), sellerAccept(id)]);
 
-    expect(responses.map((res) => res.status).sort()).toEqual([200, 409]);
+    expect(responses.map((res) => res.status).sort((a, b) => a - b)).toEqual([
+      200, 409,
+    ]);
     expect(
       await prisma.emailMessage.count({
         where: { kind: 'INSPECTOR_REQUEST_PENDING' },
