@@ -472,7 +472,7 @@ Decidido em 2026-12-11 (PR #51). A PR #51 implementa o endereço no perfil do av
 - **Avaliador durante `AWAITING_SELLER`:** vê o pedido e só pode cancelar.
 - **Vendedor durante `AWAITING_SELLER`:** aprova ou recusa. Não cancela (409 `INVALID_STATE`): ele sai pela recusa, que grava `DECLINED` com `endedBy = SELLER`, sem `sellerAcceptedAt`.
 - **Local antes de aprovar:** o vendedor decide pelo `meetingArea` (bairro, cidade e estado) copiado no pedido.
-- **Sem lock:** a aprovação e a recusa do vendedor são um `updateMany` só, sem transação e sem o lock do perfil: `REQUESTED` e `DECLINED` ficam fora da exclusion constraint. A aprovação não confere o horário do avaliador nem o `verified`; o aceite confere os dois.
+- **Sem lock:** a aprovação do vendedor grava o estado e o aviso por e-mail numa transação, sem o lock do perfil; a recusa continua num `updateMany` só, sem transação e sem o lock. Nenhuma das duas precisa dele: `REQUESTED` e `DECLINED` ficam fora da exclusion constraint. A aprovação não confere o horário do avaliador nem o `verified`; o aceite confere os dois.
 - **Pedido repetido:** depois da recusa do vendedor, o comprador pode pedir de novo. Risco aceito: ele pode insistir com o vendedor (risco 86 do `docs/audit.md`).
 
 Ações que cada papel tem em cada estado (`availableActions`):
