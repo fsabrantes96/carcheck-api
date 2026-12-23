@@ -16,6 +16,7 @@ import { throttlerOptions } from './common/throttler/throttler.config.js';
 import { AppointmentExpiryModule } from './appointments/appointment-expiry.module.js';
 import { AppointmentsModule } from './appointments/appointments.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { EmailModule } from './email/email.module.js';
 import { InspectorsModule } from './inspectors/inspectors.module.js';
 import { jobsModuleWhenEnabled } from './jobs/jobs.module.js';
 import { ListingsModule } from './listings/listings.module.js';
@@ -35,6 +36,7 @@ import { ListingsModule } from './listings/listings.module.js';
     PhotosModule,
     AppointmentsModule,
     AppointmentExpiryModule,
+    EmailModule,
     // Depois do ConfigModule: só entra com JOBS_ENABLED=true (padrão).
     jobsModuleWhenEnabled(),
   ],

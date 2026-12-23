@@ -30,7 +30,7 @@ cp .env.example .env        # PowerShell: Copy-Item .env.example .env
 # 2. Dependências (o postinstall gera o Prisma Client)
 npm install
 
-# 3. Banco de dados
+# 3. Banco de dados e caixa de e-mail local (Mailpit)
 docker compose up -d
 
 # 4. Migrations
@@ -89,6 +89,7 @@ src/
 ├── auth/        cadastro, login, guards e roles
 ├── inspectors/  perfil de avaliador
 ├── appointments/ agendamento de avaliações (máquina de estados, respostas por perfil)
+├── email/       fila e envio de e-mails
 ├── listings/    anúncios de veículos (CRUD, filtros e ciclo de vida)
 ├── photos/      fotos dos anúncios (envio, processamento e rota pública)
 ├── storage/     armazenamento de arquivos (hoje, disco local)
@@ -174,6 +175,21 @@ Fluxo desta versão (desenho completo em [docs/appointments-design.md](docs/appo
 
 Variáveis novas (ver `.env.example`): `PLATFORM_FEE_BPS` (obrigatória), `MIN_INSPECTION_PRICE_CENTS`, `APPOINTMENT_DURATION_MINUTES`, `APPOINTMENT_MIN_NOTICE_HOURS` e `JOBS_ENABLED`.
 
+## E-mails
+
+- O vendedor é avisado de um pedido novo e, depois da aprovação, o avaliador é avisado. Nos dois casos há 24h para responder. O e-mail não traz nome de pessoa nem o endereço completo.
+- O aviso entra numa fila no banco, na mesma transação do pedido. Um job envia a cada minuto, com novas tentativas quando o envio falha, e descarta o aviso que deixou de valer. Com `JOBS_ENABLED=false`, nada é enviado.
+- Em desenvolvimento, o `docker compose up -d` sobe o Mailpit, que recebe tudo e mostra em `http://localhost:8025`. Nada sai para fora.
+
+| Variável | O que é |
+| --- | --- |
+| `EMAIL_ENABLED` | `true` ou `false` (padrão `false`). Com `false`, a fila é gravada e nada é enviado; as outras três podem faltar |
+| `SMTP_URL` | `smtp://` ou `smtps://`; pode ter senha |
+| `EMAIL_FROM` | Remetente: um endereço, com ou sem nome |
+| `WEB_BASE_URL` | Endereço do front (`http` ou `https`), usado nos links |
+
+Os valores do `.env.example` são os do Mailpit. Em produção, use `smtps://` (ou `?requireTLS=true` na `SMTP_URL`).
+
 ## Roadmap
 
 - [x] Setup (NestJS + Prisma + Docker)
@@ -188,6 +204,7 @@ Variáveis novas (ver `.env.example`): `PLATFORM_FEE_BPS` (obrigatória), `MIN_I
 - [x] Aprovação do vendedor antes do avaliador
 - [x] Endereço da avaliação no agendamento (cópia do endereço do avaliador no pedido)
 - [x] Expiração automática dos prazos (job a cada minuto)
+- [x] Avisos por e-mail de pedido esperando resposta (fila no banco; Mailpit em desenvolvimento)
 - [x] Contrato de erros (`code` em toda resposta de erro, mensagens em pt-BR, `no-store`)
 - [x] Contrato para o front (operationId explícito, enums nomeados, listagem de avaliadores paginada e detalhe do avaliador, `roles` no `/auth/me`)
 - [x] Horários livres do avaliador (`GET /inspectors/:id/available-slots`, grade fixa de segunda a sábado, das 8h às 18h em Brasília)

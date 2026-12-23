@@ -1,0 +1,234 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { isDue } from '../appointments/appointment-deadlines.js';
+import { EMAIL_CONFIG } from '../config/email-config.js';
+import type { EmailConfig } from '../config/email-config.js';
+import type {
+  AppointmentStatus,
+  EmailKind,
+} from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { buildAppointmentEmail } from './appointment-emails.js';
+import { EMAIL_SENDER } from './email-sender.js';
+import type { EmailSender } from './email-sender.js';
+
+/** Mensagens reservadas por execução. */
+const BATCH_SIZE = 20;
+/** Por quanto tempo a reserva esconde a mensagem das outras execuções. */
+const LEASE_MINUTES = 5;
+/** Espera depois de cada falha; a falha seguinte à última é definitiva. */
+const RETRY_DELAYS_MINUTES = [1, 5, 15, 60];
+/** Um aviso mais velho que isto já não serve. */
+const MAX_AGE_MS = 48 * 60 * 60_000;
+
+/** Estado em que o aviso ainda vale. */
+const PENDING_STATUS: Record<EmailKind, AppointmentStatus> = {
+  SELLER_REQUEST_PENDING: 'AWAITING_SELLER',
+  INSPECTOR_REQUEST_PENDING: 'REQUESTED',
+};
+
+/** A mensagem reservada por esta execução. */
+interface Claim {
+  id: string;
+  kind: EmailKind;
+  /** Já com a tentativa desta reserva. */
+  attempts: number;
+}
+
+type EnabledConfig = Extract<EmailConfig, { enabled: true }>;
+
+const minutesAfter = (from: Date, minutes: number) =>
+  new Date(from.getTime() + minutes * 60_000);
+
+/**
+ * O que se guarda e se registra de um erro de envio: só o código ou, sem um,
+ * o nome específico do erro (o genérico "Error" não diz nada). A mensagem
+ * original pode trazer o endereço do destinatário.
+ */
+export function errorCodeOf(error: unknown): string {
+  if (typeof error === 'object' && error !== null) {
+    const { code, responseCode } = error as {
+      code?: unknown;
+      responseCode?: unknown;
+    };
+    if (typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,39}$/.test(code)) {
+      return code;
+    }
+    if (Number.isInteger(responseCode)) return `SMTP_${String(responseCode)}`;
+    if (
+      error instanceof Error &&
+      error.name !== 'Error' &&
+      /^[A-Za-z0-9]{1,40}$/.test(error.name)
+    ) {
+      return error.name;
+    }
+  }
+  return 'ERRO_DESCONHECIDO';
+}
+
+/**
+ * Envia a fila de e-mails. Quem agenda a execução é o EmailDispatchCron. Os
+ * logs levam só o id da mensagem, o kind e o código do erro.
+ */
+@Injectable()
+export class EmailDispatchService {
+  private readonly logger = new Logger(EmailDispatchService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(EMAIL_CONFIG) private readonly config: EmailConfig,
+    @Inject(EMAIL_SENDER) private readonly sender: EmailSender,
+  ) {}
+
+  /**
+   * Reserva um lote vencido e envia um a um, fora de transação. Com o envio
+   * desligado, não toca na fila.
+   *
+   * @returns quantos e-mails foram enviados
+   */
+  async dispatchDue(now: Date): Promise<number> {
+    const config = this.config;
+    if (!config.enabled) return 0;
+
+    let sent = 0;
+    for (const claim of await this.claim(now)) {
+      try {
+        if (await this.deliver(claim, now, config)) sent += 1;
+      } catch (error) {
+        // Fica PENDING, e volta quando a reserva vencer.
+        this.logger.warn(
+          `Falha ao processar o e-mail ${claim.id} (${claim.kind}): ${errorCodeOf(error)}`,
+        );
+      }
+    }
+    return sent;
+  }
+
+  /**
+   * Numa transação curta, trava os vencidos (pulando os que outra instância já
+   * travou), soma a tentativa e adia o próximo envio. Assim duas instâncias
+   * não pegam a mesma mensagem, e uma queda no meio não a perde.
+   */
+  private claim(now: Date): Promise<Claim[]> {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<Claim[]>`
+        SELECT "id", "kind"::text AS "kind", "attempts"
+        FROM "EmailMessage"
+        WHERE "status" = 'PENDING'
+          AND "nextAttemptAt" <= ${now.toISOString()}::timestamptz
+        ORDER BY "nextAttemptAt", "id"
+        LIMIT ${BATCH_SIZE}
+        FOR UPDATE SKIP LOCKED`;
+      if (rows.length === 0) return [];
+      await tx.emailMessage.updateMany({
+        where: { id: { in: rows.map((row) => row.id) } },
+        data: {
+          attempts: { increment: 1 },
+          nextAttemptAt: minutesAfter(now, LEASE_MINUTES),
+        },
+      });
+      return rows.map((row) => ({ ...row, attempts: row.attempts + 1 }));
+    });
+  }
+
+  /** Envia a mensagem, se ela ainda for desta execução e ainda valer. */
+  private async deliver(
+    claim: Claim,
+    now: Date,
+    config: EnabledConfig,
+  ): Promise<boolean> {
+    const message = await this.prisma.emailMessage.findUnique({
+      where: { id: claim.id },
+      select: {
+        status: true,
+        attempts: true,
+        createdAt: true,
+        user: { select: { email: true } },
+        appointment: {
+          select: {
+            status: true,
+            startsAt: true,
+            expiresAt: true,
+            meetingNeighborhood: true,
+            meetingCity: true,
+            listing: { select: { title: true } },
+          },
+        },
+      },
+    });
+    // Um lote lento pode passar da reserva: se outra instância reservou de
+    // novo, a mensagem é dela.
+    if (message?.status !== 'PENDING' || message.attempts !== claim.attempts) {
+      return false;
+    }
+    const stillClaimed = {
+      id: claim.id,
+      status: 'PENDING' as const,
+      attempts: claim.attempts,
+    };
+
+    const { appointment } = message;
+    if (
+      now.getTime() - message.createdAt.getTime() > MAX_AGE_MS ||
+      appointment.status !== PENDING_STATUS[claim.kind] ||
+      isDue(appointment.status, appointment.expiresAt, now) ||
+      appointment.expiresAt === null
+    ) {
+      await this.prisma.emailMessage.updateMany({
+        where: stillClaimed,
+        data: { status: 'SKIPPED' },
+      });
+      return false;
+    }
+
+    try {
+      await this.sender.send({
+        id: claim.id,
+        to: message.user.email,
+        ...buildAppointmentEmail(claim.kind, {
+          title: appointment.listing.title,
+          startsAt: appointment.startsAt,
+          expiresAt: appointment.expiresAt,
+          neighborhood: appointment.meetingNeighborhood,
+          city: appointment.meetingCity,
+          webBaseUrl: config.webBaseUrl,
+        }),
+      });
+    } catch (error) {
+      await this.registerFailure(claim, now, error);
+      return false;
+    }
+
+    // Sem filtrar pela tentativa: o e-mail saiu, de quem quer que seja a
+    // reserva agora.
+    await this.prisma.emailMessage.updateMany({
+      where: { id: claim.id, status: 'PENDING' },
+      data: { status: 'SENT', sentAt: now, lastError: null },
+    });
+    return true;
+  }
+
+  private async registerFailure(
+    { id, kind, attempts }: Claim,
+    now: Date,
+    error: unknown,
+  ): Promise<void> {
+    const code = errorCodeOf(error);
+    const delay: number | undefined = RETRY_DELAYS_MINUTES[attempts - 1];
+    await this.prisma.emailMessage.updateMany({
+      where: { id, status: 'PENDING', attempts },
+      data:
+        delay === undefined
+          ? { status: 'FAILED', lastError: code }
+          : { nextAttemptAt: minutesAfter(now, delay), lastError: code },
+    });
+    if (delay === undefined) {
+      this.logger.error(
+        `E-mail ${id} (${kind}) não enviado depois de ${attempts} tentativas: ${code}`,
+      );
+    } else {
+      this.logger.warn(
+        `E-mail ${id} (${kind}) não enviado (tentativa ${attempts}): ${code}`,
+      );
+    }
+  }
+}

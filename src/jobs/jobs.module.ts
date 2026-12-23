@@ -4,11 +4,13 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { AppointmentExpiryCron } from '../appointments/appointment-expiry.cron.js';
 import { AppointmentExpiryModule } from '../appointments/appointment-expiry.module.js';
 import { isJobsEnabled } from '../config/env.validation.js';
+import { EmailDispatchCron } from '../email/email-dispatch.cron.js';
+import { EmailModule } from '../email/email.module.js';
 
 /** Agendador (ScheduleModule) e as classes com @Cron. */
 @Module({
-  imports: [ScheduleModule.forRoot(), AppointmentExpiryModule],
-  providers: [AppointmentExpiryCron],
+  imports: [ScheduleModule.forRoot(), AppointmentExpiryModule, EmailModule],
+  providers: [AppointmentExpiryCron, EmailDispatchCron],
 })
 export class JobsModule {}
 

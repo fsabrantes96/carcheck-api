@@ -128,6 +128,7 @@ type PrismaMock = {
     count: ReturnType<typeof vi.fn>;
     updateMany: ReturnType<typeof vi.fn>;
   };
+  emailMessage: { createMany: ReturnType<typeof vi.fn> };
 };
 
 function setupPrisma(): PrismaMock {
@@ -149,6 +150,7 @@ function setupPrisma(): PrismaMock {
       count: vi.fn().mockResolvedValue(0),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
+    emailMessage: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
   };
   // Forma com callback (transação interativa) e forma de array.
   prisma.$transaction.mockImplementation((arg: unknown) =>
@@ -186,6 +188,36 @@ describe('AppointmentsService.create', () => {
     await expect(promise).rejects.toBeInstanceOf(type);
     await expect(promise).rejects.toThrow(message);
   }
+
+  describe('fila de e-mails', () => {
+    it('grava o aviso ao vendedor, com a hora do CLOCK, na mesma transação do pedido', async () => {
+      await service.create('buyer', dto());
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.emailMessage.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            kind: 'SELLER_REQUEST_PENDING',
+            userId: 'seller',
+            appointmentId: 'a1',
+            createdAt: new Date(NOW),
+            nextAttemptAt: new Date(NOW),
+          },
+        ],
+        skipDuplicates: true,
+      });
+    });
+
+    it('não grava aviso quando o pedido é recusado', async () => {
+      prisma.appointment.findFirst.mockResolvedValue({ id: 'outro' });
+
+      await expect(service.create('buyer', dto())).rejects.toThrow(
+        ConflictException,
+      );
+
+      expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+    });
+  });
 
   describe('caminho feliz', () => {
     it('cria AWAITING_SELLER com valores congelados, vendedor copiado do anúncio, fim pela duração e prazo de 24h para o vendedor', async () => {
@@ -1387,7 +1419,7 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
       });
     });
 
-    it.each(ACTIONS)(
+    it.each(['declineAsSeller'] as const)(
       '%s não abre transação nem trava o perfil do avaliador (o agendamento não ocupa horário)',
       async (action) => {
         await attempt(() => sellerCall[action](service, 'seller'));
@@ -1396,6 +1428,54 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
         expect(prisma.$queryRaw).not.toHaveBeenCalled();
       },
     );
+
+    it('acceptAsSeller grava numa transação só, sem travar o perfil do avaliador', async () => {
+      await attempt(() => sellerCall.acceptAsSeller(service, 'seller'));
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('a aprovação grava o aviso ao avaliador, com a hora do CLOCK', async () => {
+      await attempt(() => sellerCall.acceptAsSeller(service, 'seller'));
+
+      expect(prisma.emailMessage.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            kind: 'INSPECTOR_REQUEST_PENDING',
+            userId: 'inspector',
+            appointmentId: 'a1',
+            createdAt: new Date(NOW),
+            nextAttemptAt: new Date(NOW),
+          },
+        ],
+        skipDuplicates: true,
+      });
+    });
+
+    it('a aprovação que perde a corrida (409) não grava aviso', async () => {
+      prisma.appointment.updateMany.mockResolvedValue({ count: 0 });
+
+      await attempt(() => sellerCall.acceptAsSeller(service, 'seller'));
+
+      expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+    });
+
+    it('a recusa do vendedor não grava aviso', async () => {
+      await attempt(() => sellerCall.declineAsSeller(service, 'seller'));
+
+      expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+    });
+
+    it('se a gravação da fila falhar, acceptAsSeller rejeita com o erro e não devolve a resposta', async () => {
+      const failure = new Error('fila fora do ar');
+      prisma.emailMessage.createMany.mockRejectedValue(failure);
+
+      await expect(service.acceptAsSeller('a1', 'seller')).rejects.toBe(
+        failure,
+      );
+      expect(prisma.appointment.findUniqueOrThrow).not.toHaveBeenCalled();
+    });
 
     it.each([
       ['acceptAsSeller', 'buyer', 'Você não pode aprovar este agendamento'],

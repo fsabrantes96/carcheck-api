@@ -10,6 +10,7 @@ import { CLOCK } from '../common/clock/clock.js';
 import type { Clock } from '../common/clock/clock.js';
 import { ErrorCode, withCode } from '../common/errors/error-code.js';
 import { splitPlatformFee } from '../common/money/platform-fee.js';
+import { enqueueEmail } from '../email/email-queue.js';
 import { isUniqueViolationOn } from '../common/prisma/prisma-errors.js';
 import { BUSINESS_RULES } from '../config/business-rules.js';
 import type { BusinessRules } from '../config/business-rules.js';
@@ -254,6 +255,15 @@ export class AppointmentsService {
           },
           select: { id: true },
         });
+        await enqueueEmail(
+          tx,
+          {
+            kind: 'SELLER_REQUEST_PENDING',
+            userId: listing.sellerId,
+            appointmentId: created.id,
+          },
+          now,
+        );
         return created.id;
       });
     } catch (error) {
@@ -347,18 +357,31 @@ export class AppointmentsService {
 
   /**
    * Vendedor aprova o pedido: vai para REQUESTED, com o prazo do avaliador
-   * contado da aprovação. Uma gravação só, sem transação e sem o lock do
-   * perfil: REQUESTED não ocupa o horário (fora da exclusion constraint).
+   * contado da aprovação. O estado e o aviso ao avaliador são gravados na
+   * mesma transação, sem o lock do perfil: REQUESTED não ocupa o horário (fora
+   * da exclusion constraint).
    */
   async acceptAsSeller(
     id: string,
     userId: string,
   ): Promise<SellerAppointmentResponseDto> {
     const { snapshot, now } = await this.prepare(id, userId, 'SELLER_ACCEPT');
-    await this.write(this.prisma, snapshot, now, {
-      status: 'REQUESTED',
-      sellerAcceptedAt: now,
-      expiresAt: deadlineFor('REQUESTED', now, snapshot.startsAt),
+    await this.prisma.$transaction(async (tx) => {
+      // Se o estado mudou, o write lança 409 e nada entra na fila.
+      await this.write(tx, snapshot, now, {
+        status: 'REQUESTED',
+        sellerAcceptedAt: now,
+        expiresAt: deadlineFor('REQUESTED', now, snapshot.startsAt),
+      });
+      await enqueueEmail(
+        tx,
+        {
+          kind: 'INSPECTOR_REQUEST_PENDING',
+          userId: snapshot.inspectorUserId,
+          appointmentId: id,
+        },
+        now,
+      );
     });
     return SellerAppointmentResponseDto.from(await this.load(id));
   }

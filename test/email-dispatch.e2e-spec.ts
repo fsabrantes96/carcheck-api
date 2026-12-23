@@ -1,0 +1,417 @@
+import { Logger } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import type { App } from 'supertest/types.js';
+import { CLOCK } from '../src/common/clock/clock.js';
+import { EMAIL_CONFIG } from '../src/config/email-config.js';
+import { EmailDispatchService } from '../src/email/email-dispatch.service.js';
+import { EMAIL_SENDER } from '../src/email/email-sender.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import { FakeClock } from './support/fake-clock.js';
+import { FakeEmailSender } from './support/fake-email-sender.js';
+import {
+  approveAsSeller,
+  hoursFromNow,
+  listingPayload,
+  registerAndLogin,
+  verifiedInspector,
+} from './support/fixtures.js';
+import type { TestInspector, TestUser } from './support/fixtures.js';
+import {
+  closeTestApp,
+  createTestApp,
+  resetDatabase,
+} from './support/test-app.js';
+
+/** O envio da fila contra o banco de teste, com o EmailSender falso. */
+describe('Envio de e-mails (e2e)', () => {
+  const clock = new FakeClock();
+  const sender = new FakeEmailSender();
+  let app: INestApplication<App>;
+  let prisma: PrismaService;
+  let dispatch: EmailDispatchService;
+  let seller: TestUser;
+  let buyer: TestUser;
+  let inspector: TestInspector;
+
+  beforeAll(async () => {
+    app = await createTestApp({
+      configure: (builder) =>
+        builder
+          .overrideProvider(CLOCK)
+          .useValue(clock)
+          .overrideProvider(EMAIL_SENDER)
+          .useValue(sender)
+          .overrideProvider(EMAIL_CONFIG)
+          .useValue({
+            enabled: true,
+            smtpUrl: 'smtp://nao-usado.invalid',
+            from: 'CarCheck <nao-responda@carcheck.local>',
+            webBaseUrl: 'http://web.test',
+          }),
+    });
+    prisma = app.get(PrismaService);
+    dispatch = app.get(EmailDispatchService);
+  });
+
+  beforeEach(async () => {
+    clock.set('2030-01-01T12:00:00.000Z');
+    sender.reset();
+    await resetDatabase(app);
+    seller = await registerAndLogin(app, 'vendedor@x.com', 'Vera Vendedora');
+    buyer = await registerAndLogin(app, 'comprador@x.com', 'Bruno Comprador');
+    inspector = await verifiedInspector(
+      app,
+      'avaliador@x.com',
+      'Ivo Avaliador',
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await closeTestApp(app);
+  });
+
+  const auth = (user: TestUser) => ({ Authorization: `Bearer ${user.token}` });
+
+  async function createRequest(title = 'Gol 1.0 2018'): Promise<string> {
+    const listing = await request(app.getHttpServer())
+      .post('/listings')
+      .set(auth(seller))
+      .send(listingPayload({ title }))
+      .expect(201);
+    const res = await request(app.getHttpServer())
+      .post('/appointments')
+      .set(auth(buyer))
+      .send({
+        listingId: (listing.body as { id: string }).id,
+        inspectorProfileId: inspector.profileId,
+        startsAt: hoursFromNow(72, clock.now()),
+      })
+      .expect(201);
+    return (res.body as { id: string }).id;
+  }
+
+  const run = () => dispatch.dispatchDue(clock.now());
+
+  const messageOf = (
+    appointmentId: string,
+    kind:
+      | 'SELLER_REQUEST_PENDING'
+      | 'INSPECTOR_REQUEST_PENDING' = 'SELLER_REQUEST_PENDING',
+  ) => prisma.emailMessage.findFirstOrThrow({ where: { appointmentId, kind } });
+
+  const minutesFromNow = (minutes: number) =>
+    new Date(clock.now().getTime() + minutes * 60_000);
+
+  const failWith = (error: Error) => {
+    sender.onSend = () => Promise.reject(error);
+  };
+
+  describe('envio', () => {
+    it('envia o aviso ao vendedor e marca SENT', async () => {
+      const id = await createRequest();
+
+      await expect(run()).resolves.toBe(1);
+
+      const message = await messageOf(id);
+      expect(message).toMatchObject({
+        status: 'SENT',
+        sentAt: clock.now(),
+        attempts: 1,
+        lastError: null,
+      });
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]).toMatchObject({
+        id: message.id,
+        to: 'vendedor@x.com',
+        subject: 'Novo pedido de avaliação no CarCheck',
+      });
+      expect(sender.sent[0].text).toContain('"Gol 1.0 2018"');
+      expect(sender.sent[0].text).toContain('Local: Centro, Barretos');
+      expect(sender.sent[0].text).toContain(
+        'http://web.test/agendamentos?visao=vendedor',
+      );
+    });
+
+    it('envia o aviso ao avaliador depois da aprovação', async () => {
+      const id = await createRequest();
+      await approveAsSeller(app, seller, id);
+
+      await run();
+
+      expect(sender.sent.map((email) => email.to)).toEqual(['avaliador@x.com']);
+      expect(sender.sent[0].text).toContain(
+        'http://web.test/agendamentos?visao=avaliador',
+      );
+    });
+
+    it('nenhum dos dois e-mails traz nome de pessoa nem a rua', async () => {
+      const id = await createRequest();
+      await run();
+      await approveAsSeller(app, seller, id);
+      await run();
+
+      expect(sender.sent).toHaveLength(2);
+      for (const email of sender.sent) {
+        const everything = `${email.subject}\n${email.text}\n${email.html}`;
+        for (const secret of [
+          'Vera',
+          'Bruno',
+          'Ivo',
+          'Rua das Oficinas',
+          'Galpão',
+          '14780',
+        ]) {
+          expect(everything).not.toContain(secret);
+        }
+      }
+    });
+
+    it('não envia de novo o que já foi enviado', async () => {
+      await createRequest();
+      await run();
+      clock.advanceHours(1);
+
+      await expect(run()).resolves.toBe(0);
+
+      expect(sender.sent).toHaveLength(1);
+    });
+
+    it('a reserva soma a tentativa e adia 5 minutos antes de enviar, fora de transação', async () => {
+      const id = await createRequest();
+      let during: unknown;
+      sender.onSend = async () => {
+        during = await messageOf(id);
+      };
+
+      await run();
+
+      expect(during).toMatchObject({
+        status: 'PENDING',
+        attempts: 1,
+        nextAttemptAt: minutesFromNow(5),
+      });
+    });
+
+    it('pega no máximo 20 mensagens por execução', async () => {
+      const id = await createRequest();
+      const original = await prisma.appointment.findUniqueOrThrow({
+        where: { id },
+      });
+      for (let i = 0; i < 20; i++) {
+        const copy = await prisma.appointment.create({
+          data: {
+            ...original,
+            id: undefined,
+            status: 'CANCELLED',
+            endedBy: 'BUYER',
+          },
+        });
+        await prisma.emailMessage.create({
+          data: {
+            kind: 'SELLER_REQUEST_PENDING',
+            userId: seller.id,
+            appointmentId: copy.id,
+            nextAttemptAt: clock.now(),
+            createdAt: clock.now(),
+          },
+        });
+      }
+
+      await run();
+
+      expect(await prisma.emailMessage.count({ where: { attempts: 0 } })).toBe(
+        1,
+      );
+    });
+  });
+
+  describe('o aviso que não vale mais vira SKIPPED, sem envio', () => {
+    async function expectSkipped(id: string) {
+      await run();
+
+      expect(await messageOf(id)).toMatchObject({
+        status: 'SKIPPED',
+        sentAt: null,
+      });
+      expect(sender.sent.map((email) => email.to)).not.toContain(
+        'vendedor@x.com',
+      );
+    }
+
+    it('quando o vendedor já respondeu', async () => {
+      const id = await createRequest();
+      await approveAsSeller(app, seller, id);
+
+      await expectSkipped(id);
+    });
+
+    it('quando o pedido foi cancelado', async () => {
+      const id = await createRequest();
+      await request(app.getHttpServer())
+        .post(`/appointments/${id}/cancel`)
+        .set(auth(buyer))
+        .expect(200);
+
+      await expectSkipped(id);
+    });
+
+    it('quando o prazo venceu e o job ainda não passou', async () => {
+      const id = await createRequest();
+      clock.advanceHours(24);
+
+      await expectSkipped(id);
+    });
+
+    it('quando a mensagem foi criada há mais de 48 horas', async () => {
+      const id = await createRequest();
+      await prisma.emailMessage.updateMany({
+        data: {
+          createdAt: new Date(clock.now().getTime() - 48 * 3_600_000 - 1),
+        },
+      });
+
+      await expectSkipped(id);
+    });
+
+    it('com exatamente 48 horas ainda envia', async () => {
+      await createRequest();
+      await prisma.emailMessage.updateMany({
+        data: { createdAt: new Date(clock.now().getTime() - 48 * 3_600_000) },
+      });
+
+      await expect(run()).resolves.toBe(1);
+    });
+  });
+
+  describe('falhas', () => {
+    const timeout = () =>
+      Object.assign(new Error('tempo esgotado para vendedor@x.com'), {
+        code: 'ETIMEDOUT',
+      });
+
+    it('tenta de novo em 1, 5, 15 e 60 minutos e desiste na quinta', async () => {
+      const id = await createRequest();
+      const errorSpy = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      failWith(timeout());
+
+      for (const [index, delay] of [1, 5, 15, 60].entries()) {
+        await run();
+        expect(await messageOf(id)).toMatchObject({
+          status: 'PENDING',
+          attempts: index + 1,
+          nextAttemptAt: minutesFromNow(delay),
+          lastError: 'ETIMEDOUT',
+        });
+        // Um milissegundo antes do novo horário ainda não tenta.
+        clock.advanceMs(delay * 60_000 - 1);
+        await run();
+        expect((await messageOf(id)).attempts).toBe(index + 1);
+        clock.advanceMs(1);
+      }
+      expect(errorSpy).not.toHaveBeenCalled();
+
+      await run();
+
+      expect(await messageOf(id)).toMatchObject({
+        status: 'FAILED',
+        attempts: 5,
+        lastError: 'ETIMEDOUT',
+      });
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('a falha de uma mensagem não impede as outras do lote', async () => {
+      await createRequest('Primeiro anúncio');
+      await createRequest('Segundo anúncio');
+      let calls = 0;
+      sender.onSend = () => {
+        calls += 1;
+        if (calls === 1) throw timeout();
+      };
+
+      await expect(run()).resolves.toBe(1);
+
+      expect(sender.sent).toHaveLength(1);
+      expect(
+        (await prisma.emailMessage.findMany({ select: { status: true } }))
+          .map((message) => message.status)
+          .sort(),
+      ).toEqual(['PENDING', 'SENT']);
+    });
+
+    it('nem o log nem o lastError trazem e-mail, nome ou conteúdo', async () => {
+      const id = await createRequest();
+      const logged: unknown[] = [];
+      for (const level of ['log', 'warn', 'error', 'debug'] as const) {
+        vi.spyOn(Logger.prototype, level).mockImplementation(
+          (...args: unknown[]) => {
+            logged.push(...args);
+          },
+        );
+      }
+      failWith(
+        Object.assign(
+          new Error('550 vendedor@x.com: Vera Vendedora, Gol 1.0 2018'),
+          { responseCode: 550 },
+        ),
+      );
+
+      await run();
+
+      const message = await messageOf(id);
+      expect(message.lastError).toBe('SMTP_550');
+      const text = logged.map(String).join('\n');
+      expect(text).toContain(message.id);
+      expect(text).toContain('SELLER_REQUEST_PENDING');
+      for (const secret of ['vendedor@x.com', 'Vera', 'Gol', 'web.test']) {
+        expect(text).not.toContain(secret);
+      }
+    });
+  });
+
+  describe('concorrência', () => {
+    it('dois envios simultâneos não duplicam', async () => {
+      await createRequest();
+      sender.onSend = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+      await Promise.all([run(), run()]);
+
+      expect(sender.sent).toHaveLength(1);
+    });
+
+    it('pula, sem esperar, a mensagem travada por outra instância', async () => {
+      await createRequest();
+
+      await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "EmailMessage" FOR UPDATE`;
+
+        await expect(run()).resolves.toBe(0);
+      });
+
+      expect(sender.sent).toHaveLength(0);
+    });
+
+    it('não envia a mensagem do lote que outra instância reservou de novo', async () => {
+      await createRequest('Primeiro anúncio');
+      await createRequest('Segundo anúncio');
+      sender.onSend = async (email) => {
+        // Enquanto a primeira é enviada, outra instância reserva a outra.
+        await prisma.emailMessage.updateMany({
+          where: { id: { not: email.id } },
+          data: { attempts: { increment: 1 } },
+        });
+      };
+
+      await expect(run()).resolves.toBe(1);
+
+      expect(sender.sent).toHaveLength(1);
+    });
+  });
+});

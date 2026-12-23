@@ -1004,7 +1004,6 @@ describe('Contrato OpenAPI (e2e)', () => {
     });
 
     it.each([
-      ['post', '/appointments/{id}/seller-accept'],
       ['post', '/appointments/{id}/seller-decline'],
       ['post', '/appointments/{id}/decline'],
       ['post', '/appointments/{id}/cancel'],
@@ -1043,6 +1042,7 @@ describe('Contrato OpenAPI (e2e)', () => {
       ['post', '/listings/{id}/mark-sold'],
       ['post', '/appointments'],
       ['post', '/appointments/{id}/accept'],
+      ['post', '/appointments/{id}/seller-accept'],
     ])(
       '%s %s (com transação) cita no 409 o conflito de transação (repetir a requisição)',
       (method, path) => {
