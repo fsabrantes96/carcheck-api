@@ -885,6 +885,17 @@ describe('Contrato OpenAPI (e2e)', () => {
       expect(ok.headers?.['Cache-Control']?.description).toContain('no-store');
     });
 
+    it.each(['/listings/mine', '/listings/mine/{id}'])(
+      'GET %s documenta o header Cache-Control: no-store no 200',
+      (path) => {
+        const ok = op('get', path)?.responses['200'] as WithHeaders | undefined;
+
+        expect(ok?.headers?.['Cache-Control']?.description ?? '').toContain(
+          'no-store',
+        );
+      },
+    );
+
     it('GET /inspectors/me documenta o header Cache-Control: no-store no 200', () => {
       const ok = op('get', '/inspectors/me').responses['200'] as Response & {
         headers?: Record<string, { description: string }>;

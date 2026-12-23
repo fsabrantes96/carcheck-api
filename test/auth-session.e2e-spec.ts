@@ -341,7 +341,7 @@ describe('Sessão por cookie e trava contra outros sites (e2e)', () => {
     );
 
     it('cadastro cross-site: 403 e nenhum usuário criado', async () => {
-      await request(server())
+      const res = await request(server())
         .post('/auth/register')
         .set('Sec-Fetch-Site', 'cross-site')
         .send({
@@ -351,6 +351,7 @@ describe('Sessão por cookie e trava contra outros sites (e2e)', () => {
         })
         .expect(403);
 
+      expect(res.body.message).toBe(MESSAGE);
       expect(await context.prisma.user.count()).toBe(0);
     });
 
@@ -374,19 +375,21 @@ describe('Sessão por cookie e trava contra outros sites (e2e)', () => {
       async (site) => {
         const user = await sessionOf(context, 'maria@x.com');
 
-        await request(server())
+        const byCookie = await request(server())
           .post('/listings')
           .set('Cookie', user.cookie)
           .set('Sec-Fetch-Site', site)
           .send(context.fixtures.listingPayload())
           .expect(403);
-        await request(server())
+        const byBearer = await request(server())
           .post('/listings')
           .set('Authorization', `Bearer ${user.token}`)
           .set('Sec-Fetch-Site', site)
           .send(context.fixtures.listingPayload())
           .expect(403);
 
+        expect(byCookie.body.message).toBe(MESSAGE);
+        expect(byBearer.body.message).toBe(MESSAGE);
         expect(await context.prisma.listing.count()).toBe(0);
       },
     );
@@ -401,13 +404,14 @@ describe('Sessão por cookie e trava contra outros sites (e2e)', () => {
           .send(context.fixtures.listingPayload())
           .expect(201);
 
-        await request(server())
+        const res = await request(server())
           .post(`/listings/${(listing.body as { id: string }).id}/photos`)
           .set('Cookie', user.cookie)
           .set('Sec-Fetch-Site', site)
           .attach('file', await jpeg(100, 100), 'foto.jpg')
           .expect(403);
 
+        expect(res.body.message).toBe(MESSAGE);
         expect(await context.prisma.listingPhoto.count()).toBe(0);
       },
     );
@@ -459,12 +463,14 @@ describe('Sessão por cookie e trava contra outros sites (e2e)', () => {
     });
 
     it('vem antes do 415: corpo text/plain cross-site responde 403', async () => {
-      await request(server())
+      const res = await request(server())
         .post('/auth/login')
         .set('Sec-Fetch-Site', 'cross-site')
         .set('Content-Type', 'text/plain')
         .send('x')
         .expect(403);
+
+      expect(res.body.message).toBe(MESSAGE);
     });
   });
 });
