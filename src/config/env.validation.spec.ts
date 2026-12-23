@@ -297,6 +297,143 @@ describe('COOKIE_SECURE', () => {
   );
 });
 
+describe('validateEnv: e-mail', () => {
+  const enabled = {
+    ...valid,
+    EMAIL_ENABLED: 'true',
+    SMTP_URL: 'smtp://127.0.0.1:1025',
+    EMAIL_FROM: 'CarCheck <nao-responda@carcheck.local>',
+    WEB_BASE_URL: 'http://localhost:5173',
+  };
+
+  it('EMAIL_ENABLED ausente vale false, sem exigir as outras variáveis', () => {
+    expect(validateEnv(valid).EMAIL_ENABLED).toBe(false);
+  });
+
+  it.each([
+    ['true', true],
+    ['false', false],
+    [' TRUE ', true],
+    ['', false],
+  ])('EMAIL_ENABLED %j vale %s', (raw, expected) => {
+    expect(validateEnv({ ...enabled, EMAIL_ENABLED: raw }).EMAIL_ENABLED).toBe(
+      expected,
+    );
+  });
+
+  it('rejeita EMAIL_ENABLED inválida mostrando o valor recebido', () => {
+    expect(messageOf({ ...enabled, EMAIL_ENABLED: 'sim' })).toContain(
+      'EMAIL_ENABLED inválida (recebido: "sim")',
+    );
+  });
+
+  it('com o envio desligado, as outras variáveis não são validadas', () => {
+    expect(() =>
+      validateEnv({
+        ...valid,
+        EMAIL_ENABLED: 'false',
+        SMTP_URL: 'nada',
+        EMAIL_FROM: 'nada',
+        WEB_BASE_URL: 'nada',
+      }),
+    ).not.toThrow();
+  });
+
+  it('com o envio ligado, aceita a configuração completa', () => {
+    expect(validateEnv(enabled)).toMatchObject({
+      EMAIL_ENABLED: true,
+      SMTP_URL: 'smtp://127.0.0.1:1025',
+      EMAIL_FROM: 'CarCheck <nao-responda@carcheck.local>',
+      WEB_BASE_URL: 'http://localhost:5173',
+    });
+  });
+
+  it.each(['SMTP_URL', 'EMAIL_FROM', 'WEB_BASE_URL'])(
+    'com o envio ligado, %s ausente ou em branco impede o boot',
+    (name) => {
+      expect(messageOf({ ...enabled, [name]: undefined })).toContain(
+        `${name} é obrigatória`,
+      );
+      expect(messageOf({ ...enabled, [name]: '  ' })).toContain(
+        `${name} é obrigatória`,
+      );
+    },
+  );
+
+  it.each([
+    'smtps://usuario:segredo@smtp.exemplo.com:465',
+    'smtp://usuario:se%40gredo@smtp.exemplo.com',
+  ])('aceita SMTP_URL %s', (url) => {
+    expect(validateEnv({ ...enabled, SMTP_URL: url }).SMTP_URL).toBe(url);
+  });
+
+  it.each([
+    'http://usuario:segredo@smtp.exemplo.com',
+    'smtp:segredo',
+    'smtp://',
+    'segredo',
+    'usuario:segredo@smtp.exemplo.com',
+    'smtp://usuario:segredo@host com espaco',
+  ])('recusa SMTP_URL %j sem mostrar o valor', (url) => {
+    const message = messageOf({ ...enabled, SMTP_URL: url });
+
+    expect(message).toContain('SMTP_URL inválida');
+    expect(message).not.toContain('segredo');
+  });
+
+  it('a senha do SMTP_URL não aparece quando outra variável está errada', () => {
+    const message = messageOf({
+      ...enabled,
+      SMTP_URL: 'smtp://usuario:segredo@smtp.exemplo.com',
+      EMAIL_FROM: 'nada',
+    });
+
+    expect(message).toContain('EMAIL_FROM inválida (recebido: "nada")');
+    expect(message).not.toContain('segredo');
+  });
+
+  it.each([
+    'nao-responda@carcheck.local',
+    'CarCheck <nao-responda@carcheck.local>',
+  ])('aceita EMAIL_FROM %j', (from) => {
+    expect(validateEnv({ ...enabled, EMAIL_FROM: from }).EMAIL_FROM).toBe(from);
+  });
+
+  it.each([
+    'CarCheck',
+    'a@x.com, b@x.com',
+    'A <a@x.com> <b@x.com>',
+    'CarCheck <a@x.com>\r\nBcc: b@x.com',
+    'CarCheck <>',
+  ])('recusa EMAIL_FROM %j', (from) => {
+    expect(messageOf({ ...enabled, EMAIL_FROM: from })).toContain(
+      'EMAIL_FROM inválida',
+    );
+  });
+
+  it.each([
+    ['http://localhost:5173/', 'http://localhost:5173'],
+    ['https://exemplo.com/app//', 'https://exemplo.com/app'],
+  ])('WEB_BASE_URL %s perde a barra do fim', (raw, expected) => {
+    expect(validateEnv({ ...enabled, WEB_BASE_URL: raw }).WEB_BASE_URL).toBe(
+      expected,
+    );
+  });
+
+  it.each([
+    'localhost:5173',
+    '/agendamentos',
+    'ftp://exemplo.com',
+    'http:exemplo',
+    'https://exemplo.com?v=1',
+    'https://exemplo.com#a',
+  ])('recusa WEB_BASE_URL %j', (url) => {
+    expect(messageOf({ ...enabled, WEB_BASE_URL: url })).toContain(
+      'WEB_BASE_URL inválida',
+    );
+  });
+});
+
 describe('isDocsEnabled (lida do process.env no configureApp)', () => {
   it('ausente vale true, como no validateEnv', () => {
     expect(isDocsEnabled({})).toBe(true);

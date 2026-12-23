@@ -30,6 +30,8 @@ export default defineConfig({
       APPOINTMENT_MIN_NOTICE_HOURS: '48',
       // Sem cron nos e2e: os testes chamam AppointmentExpiryService.expireDue direto.
       JOBS_ENABLED: 'false',
+      // Os e2e nunca enviam e-mail de verdade, mesmo com o .env ligando o envio.
+      EMAIL_ENABLED: 'false',
       // Fotos numa pasta temporária, apagada pelo global setup no fim.
       PHOTOS_DIR: e2ePhotosDir(),
       PHOTOS_BASE_URL: E2E_PHOTOS_BASE_URL,

@@ -11,6 +11,10 @@ import { AppointmentExpiryModule } from '../appointments/appointment-expiry.modu
 import { AppointmentExpiryService } from '../appointments/appointment-expiry.service.js';
 import { ClockModule } from '../common/clock/clock.js';
 import { validateEnv } from '../config/env.validation.js';
+import {
+  EMAIL_DISPATCH_CRON,
+  EmailDispatchCron,
+} from '../email/email-dispatch.cron.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { jobsModuleWhenEnabled } from './jobs.module.js';
 
@@ -92,6 +96,25 @@ describe('JobsModule (liga/desliga com JOBS_ENABLED)', () => {
     expect(registry.getCronJob(APPOINTMENT_EXPIRY_CRON).cronTime.source).toBe(
       CronExpression.EVERY_MINUTE,
     );
+  });
+
+  it('com JOBS_ENABLED=true, registra o cron de envio de e-mails a cada minuto', async () => {
+    moduleRef = await compileWith('true');
+    await moduleRef.init();
+
+    const registry = moduleRef.get(SchedulerRegistry, { strict: false });
+    expect(registry.doesExist('cron', EMAIL_DISPATCH_CRON)).toBe(true);
+    expect(registry.getCronJob(EMAIL_DISPATCH_CRON).cronTime.source).toBe(
+      CronExpression.EVERY_MINUTE,
+    );
+  });
+
+  it('com JOBS_ENABLED=false, a classe do cron de e-mails não existe', async () => {
+    moduleRef = await compileWith('false');
+
+    expect(() =>
+      moduleRef!.get(EmailDispatchCron, { strict: false }),
+    ).toThrow();
   });
 
   it('com JOBS_ENABLED ausente, o cron é registrado (padrão true)', async () => {
