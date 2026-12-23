@@ -25,7 +25,7 @@ Se o diff não veio no prompt, **pare** e responda pedindo para quem chamou roda
 - **Arquivos indevidos**: `.env`, `dist/`, `src/generated/`, arquivos temporários, mudanças sem relação com o PR.
 - **Debug**: `console.log`, `debugger`, código comentado, `TODO` sem contexto.
 - **ESM**: imports relativos com `.js`; imports só de tipo com `import type`.
-- **Contratos**: Response DTOs com `static from` em vez de entities; decorators do Swagger de sucesso e de erro; `@ApiBearerAuth()` em rotas protegidas; `PartialType` de `@nestjs/swagger`.
+- **Contratos**: Response DTOs com `static from` em vez de entities; decorators do Swagger de sucesso e de erro; `@ApiCookieAuth('session')` em rotas protegidas; `PartialType` de `@nestjs/swagger`.
 - **Prisma**: se o `schema.prisma` mudou, a migration correspondente está no diff.
 - **Padrões do CLAUDE.md**: paginação, ownership (404/403), dinheiro em centavos.
 - **Idioma**: comentários e mensagens de erro em pt-BR.
