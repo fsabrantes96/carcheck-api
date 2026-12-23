@@ -4,6 +4,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 import { jpeg } from './support/images.js';
+import { sessionTokenFrom } from './support/session-token.js';
 
 /**
  * Sessão por cookie httpOnly, logout e trava contra requisições de outros
@@ -134,9 +135,9 @@ describe.each([
 
   it('o Max-Age do cookie é a duração do token', async () => {
     const res = await login();
-    const { accessToken } = res.body as { accessToken: string };
+    const token = sessionTokenFrom(res);
     const claims = JSON.parse(
-      Buffer.from(accessToken.split('.')[1], 'base64url').toString(),
+      Buffer.from(token.split('.')[1], 'base64url').toString(),
     ) as { iat: number; exp: number };
 
     expect(claims.exp - claims.iat).toBe(Number(mode.expiresIn));
