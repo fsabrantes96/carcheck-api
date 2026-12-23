@@ -949,7 +949,7 @@ describe('Listings (e2e)', () => {
       const error = { $ref: '#/components/schemas/ErrorResponseDto' };
       const notFound = mineById()?.responses['404']?.description;
 
-      expect(mineById()?.security).toEqual([{ bearer: [] }]);
+      expect(mineById()?.security).toEqual([{ session: [] }]);
       expect([jsonSchema('400'), jsonSchema('401'), jsonSchema('404')]).toEqual(
         [error, error, error],
       );
