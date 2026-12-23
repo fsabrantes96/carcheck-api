@@ -31,7 +31,10 @@ import {
   UNAUTHORIZED_OR_DELETED_ACCOUNT_DESCRIPTION,
 } from '../common/swagger/api-responses.js';
 import { AUTH_THROTTLE } from '../common/throttler/throttler.config.js';
-import { SESSION_COOKIE_CONFIG } from '../config/session-cookie-config.js';
+import {
+  SESSION_COOKIE_CONFIG,
+  sessionCookieName,
+} from '../config/session-cookie-config.js';
 import type { SessionCookieConfig } from '../config/session-cookie-config.js';
 import { AuthService } from './auth.service.js';
 import { CurrentUser } from './current-user.decorator.js';
@@ -94,8 +97,7 @@ export class AuthController {
     type: LoginResponseDto,
     headers: {
       'Set-Cookie': {
-        description:
-          'Cookie de sessão com o mesmo JWT do accessToken: HttpOnly, SameSite=Strict, Path=/, sem Domain e com Max-Age igual à duração do token. Nome __Host-carcheck_session, com Secure; em desenvolvimento em http (COOKIE_SECURE=false), carcheck_session, sem Secure',
+        description: `Cookie de sessão com o mesmo JWT do accessToken: HttpOnly, SameSite=Strict, Path=/, sem Domain e com Max-Age igual à duração do token. Nome ${sessionCookieName(true)}, com Secure; em desenvolvimento em http (COOKIE_SECURE=false), ${sessionCookieName(false)}, sem Secure`,
         schema: { type: 'string' },
       },
       'Cache-Control': NO_STORE_HEADER,
