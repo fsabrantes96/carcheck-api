@@ -25,6 +25,8 @@ model User {
   buyerAppointments     Appointment[] @relation("AppointmentBuyer")
   sellerAppointments    Appointment[] @relation("AppointmentSeller")
   inspectorAppointments Appointment[] @relation("AppointmentInspector")
+
+  emailMessages EmailMessage[]
 }
 
 /// ATENÇÃO: o CHECK InspectorProfile_address_chk (endereço inteiro ou ausente)
@@ -191,6 +193,7 @@ model Appointment {
   createdAt            DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime          @updatedAt @db.Timestamptz(3)
   report               InspectionReport?
+  emailMessages        EmailMessage[]
 
   @@index([buyerId, createdAt])
   @@index([sellerId, createdAt])
@@ -233,4 +236,36 @@ model InspectionReportItem {
   note     String? // obrigatória em ATTENTION e PROBLEM
 
   @@id([reportId, item])
+}
+
+enum EmailKind {
+  SELLER_REQUEST_PENDING // o vendedor tem um pedido para responder
+  INSPECTOR_REQUEST_PENDING // o avaliador tem um pedido para responder
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  SKIPPED // o aviso deixou de valer antes do envio
+  FAILED // esgotou as tentativas
+}
+
+/// Fila de e-mails a enviar (outbox), gravada na mesma transação da mudança de
+/// estado. Não guarda endereço, assunto nem corpo: tudo é montado no envio.
+model EmailMessage {
+  id            String      @id @default(uuid())
+  kind          EmailKind
+  status        EmailStatus @default(PENDING)
+  userId        String // destinatário
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointmentId String
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  attempts      Int         @default(0)
+  nextAttemptAt DateTime    @db.Timestamptz(3)
+  sentAt        DateTime?   @db.Timestamptz(3)
+  lastError     String? // só o código do erro ou um texto fixo
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@unique([kind, appointmentId, userId])
+  @@index([status, nextAttemptAt])
 }
