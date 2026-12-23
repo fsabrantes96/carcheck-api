@@ -8,6 +8,7 @@ import { AppService } from './app.service.js';
 import { BusinessRulesModule } from './config/business-rules.js';
 import { validateEnv } from './config/env.validation.js';
 import { PhotosConfigModule } from './config/photos-config.js';
+import { SessionCookieConfigModule } from './config/session-cookie-config.js';
 import { PhotosModule } from './photos/photos.module.js';
 import { ClockModule } from './common/clock/clock.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
@@ -24,6 +25,7 @@ import { ListingsModule } from './listings/listings.module.js';
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     BusinessRulesModule,
     PhotosConfigModule,
+    SessionCookieConfigModule,
     ClockModule,
     ThrottlerModule.forRoot(throttlerOptions),
     PrismaModule,

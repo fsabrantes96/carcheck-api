@@ -6,6 +6,7 @@ import { SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module.js';
 import { AppExpressAdapter } from './common/http/app-express.adapter.js';
+import { rejectCrossSiteRequest } from './common/http/cross-site-request.middleware.js';
 import { rejectUnsupportedContentType } from './common/http/unsupported-content-type.middleware.js';
 import { BODY_SIZE_LIMIT } from './common/limits.js';
 import { isDocsEnabled } from './config/env.validation.js';
@@ -37,6 +38,10 @@ export function configureApp(app: INestApplication): void {
   // O helmet também remove o X-Powered-By; o disable evita que ele seja gerado.
   expressApp.disable('x-powered-by');
   app.use(helmet());
+
+  // Escrita vinda de outro site (Sec-Fetch-Site) → 403, antes de qualquer
+  // leitura do corpo, do roteamento e da autenticação.
+  app.use(rejectCrossSiteRequest);
 
   // Corpo de tipo que a API não lê → 415 no formato global, antes dos parsers
   // e do roteamento (logo, antes da autenticação). Lista em

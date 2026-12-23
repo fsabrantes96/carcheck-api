@@ -21,6 +21,9 @@ export const PAYLOAD_TOO_LARGE_MESSAGE = 'Corpo da requisição muito grande';
 export const UNSUPPORTED_MEDIA_TYPE_MESSAGE =
   'Formato da requisição não suportado';
 export const INTERNAL_ERROR_MESSAGE = 'Erro interno do servidor';
+/** Trava contra outros sites (rejectCrossSiteRequest). */
+export const CROSS_SITE_REQUEST_MESSAGE =
+  'Requisição de outro site não permitida';
 
 // Envio de foto (POST /listings/:id/photos) e rota pública das fotos.
 export const PHOTO_MISSING_MESSAGE = 'Envie o arquivo da foto no campo "file"';

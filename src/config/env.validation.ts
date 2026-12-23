@@ -1,5 +1,5 @@
 /**
- * Validação das variáveis de ambiente das regras de negócio, dos jobs e da documentação, feita no boot
+ * Validação das variáveis de ambiente das regras de negócio, dos jobs, da documentação, do cookie de sessão e das fotos, feita no boot
  * pelo ConfigModule (opção `validate`). Se algo estiver errado, a aplicação
  * não sobe e a mensagem diz exatamente o que configurar.
  */
@@ -80,6 +80,20 @@ export interface DocsEnv {
 const DOCS_ENABLED_DEFAULT = true;
 const DOCS_ENABLED_HINT =
   'liga o Swagger UI (/docs) e o JSON do OpenAPI (/docs-json), true ou false (padrão true; desligue em produção)';
+
+/** Variável do cookie de sessão, já convertida. */
+export interface CookieEnv {
+  /**
+   * Cookie de sessão só por https (atributo Secure e prefixo __Host- no nome).
+   * Padrão true, para esquecer a variável em produção ser seguro; false só em
+   * desenvolvimento em http.
+   */
+  COOKIE_SECURE: boolean;
+}
+
+const COOKIE_SECURE_DEFAULT = true;
+const COOKIE_SECURE_HINT =
+  'cookie de sessão só por https, true ou false (padrão true; false só em desenvolvimento em http)';
 
 /** Variáveis das fotos dos anúncios, já conferidas. */
 export interface PhotosEnv {
@@ -168,9 +182,14 @@ function parseInteger(raw: unknown): number | undefined {
  */
 export function validateEnv(
   config: Record<string, unknown>,
-): Record<string, unknown> & BusinessEnv & JobsEnv & DocsEnv & PhotosEnv {
+): Record<string, unknown> &
+  BusinessEnv &
+  JobsEnv &
+  DocsEnv &
+  CookieEnv &
+  PhotosEnv {
   const problems: string[] = [];
-  const parsed = {} as BusinessEnv & JobsEnv & DocsEnv & PhotosEnv;
+  const parsed = {} as BusinessEnv & JobsEnv & DocsEnv & CookieEnv & PhotosEnv;
 
   for (const [name, rule] of Object.entries(RULES) as [
     keyof BusinessEnv,
@@ -215,6 +234,18 @@ export function validateEnv(
     );
   } else {
     parsed.DOCS_ENABLED = docsEnabled;
+  }
+
+  const cookieSecure = parseBoolean(
+    config.COOKIE_SECURE,
+    COOKIE_SECURE_DEFAULT,
+  );
+  if (cookieSecure === undefined) {
+    problems.push(
+      `COOKIE_SECURE inválida (recebido: ${JSON.stringify(config.COOKIE_SECURE)}): ${COOKIE_SECURE_HINT}.`,
+    );
+  } else {
+    parsed.COOKIE_SECURE = cookieSecure;
   }
 
   const photosDir = parseText(config.PHOTOS_DIR, PHOTOS_DIR_DEFAULT);
