@@ -216,6 +216,7 @@ describe('Auth (e2e)', () => {
       expect(Object.keys(res.body).sort()).toEqual([
         'createdAt',
         'email',
+        'emailVerified',
         'id',
         'name',
         'roles',

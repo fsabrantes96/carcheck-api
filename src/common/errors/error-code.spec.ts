@@ -78,6 +78,17 @@ describe('ErrorCode das fotos', () => {
   );
 });
 
+describe('ErrorCode dos links da conta', () => {
+  it.each([
+    'EMAIL_ALREADY_VERIFIED',
+    'LINK_REQUEST_TOO_SOON',
+    'LINK_REQUEST_DAILY_LIMIT',
+    'LINK_INVALID',
+  ])('tem o code %s', (code) => {
+    expect(ERROR_CODES).toContain(code);
+  });
+});
+
 describe('codes removidos antes de o front consumir o enum', () => {
   it.each(['USER_NOT_FOUND', 'METHOD_NOT_ALLOWED'])('não tem %s', (code) => {
     expect(ERROR_CODES).not.toContain(code);
