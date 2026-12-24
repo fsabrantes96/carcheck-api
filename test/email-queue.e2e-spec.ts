@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { AppointmentExpiryService } from '../src/appointments/appointment-expiry.service.js';
 import { enqueueEmail } from '../src/email/email-queue.js';
 import type { EmailKind } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
@@ -108,6 +109,7 @@ describe('Fila de e-mails (e2e)', () => {
     expect(await queue()).toEqual([
       pending('SELLER_REQUEST_PENDING', seller.id, id),
       pending('INSPECTOR_REQUEST_PENDING', inspector.id, id),
+      pending('REQUEST_APPROVED', buyer.id, id),
     ]);
   });
 
@@ -125,7 +127,7 @@ describe('Fila de e-mails (e2e)', () => {
 
     await sellerAccept(id).expect(409);
 
-    expect(await queue()).toHaveLength(2);
+    expect(await queue()).toHaveLength(3);
   });
 
   it('duas aprovações simultâneas gravam um aviso só', async () => {
@@ -277,20 +279,193 @@ describe('Fila de e-mails (e2e)', () => {
         await expectNotices(name, id);
       },
     );
+  });
 
-    it('o cancelamento depois da confirmação não grava aviso novo', async () => {
+  type Stage = 'AWAITING_SELLER' | 'REQUESTED' | 'ACCEPTED';
+  type Who = 'buyer' | 'seller' | 'inspector';
+
+  const userOf = (who: Who): TestUser => ({ buyer, seller, inspector })[who];
+
+  /** Leva o agendamento recém-pedido até a etapa. */
+  async function advanceTo(id: string, stage: Stage): Promise<void> {
+    if (stage === 'AWAITING_SELLER') return;
+    await approveAsSeller(app, seller, id);
+    if (stage === 'ACCEPTED') await act(inspector, id, 'accept').expect(200);
+  }
+
+  async function createAt(stage: Stage): Promise<string> {
+    const id = await createRequest();
+    await advanceTo(id, stage);
+    return id;
+  }
+
+  /** As linhas de um kind, como [destinatário, agendamento], em ordem estável. */
+  async function noticesOfKind(kind: string): Promise<string[]> {
+    const rows = await prisma.emailMessage.findMany({
+      where: { kind: kind as EmailKind },
+    });
+    return rows.map((row) => `${row.userId} ${row.appointmentId}`).sort();
+  }
+
+  const expected = (id: string, who: Who[]) =>
+    who.map((each) => `${userOf(each).id} ${id}`).sort();
+
+  const load = (id: string) =>
+    prisma.appointment.findUniqueOrThrow({ where: { id } });
+
+  async function overdue(id: string): Promise<void> {
+    await prisma.appointment.update({
+      where: { id },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+  }
+
+  const expireDue = () =>
+    app.get(AppointmentExpiryService).expireDue(new Date());
+
+  describe('avisos de cancelamento', () => {
+    it.each<[Stage, Who, Who[]]>([
+      ['AWAITING_SELLER', 'buyer', []],
+      ['AWAITING_SELLER', 'inspector', ['buyer']],
+      ['REQUESTED', 'buyer', ['seller']],
+      ['REQUESTED', 'seller', ['buyer']],
+      ['REQUESTED', 'inspector', ['buyer', 'seller']],
+      ['ACCEPTED', 'buyer', ['seller', 'inspector']],
+      ['ACCEPTED', 'seller', ['buyer', 'inspector']],
+      ['ACCEPTED', 'inspector', ['buyer', 'seller']],
+    ])('em %s, cancelado por %s, avisa %j', async (stage, who, notified) => {
+      const id = await createAt(stage);
+
+      await act(userOf(who), id, 'cancel').expect(200);
+
+      expect((await load(id)).status).toBe('CANCELLED');
+      expect(await noticesOfKind('APPOINTMENT_CANCELLED')).toEqual(
+        expected(id, notified),
+      );
+    });
+
+    it('o cancelamento recusado com 409 não grava aviso', async () => {
       const id = await createRequest();
-      await approveAsSeller(app, seller, id);
-      await act(inspector, id, 'accept').expect(200);
 
-      await act(buyer, id, 'cancel').expect(200);
+      await act(seller, id, 'cancel').expect(409);
 
-      expect((await queue()).map((message) => message.kind)).toEqual([
-        'SELLER_REQUEST_PENDING',
-        'INSPECTOR_REQUEST_PENDING',
-        'APPOINTMENT_CONFIRMED',
-        'APPOINTMENT_CONFIRMED',
+      expect(await noticesOfKind('APPOINTMENT_CANCELLED')).toEqual([]);
+    });
+
+    it('dois cancelamentos simultâneos não duplicam os avisos', async () => {
+      const id = await createAt('ACCEPTED');
+
+      const responses = await Promise.all([
+        act(buyer, id, 'cancel'),
+        act(buyer, id, 'cancel'),
       ]);
+
+      expect(responses.map((res) => res.status).sort((a, b) => a - b)).toEqual([
+        200, 409,
+      ]);
+      expect(await noticesOfKind('APPOINTMENT_CANCELLED')).toEqual(
+        expected(id, ['seller', 'inspector']),
+      );
+    });
+  });
+
+  const LISTING_ACTIONS = {
+    pausar: () =>
+      request(app.getHttpServer())
+        .post(`/listings/${listingId}/pause`)
+        .set(auth(seller)),
+    vender: () =>
+      request(app.getHttpServer())
+        .post(`/listings/${listingId}/mark-sold`)
+        .set(auth(seller)),
+    arquivar: () =>
+      request(app.getHttpServer())
+        .delete(`/listings/${listingId}`)
+        .set(auth(seller)),
+  };
+  const LISTING_NAMES = Object.keys(
+    LISTING_ACTIONS,
+  ) as (keyof typeof LISTING_ACTIONS)[];
+
+  describe('avisos de cancelamento pelo anúncio', () => {
+    it.each(LISTING_NAMES)(
+      '%s avisa o comprador de cada agendamento e o avaliador só do confirmado',
+      async (name) => {
+        const waitingSeller = { id: await createRequest(), user: buyer };
+        const appointments = [waitingSeller];
+        for (const [index, stage] of (
+          ['REQUESTED', 'ACCEPTED'] as const
+        ).entries()) {
+          buyer = await registerAndLogin(app, `outro-${index}@x.com`, 'Outro');
+          const id = await createAt(stage);
+          appointments.push({ id, user: buyer });
+        }
+        const accepted = appointments[2].id;
+
+        await LISTING_ACTIONS[name]().expect((res) => {
+          expect([200, 204]).toContain(res.status);
+        });
+
+        expect(await noticesOfKind('APPOINTMENT_CANCELLED')).toEqual(
+          [
+            ...appointments.map(({ id, user }) => `${user.id} ${id}`),
+            `${inspector.id} ${accepted}`,
+          ].sort(),
+        );
+      },
+    );
+  });
+
+  describe('avisos de vencimento', () => {
+    const STAGES: [Stage, Who[]][] = [
+      ['AWAITING_SELLER', ['buyer']],
+      ['REQUESTED', ['buyer', 'seller']],
+    ];
+
+    it.each(STAGES)(
+      'o job, num vencido em %s, avisa %j',
+      async (stage, notified) => {
+        const id = await createAt(stage);
+        await overdue(id);
+
+        await expect(expireDue()).resolves.toBe(1);
+
+        expect(await noticesOfKind('APPOINTMENT_EXPIRED')).toEqual(
+          expected(id, notified),
+        );
+      },
+    );
+
+    it.each(STAGES)(
+      'a ação atrasada em %s responde 409 e deixa o EXPIRED e os avisos gravados (%j)',
+      async (stage, notified) => {
+        const id = await createAt(stage);
+        await overdue(id);
+
+        const res =
+          stage === 'AWAITING_SELLER'
+            ? await sellerAccept(id)
+            : await act(inspector, id, 'accept');
+
+        expect(res.status).toBe(409);
+        expect((res.body as { code: string }).code).toBe('APPOINTMENT_EXPIRED');
+        expect((await load(id)).status).toBe('EXPIRED');
+        expect(await noticesOfKind('APPOINTMENT_EXPIRED')).toEqual(
+          expected(id, notified),
+        );
+      },
+    );
+
+    it('dois expireDue simultâneos não duplicam os avisos', async () => {
+      const id = await createAt('REQUESTED');
+      await overdue(id);
+
+      const counts = await Promise.all([expireDue(), expireDue()]);
+
+      expect(counts.sort((a, b) => a - b)).toEqual([0, 1]);
+      expect(await noticesOfKind('APPOINTMENT_EXPIRED')).toEqual(
+        expected(id, ['buyer', 'seller']),
+      );
     });
   });
 
@@ -331,6 +506,58 @@ describe('Fila de e-mails (e2e)', () => {
         await prisma.appointment.findUniqueOrThrow({ where: { id } }),
       ).toEqual(before);
       expect(await prisma.inspectionReport.count()).toBe(0);
+    });
+
+    it('o cancelamento é desfeito', async () => {
+      const id = await createAt('ACCEPTED');
+      const before = await load(id);
+      await breakQueue();
+
+      await act(buyer, id, 'cancel').expect(500);
+
+      expect(await load(id)).toEqual(before);
+    });
+
+    it.each(LISTING_NAMES)(
+      '%s o anúncio é desfeito, com o agendamento',
+      async (name) => {
+        const id = await createAt('REQUESTED');
+        const before = await load(id);
+        await breakQueue();
+
+        await LISTING_ACTIONS[name]().expect(500);
+
+        expect(await load(id)).toEqual(before);
+        expect(
+          (
+            await prisma.listing.findUniqueOrThrow({
+              where: { id: listingId },
+            })
+          ).status,
+        ).toBe('ACTIVE');
+      },
+    );
+
+    it('o vencimento pelo job é desfeito e o erro sobe', async () => {
+      const id = await createRequest();
+      await overdue(id);
+      const before = await load(id);
+      await breakQueue();
+
+      await expect(expireDue()).rejects.toThrow();
+
+      expect(await load(id)).toEqual(before);
+    });
+
+    it('o vencimento por uma ação atrasada é desfeito (500, não 409)', async () => {
+      const id = await createRequest();
+      await overdue(id);
+      const before = await load(id);
+      await breakQueue();
+
+      await sellerAccept(id).expect(500);
+
+      expect(await load(id)).toEqual(before);
     });
 
     it('o pedido não é criado', async () => {

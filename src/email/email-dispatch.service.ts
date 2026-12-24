@@ -44,6 +44,9 @@ const STILL_VALID: Record<EmailKind, Validity> = {
     status === 'ACCEPTED' && startsAt > now,
   APPOINTMENT_DECLINED: ({ status }) => status === 'DECLINED',
   REPORT_READY: ({ status }) => status === 'COMPLETED',
+  REQUEST_APPROVED: awaitingAnswer('REQUESTED'),
+  APPOINTMENT_CANCELLED: ({ status }) => status === 'CANCELLED',
+  APPOINTMENT_EXPIRED: ({ status }) => status === 'EXPIRED',
 };
 
 /** A mensagem reservada por esta execução. */
@@ -171,6 +174,7 @@ export class EmailDispatchService {
             sellerId: true,
             inspectorUserId: true,
             endedBy: true,
+            sellerAcceptedAt: true,
             status: true,
             startsAt: true,
             expiresAt: true,
@@ -214,6 +218,7 @@ export class EmailDispatchService {
           appointmentId: appointment.id,
           recipient,
           endedBy: appointment.endedBy,
+          sellerAcceptedAt: appointment.sellerAcceptedAt,
           title: appointment.listing.title,
           startsAt: appointment.startsAt,
           expiresAt: appointment.expiresAt,

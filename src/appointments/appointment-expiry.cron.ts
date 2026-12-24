@@ -11,8 +11,8 @@ export const APPOINTMENT_EXPIRY_CRON = 'appointments.expire-due';
  * Agenda a expiração a cada minuto. Só chama o serviço com a hora do CLOCK;
  * a regra está no AppointmentExpiryService.
  *
- * Cada instância da API roda o próprio cron. É seguro porque o updateMany é
- * condicional e idempotente (desenho, seção 4).
+ * Cada instância da API roda o próprio cron. É seguro porque a gravação é
+ * condicional e idempotente, e só o que ela muda é avisado (desenho, seção 4).
  */
 @Injectable()
 export class AppointmentExpiryCron {

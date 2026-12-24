@@ -7,6 +7,10 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import {
+  ENDED_APPOINTMENT_SELECT,
+  enqueueEndedNotices,
+} from '../appointments/appointment-ended-notices.js';
 import { LISTING_CANCELLABLE_STATUSES } from '../appointments/appointments.constants.js';
 import { CLOCK, SystemClock } from '../common/clock/clock.js';
 import type { Clock } from '../common/clock/clock.js';
@@ -353,7 +357,8 @@ export class ListingsService {
 
       // 3) Cancela os agendamentos ainda não pagos do anúncio. Quem cancelou
       // foi o vendedor (ação dele), não o sistema: fica visível em endedBy.
-      await tx.appointment.updateMany({
+      const now = this.clock.now();
+      const cancelled = await tx.appointment.updateManyAndReturn({
         where: {
           listingId: id,
           status: { in: [...LISTING_CANCELLABLE_STATUSES] },
@@ -361,9 +366,17 @@ export class ListingsService {
         data: {
           status: 'CANCELLED',
           endedBy: 'SELLER',
-          endedAt: this.clock.now(),
+          endedAt: now,
         },
+        select: ENDED_APPOINTMENT_SELECT,
       });
+      await enqueueEndedNotices(
+        tx,
+        'APPOINTMENT_CANCELLED',
+        'SELLER',
+        cancelled,
+        now,
+      );
 
       // 4) Arquivar apaga as fotos; pausar e vender as mantêm. O lock do passo
       // 1 impede um envio concorrente de criar uma foto no meio.

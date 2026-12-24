@@ -42,7 +42,7 @@ O comprador pede uma avaliação presencial de um anúncio ACTIVE com um avaliad
 - A gravação usa `updateMany` com o status lido no `where`.
 - `PATCH` em anúncio arquivado responde `409 "Anúncio arquivado não pode ser alterado"`.
 - Anúncio arquivado não aparece em `GET /listings`, `GET /listings/:id`, `GET /listings/mine` nem `GET /listings/mine/:id`.
-- **PR B:** `pause`, `mark-sold` e `DELETE` (arquivar) cancelam os agendamentos `AWAITING_SELLER`, `REQUESTED`, `ACCEPTED` e `AWAITING_PAYMENT` do anúncio, na mesma transação e depois do `UPDATE` do anúncio, com `endedBy = SELLER` (a ação é do vendedor; `SYSTEM` fica só para a expiração). Se houver agendamento `PAID`, respondem `409 "O anúncio tem avaliação paga em andamento; não é possível pausar, vender ou arquivar"` e nada muda (vale também para `PAUSED → SOLD/ARCHIVED`).
+- **PR B:** `pause`, `mark-sold` e `DELETE` (arquivar) cancelam os agendamentos `AWAITING_SELLER`, `REQUESTED`, `ACCEPTED` e `AWAITING_PAYMENT` do anúncio, na mesma transação e depois do `UPDATE` do anúncio, com `endedBy = SELLER` (a ação é do vendedor; `SYSTEM` fica só para a expiração). Se houver agendamento `PAID`, respondem `409 "O anúncio tem avaliação paga em andamento; não é possível pausar, vender ou arquivar"` e nada muda (vale também para `PAUSED → SOLD/ARCHIVED`). Desde a PR #67, os avisos por e-mail de cancelamento entram na fila na mesma transação (seção 3).
 
 ### Appointment (PR B)
 
@@ -219,7 +219,7 @@ Arquivo `src/appointments/appointments.state-machine.ts`, só com funções pura
 
 1. `assertParticipant`: não existe ou não participa → `404 "Agendamento não encontrado"`.
 2. `decide()`: papel sem permissão → `403 "Você não pode <ação> este agendamento"`; estado errado → `409 "Ação não permitida no estado atual"`.
-3. Prazo vencido (`expiresAt <= agora`): grava `EXPIRED` e responde `409 "O prazo para esta ação expirou"`. **A gravação do `EXPIRED` precisa ser confirmada antes do 409**, fora de qualquer transação que o lançamento da exceção desfaria.
+3. Prazo vencido (`expiresAt <= agora`): grava `EXPIRED` e responde `409 "O prazo para esta ação expirou"`. **A gravação do `EXPIRED` precisa ser confirmada antes do 409**: ela e os avisos por e-mail entram numa transação própria (`expireAndNotify`, a mesma função do job), que termina antes de a exceção ser lançada.
 4. Gravação com `updateMany({ where: { id, status: atual, expiresAt: { gt: agora } } })`; o filtro de `expiresAt` só entra nos estados que vencem. `count === 0` → `409 "O agendamento mudou de estado; recarregue e tente novamente"` (sem consulta de apoio: o 404 já foi decidido no passo 1). 23P01 no aceite → sobe para o filtro global: `409 "O agendamento mudou ou o horário não está mais disponível"`.
 
 O `ACCEPT` roda numa transação: trava o perfil do avaliador (`SELECT 1 FROM "InspectorProfile" WHERE "userId" = ... FOR NO KEY UPDATE`, o modo mínimo que conflita consigo mesmo), para que dois aceites sobrepostos do mesmo avaliador entrem em fila e o perdedor receba o 23P01 em vez de um deadlock na checagem da exclusion constraint (risco 82 do `docs/audit.md`); confere `verified` no momento do aceite (`409 "Seu perfil de avaliador precisa estar verificado para aceitar"`), expira os `AWAITING_PAYMENT` vencidos do mesmo avaliador (nunca `ACCEPTED` nem `PAID`) e grava `ACCEPTED` com `expiresAt` nulo.
@@ -237,7 +237,17 @@ O envio do laudo (`COMPLETE_WITH_REPORT`) faz as checagens 1 e 2, depois o horá
 | Recusa do avaliador | comprador e vendedor | `DECLINED` |
 | Envio do laudo | comprador | `COMPLETED` |
 
-Um 409 não grava aviso, e uma falha na fila desfaz a mudança de estado. Um aviso com mais de 48 horas é descartado. O e-mail não traz nome de pessoa, rua, preço nem o conteúdo do laudo. O cancelamento, a expiração e o cancelamento pelo anúncio ainda não avisam ninguém.
+Um 409 não grava aviso, e uma falha na fila desfaz a mudança de estado. Um aviso com mais de 48 horas é descartado. O e-mail não traz nome de pessoa, rua, preço nem o conteúdo do laudo.
+
+**Avisos de aprovação, cancelamento e vencimento (PR #67):** seguem as mesmas regras de fila.
+
+| Mudança | Quem recebe | Só é enviado com |
+| --- | --- | --- |
+| Aprovação do vendedor | comprador (além do avaliador, como antes) | `REQUESTED` e prazo não vencido |
+| Cancelamento (rota `cancel` ou transição do anúncio) | comprador; vendedor, se `sellerAcceptedAt` está preenchido; avaliador, se `acceptedAt` está preenchido; nunca quem cancelou | `CANCELLED` |
+| Vencimento (job ou ação atrasada) | comprador; vendedor, se `sellerAcceptedAt` está preenchido; com `acceptedAt` preenchido (etapa de pagamento), ninguém; o avaliador, nunca | `EXPIRED` |
+
+A regra dos destinatários é a função pura `endedNoticeRecipients` (`src/appointments/appointment-ended-recipients.ts`). Por ela, o avaliador com um pedido em `REQUESTED` não é avisado quando o pedido é cancelado. O `cancel` passou a gravar numa transação, sem o lock do perfil (`CANCELLED` fica fora da exclusion constraint). Na transição do anúncio e no vencimento, o `updateManyAndReturn` devolve só as linhas que aquela gravação mudou, sem leitura anterior, então duas instâncias não avisam duas vezes, e os avisos entram num `createMany` só. A limpeza dos `AWAITING_PAYMENT` dentro do aceite não avisa.
 
 ## 4. Expiração
 
@@ -253,7 +263,7 @@ Horários vêm de um relógio injetável (`CLOCK`), nunca do `now()` do banco.
 | `REPORT_SUBMITTED` | `submittedAt + 48h` (depois)         |
 
 - **Antecedência mínima:** `APPOINTMENT_MIN_NOTICE_HOURS`, padrão **48h** (decisão 12, PR #53). Horizonte máximo de 60 dias.
-- **Estratégia:** preguiçosa nas ações (PR B) + job a cada minuto com um único `updateMany` condicional e idempotente (PR C, abaixo). O job só faz faxina; a correção vem do `where` com `expiresAt > agora`.
+- **Estratégia:** preguiçosa nas ações (PR B) + job a cada minuto com uma única gravação condicional e idempotente (PR C, abaixo; desde a PR #67, um `updateManyAndReturn` numa transação com os avisos). O job só faz faxina; a correção vem do `where` com `expiresAt > agora`.
 - **Regra única de vencimento:** estado em `EXPIRABLE_STATUSES` (`AWAITING_SELLER`, `REQUESTED`, `AWAITING_PAYMENT`, os mesmos de onde o `EXPIRE` sai na máquina de estados) **e** `expiresAt <= agora`. Fica nas funções puras de `src/appointments/appointment-deadlines.ts`: `isDue` (registro já lido), `dueWhere` (filtro do Prisma) e `expiredData` (`status: EXPIRED`, `endedBy: SYSTEM`, `endedAt: agora`). As ações, a limpeza do `ACCEPT` e o job usam essas funções; não reescreva a comparação. `dueWhere` lança `RangeError` se receber um estado fora de `EXPIRABLE_STATUSES` (ACCEPTED, PAID, posteriores, finais). O lado "ainda no prazo" (`expiresAt > agora`, no `write` das ações e na checagem branda da criação) continua escrito no service; a regra única cobre o lado "vencido".
 - **Horário ocupado por vencido:** dentro da transação do `ACCEPT`, antes do `updateMany`, expirar os agendamentos `AWAITING_PAYMENT` daquele avaliador que já venceram (nunca `ACCEPTED` nem `PAID`). Aqui a lista é passada explicitamente (`dueWhere(agora, EXPIRING_SLOT_STATUSES)`): só importa quem ocupa o horário, e `AWAITING_SELLER` ou `REQUESTED` de outros compradores não podem ser expirados por esse aceite. A checagem branda da criação considera `ACCEPTED` e `PAID` sempre ocupados e ignora `AWAITING_PAYMENT` com `expiresAt <= agora`.
 - **Prazos** são calculados por `deadlineFor(status, entradaNoEstado, startsAt)` (`src/appointments/appointment-deadlines.ts`).
@@ -262,15 +272,15 @@ Horários vêm de um relógio injetável (`CLOCK`), nunca do `now()` do banco.
 
 ### Job de expiração (PR C)
 
-- **O que faz:** `AppointmentExpiryService.expireDue(agora)` (`src/appointments/appointment-expiry.service.ts`) grava `EXPIRED` em todos os agendamentos vencidos pela regra única (`AWAITING_SELLER`, `REQUESTED`, `AWAITING_PAYMENT` com `expiresAt <= agora`), com `endedBy = SYSTEM` e `endedAt = agora`, e devolve quantos expirou. Nunca toca em `ACCEPTED`, em `PAID` nem em estados posteriores (mesmo com `expiresAt` preenchido, risco 47), em agendamentos sem prazo ou com prazo no futuro, nem nos já encerrados.
+- **O que faz:** `AppointmentExpiryService.expireDue(agora)` (`src/appointments/appointment-expiry.service.ts`) grava `EXPIRED` em todos os agendamentos vencidos pela regra única (`AWAITING_SELLER`, `REQUESTED`, `AWAITING_PAYMENT` com `expiresAt <= agora`), com `endedBy = SYSTEM` e `endedAt = agora`, põe os avisos por e-mail na fila (PR #67) e devolve quantos expirou. Nunca toca em `ACCEPTED`, em `PAID` nem em estados posteriores (mesmo com `expiresAt` preenchido, risco 47), em agendamentos sem prazo ou com prazo no futuro, nem nos já encerrados.
 - **Frequência:** `AppointmentExpiryCron` (`src/appointments/appointment-expiry.cron.ts`), `@Cron` a cada minuto (nome `appointments.expire-due`). A classe só chama o serviço com a hora do `CLOCK`.
-- **Atomicidade:** um único `updateMany` com a condição completa no `where`, sem ler antes. Se alguém agir no mesmo instante, as duas gravações filtram pelo estado e o Postgres serializa as duas na mesma linha: a segunda não encontra mais a condição e não grava (a ação responde 409; o job não conta aquela linha). O job nunca sobrescreve um estado que já mudou. Rodar de novo devolve 0 (idempotente).
+- **Atomicidade:** um único `updateManyAndReturn` com a condição completa no `where`, sem ler antes, numa transação com a gravação dos avisos das linhas mudadas: se a fila falhar, a expiração é desfeita e o job tenta de novo. Se alguém agir no mesmo instante, as duas gravações filtram pelo estado e o Postgres serializa as duas na mesma linha: a segunda não encontra mais a condição e não grava (a ação responde 409; o job não conta aquela linha). O job nunca sobrescreve um estado que já mudou. Rodar de novo devolve 0 (idempotente).
 - **Horário liberado:** `EXPIRED` está fora do filtro da exclusion constraint (`ACCEPTED`, `AWAITING_PAYMENT`, `PAID`), então expirar um `AWAITING_PAYMENT` libera o horário sem mexer na constraint (`AWAITING_SELLER` e `REQUESTED` não ocupam horário).
 - **Respostas das ações em torno do job:** depois do job, `409 "Ação não permitida no estado atual"` (o estado já é `EXPIRED`); antes do job, `409 "O prazo para esta ação expirou"` (a ação grava o `EXPIRED`); se o job grava entre a leitura e a gravação da ação, `409 "O agendamento mudou de estado; recarregue e tente novamente"`.
 - **Sem execuções sobrepostas na mesma instância:** uma flag em memória pula a execução se a anterior ainda estiver rodando, com um aviso (`warn`) no log. Não há timeout: uma consulta presa deixa o job parado naquela instância, e o aviso a cada minuto é o sinal. As ações continuam corretas nesse caso (expiração preguiçosa).
 - **Erros:** capturados e registrados com o `Logger` do Nest; a aplicação não cai e o job tenta de novo no minuto seguinte. A contagem só vai para o log quando é maior que zero.
 - **Liga/desliga:** `JOBS_ENABLED` (boolean `true`/`false`, padrão `true`, validada no `validateEnv`). O `JobsModule` (`src/jobs/jobs.module.ts`, com o `ScheduleModule` e as classes com `@Cron`) entra pelo `ConditionalModule.registerWhen`, que espera o `ConfigModule` carregar e validar o `.env` e lê a variável com a mesma função do `validateEnv` (`isJobsEnabled`). Com `false`, nem o agendador nem o cron entram na aplicação; o `AppointmentExpiryService` continua disponível (`AppointmentExpiryModule`). Os e2e rodam com `false` e chamam `expireDue` direto com o `FakeClock`.
-- **Limitação: várias instâncias.** A flag vale só para a própria instância: com várias instâncias da API, cada uma roda o job a cada minuto. É seguro por causa do `updateMany` condicional e idempotente (no máximo, gravações que encontram 0 linhas), mas gasta consultas repetidas. Se isso pesar, eleger uma instância (ex.: `pg_try_advisory_lock`) ou ligar `JOBS_ENABLED` só em uma.
+- **Limitação: várias instâncias.** A flag vale só para a própria instância: com várias instâncias da API, cada uma roda o job a cada minuto. É seguro por causa da gravação condicional e idempotente (no máximo, gravações que encontram 0 linhas, sem aviso repetido), mas gasta consultas repetidas. Se isso pesar, eleger uma instância (ex.: `pg_try_advisory_lock`) ou ligar `JOBS_ENABLED` só em uma.
 
 ## 5. Rotas e contrato
 
@@ -483,7 +493,7 @@ Decidido em 2026-12-11 (PR #51). A PR #51 implementa o endereço no perfil do av
 - **Avaliador durante `AWAITING_SELLER`:** vê o pedido e só pode cancelar.
 - **Vendedor durante `AWAITING_SELLER`:** aprova ou recusa. Não cancela (409 `INVALID_STATE`): ele sai pela recusa, que grava `DECLINED` com `endedBy = SELLER`, sem `sellerAcceptedAt`.
 - **Local antes de aprovar:** o vendedor decide pelo `meetingArea` (bairro, cidade e estado) copiado no pedido.
-- **Sem lock:** a aprovação e a recusa do vendedor, assim como a recusa do avaliador, gravam o estado e os avisos por e-mail numa transação, sem o lock do perfil. Nenhuma delas precisa dele: `REQUESTED` e `DECLINED` ficam fora da exclusion constraint. A aprovação não confere o horário do avaliador nem o `verified`; o aceite confere os dois.
+- **Sem lock:** a aprovação e a recusa do vendedor, a recusa do avaliador e, desde a PR #67, o cancelamento gravam o estado e os avisos por e-mail numa transação, sem o lock do perfil. Nenhum deles precisa dele: `REQUESTED`, `DECLINED` e `CANCELLED` ficam fora da exclusion constraint. A aprovação não confere o horário do avaliador nem o `verified`; o aceite confere os dois.
 - **Pedido repetido:** depois da recusa do vendedor, o comprador pode pedir de novo. Risco aceito: ele pode insistir com o vendedor (risco 86 do `docs/audit.md`).
 
 Ações que cada papel tem em cada estado (`availableActions`):

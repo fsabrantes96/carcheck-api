@@ -244,6 +244,9 @@ enum EmailKind {
   APPOINTMENT_CONFIRMED // o avaliador confirmou a avaliação
   APPOINTMENT_DECLINED // o vendedor ou o avaliador recusou o pedido
   REPORT_READY // o laudo está pronto para o comprador
+  REQUEST_APPROVED // o vendedor aprovou o pedido do comprador
+  APPOINTMENT_CANCELLED // um participante cancelou a avaliação
+  APPOINTMENT_EXPIRED // o pedido venceu sem resposta
 }
 
 enum EmailStatus {

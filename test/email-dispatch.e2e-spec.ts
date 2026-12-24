@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { AppointmentExpiryService } from '../src/appointments/appointment-expiry.service.js';
 import { CLOCK } from '../src/common/clock/clock.js';
 import { EMAIL_CONFIG } from '../src/config/email-config.js';
 import { EmailDispatchService } from '../src/email/email-dispatch.service.js';
@@ -143,10 +144,13 @@ describe('Envio de e-mails (e2e)', () => {
 
       await run();
 
-      expect(sender.sent.map((email) => email.to)).toEqual(['avaliador@x.com']);
-      expect(sender.sent[0].text).toContain(
-        'http://web.test/agendamentos?visao=avaliador',
-      );
+      expect(sender.sent.map((email) => email.to).sort()).toEqual([
+        'avaliador@x.com',
+        'comprador@x.com',
+      ]);
+      expect(
+        sender.sent.find((email) => email.to === 'avaliador@x.com')?.text,
+      ).toContain('http://web.test/agendamentos?visao=avaliador');
     });
 
     it('nenhum dos dois e-mails traz nome de pessoa nem a rua', async () => {
@@ -155,7 +159,7 @@ describe('Envio de e-mails (e2e)', () => {
       await approveAsSeller(app, seller, id);
       await run();
 
-      expect(sender.sent).toHaveLength(2);
+      expect(sender.sent).toHaveLength(3);
       for (const email of sender.sent) {
         const everything = `${email.subject}\n${email.text}\n${email.html}`;
         for (const secret of [
@@ -455,7 +459,11 @@ describe('Envio de e-mails (e2e)', () => {
         'SKIPPED',
         'SKIPPED',
       ]);
-      expect(sender.sent).toHaveLength(0);
+      // Só saem os dois avisos do cancelamento.
+      expect(sender.sent.map((email) => email.subject)).toEqual([
+        'Avaliação cancelada',
+        'Avaliação cancelada',
+      ]);
     });
 
     it('a confirmação no instante do startsAt vira SKIPPED', async () => {
@@ -552,6 +560,233 @@ describe('Envio de e-mails (e2e)', () => {
           '14780',
           'R$',
           'sigilosa',
+        ]) {
+          expect(everything).not.toContain(secret);
+        }
+      }
+    });
+  });
+
+  describe('aprovação, cancelamento e vencimento', () => {
+    const act = (user: TestUser, id: string, action: string) =>
+      request(app.getHttpServer())
+        .post(`/appointments/${id}/${action}`)
+        .set(auth(user))
+        .expect(200);
+
+    type NewKind =
+      'REQUEST_APPROVED' | 'APPOINTMENT_CANCELLED' | 'APPOINTMENT_EXPIRED';
+
+    const statusesOf = async (kind: NewKind) =>
+      (await prisma.emailMessage.findMany({ where: { kind } }))
+        .map((message) => message.status)
+        .sort();
+
+    /** Destinatário, assunto, primeira linha e link dos e-mails de um assunto. */
+    const sentWith = (subject: string) =>
+      sender.sent
+        .filter((email) => email.subject === subject)
+        .map((email) => ({
+          to: email.to,
+          intro: email.text.split('\n')[0],
+          link: /http:\/\/web\.test\S+/.exec(email.text)?.[0],
+        }))
+        .sort((a, b) => a.to.localeCompare(b.to));
+
+    const notice = (to: string, intro: string, view: string) => ({
+      to,
+      intro,
+      link: `http://web.test/agendamentos?visao=${view}`,
+    });
+
+    const APPROVED = 'O vendedor aprovou o seu pedido de avaliação';
+    const CANCELLED = 'Avaliação cancelada';
+    const EXPIRED = 'Pedido de avaliação sem resposta';
+
+    async function accepted(): Promise<string> {
+      const id = await createRequest();
+      await approveAsSeller(app, seller, id);
+      await act(inspector, id, 'accept');
+      return id;
+    }
+
+    /** Passa o prazo de 24h da etapa atual e roda o job. */
+    async function expire(): Promise<void> {
+      clock.advanceHours(24);
+      await app.get(AppointmentExpiryService).expireDue(clock.now());
+    }
+
+    it('a aprovação chega ao comprador', async () => {
+      const id = await createRequest();
+      await approveAsSeller(app, seller, id);
+
+      await run();
+
+      expect(sentWith(APPROVED)).toEqual([
+        notice(
+          'comprador@x.com',
+          'O vendedor aprovou o seu pedido de avaliação do carro "Gol 1.0 2018". Agora falta só a confirmação do avaliador.',
+          'comprador',
+        ),
+      ]);
+    });
+
+    it('a aprovação vira SKIPPED quando o avaliador já respondeu', async () => {
+      await accepted();
+
+      await run();
+
+      expect(await statusesOf('REQUEST_APPROVED')).toEqual(['SKIPPED']);
+      expect(sentWith(APPROVED)).toEqual([]);
+    });
+
+    it('a aprovação vira SKIPPED com o prazo do avaliador vencido', async () => {
+      const id = await createRequest();
+      await approveAsSeller(app, seller, id);
+      clock.advanceHours(24);
+
+      await run();
+
+      expect(await statusesOf('REQUEST_APPROVED')).toEqual(['SKIPPED']);
+    });
+
+    it('o cancelamento do comprador chega ao vendedor e ao avaliador, cada um com o seu texto', async () => {
+      const id = await accepted();
+      await act(buyer, id, 'cancel');
+
+      await run();
+
+      expect(sentWith(CANCELLED)).toEqual([
+        notice(
+          'avaliador@x.com',
+          'O comprador cancelou a avaliação do carro "Gol 1.0 2018".',
+          'avaliador',
+        ),
+        notice(
+          'vendedor@x.com',
+          'O comprador cancelou a avaliação do seu anúncio "Gol 1.0 2018".',
+          'vendedor',
+        ),
+      ]);
+    });
+
+    it('o cancelamento do avaliador chega ao comprador e ao vendedor', async () => {
+      const id = await accepted();
+      await act(inspector, id, 'cancel');
+
+      await run();
+
+      expect(sentWith(CANCELLED)).toEqual([
+        notice(
+          'comprador@x.com',
+          'O avaliador cancelou a avaliação do carro "Gol 1.0 2018".',
+          'comprador',
+        ),
+        notice(
+          'vendedor@x.com',
+          'O avaliador cancelou a avaliação do seu anúncio "Gol 1.0 2018".',
+          'vendedor',
+        ),
+      ]);
+    });
+
+    it('o vencimento sem resposta do vendedor chega só ao comprador', async () => {
+      await createRequest();
+      await expire();
+
+      await run();
+
+      expect(sentWith(EXPIRED)).toEqual([
+        notice(
+          'comprador@x.com',
+          'O vendedor não respondeu a tempo, e o seu pedido de avaliação do carro "Gol 1.0 2018" venceu.',
+          'comprador',
+        ),
+      ]);
+    });
+
+    it('o vencimento sem resposta do avaliador chega ao comprador e ao vendedor', async () => {
+      const id = await createRequest();
+      await approveAsSeller(app, seller, id);
+      await expire();
+
+      await run();
+
+      expect(sentWith(EXPIRED)).toEqual([
+        notice(
+          'comprador@x.com',
+          'O avaliador não respondeu a tempo, e o seu pedido de avaliação do carro "Gol 1.0 2018" venceu.',
+          'comprador',
+        ),
+        notice(
+          'vendedor@x.com',
+          'O avaliador não respondeu a tempo, e o pedido de avaliação do seu anúncio "Gol 1.0 2018" venceu.',
+          'vendedor',
+        ),
+      ]);
+    });
+
+    it.each(['APPOINTMENT_CANCELLED', 'APPOINTMENT_EXPIRED'] as const)(
+      '%s só é enviado com o agendamento no estado dele',
+      async (kind) => {
+        const id = await createRequest();
+        await prisma.emailMessage.create({
+          data: {
+            kind,
+            userId: buyer.id,
+            appointmentId: id,
+            nextAttemptAt: clock.now(),
+            createdAt: clock.now(),
+          },
+        });
+
+        await run();
+
+        expect(await statusesOf(kind)).toEqual(['SKIPPED']);
+      },
+    );
+
+    it('o cancelamento criado há mais de 48 horas vira SKIPPED', async () => {
+      const id = await accepted();
+      await act(buyer, id, 'cancel');
+      await prisma.emailMessage.updateMany({
+        data: {
+          createdAt: new Date(clock.now().getTime() - 48 * 3_600_000 - 1),
+        },
+      });
+
+      await run();
+
+      expect(await statusesOf('APPOINTMENT_CANCELLED')).toEqual([
+        'SKIPPED',
+        'SKIPPED',
+      ]);
+    });
+
+    it('nenhum dos avisos novos traz nome, rua ou preço', async () => {
+      const toCancel = await createRequest('Primeiro anúncio');
+      await approveAsSeller(app, seller, toCancel);
+      await run();
+      await act(inspector, toCancel, 'cancel');
+      await createRequest('Segundo anúncio');
+      await expire();
+      await run();
+
+      const fresh = sender.sent.filter((email) =>
+        [APPROVED, CANCELLED, EXPIRED].includes(email.subject),
+      );
+      // 1 aprovação, 2 do cancelamento e 1 do vencimento.
+      expect(fresh).toHaveLength(4);
+      for (const email of fresh) {
+        const everything = `${email.subject}\n${email.text}\n${email.html}`;
+        for (const secret of [
+          'Vera',
+          'Bruno',
+          'Ivo',
+          'Rua das Oficinas',
+          'Galpão',
+          '14780',
+          'R$',
         ]) {
           expect(everything).not.toContain(secret);
         }

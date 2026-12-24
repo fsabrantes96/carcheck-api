@@ -18,8 +18,13 @@ export interface AppointmentEmailData {
   appointmentId: string;
   /** Papel do destinatário neste agendamento. */
   recipient: Participant;
-  /** Quem encerrou o agendamento; na recusa, o texto depende disto. */
+  /**
+   * Quem encerrou o agendamento; na recusa e no cancelamento, o texto depende
+   * disto.
+   */
   endedBy: AppointmentActor | null;
+  /** Aprovação do vendedor; no vencimento, diz quem não respondeu. */
+  sellerAcceptedAt: Date | null;
   /** Título do anúncio, digitado pelo vendedor. */
   title: string;
   startsAt: Date;
@@ -85,6 +90,20 @@ function pendingBody(
     path: listPath(view),
   };
 }
+
+/** Como o cancelamento chama quem cancelou. O SYSTEM não cancela. */
+const CANCELLED_BY: Record<Participant, string> = {
+  BUYER: 'O comprador',
+  SELLER: 'O vendedor',
+  INSPECTOR: 'O avaliador',
+};
+
+/** A aba de "Meus agendamentos" de cada papel. */
+const VIEW_OF = {
+  BUYER: 'comprador',
+  SELLER: 'vendedor',
+  INSPECTOR: 'avaliador',
+} as const satisfies Record<Participant, string>;
 
 /** Um aviso novo entra aqui; o Record não compila sem o texto dele. */
 const TEMPLATES: Record<EmailKind, Template> = {
@@ -157,6 +176,65 @@ const TEMPLATES: Record<EmailKind, Template> = {
       linkLabel: 'Ver o laudo',
       path: `/agendamentos/${data.appointmentId}/laudo`,
     }),
+  },
+  REQUEST_APPROVED: {
+    subject: 'O vendedor aprovou o seu pedido de avaliação',
+    body: (data, title) => ({
+      intro: `O vendedor aprovou o seu pedido de avaliação do carro "${title}". Agora falta só a confirmação do avaliador.`,
+      details: [dateLine(data), ...placeLines(data)],
+      note:
+        data.expiresAt === null
+          ? undefined
+          : `O avaliador tem até ${dateTime(data.expiresAt)} para responder.`,
+      linkLabel: 'Ver o pedido',
+      path: listPath('comprador'),
+    }),
+  },
+  APPOINTMENT_CANCELLED: {
+    subject: 'Avaliação cancelada',
+    body: (data, title) => {
+      // O CHECK exige endedBy em CANCELLED, e só um participante cancela.
+      const who = CANCELLED_BY[data.endedBy as Participant];
+      return {
+        intro:
+          data.recipient === 'SELLER'
+            ? `${who} cancelou a avaliação do seu anúncio "${title}".`
+            : `${who} cancelou a avaliação do carro "${title}".`,
+        details: [dateLine(data)],
+        note: 'Esta avaliação não vai mais acontecer.',
+        linkLabel: 'Ver o agendamento',
+        path: listPath(VIEW_OF[data.recipient]),
+      };
+    },
+  },
+  APPOINTMENT_EXPIRED: {
+    subject: 'Pedido de avaliação sem resposta',
+    body: (data, title) => {
+      const common = { details: [dateLine(data)], linkLabel: 'Ver o pedido' };
+      // O avaliador não recebe aviso de vencimento.
+      if (data.recipient !== 'BUYER') {
+        return {
+          ...common,
+          intro: `O avaliador não respondeu a tempo, e o pedido de avaliação do seu anúncio "${title}" venceu.`,
+          path: listPath('vendedor'),
+        };
+      }
+      const path = listPath('comprador');
+      if (data.sellerAcceptedAt === null) {
+        return {
+          ...common,
+          intro: `O vendedor não respondeu a tempo, e o seu pedido de avaliação do carro "${title}" venceu.`,
+          note: 'Se quiser, faça um novo pedido.',
+          path,
+        };
+      }
+      return {
+        ...common,
+        intro: `O avaliador não respondeu a tempo, e o seu pedido de avaliação do carro "${title}" venceu.`,
+        note: 'Você pode fazer um pedido a outro avaliador.',
+        path,
+      };
+    },
   },
 };
 
