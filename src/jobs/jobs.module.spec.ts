@@ -9,6 +9,10 @@ import {
 } from '../appointments/appointment-expiry.cron.js';
 import { AppointmentExpiryModule } from '../appointments/appointment-expiry.module.js';
 import { AppointmentExpiryService } from '../appointments/appointment-expiry.service.js';
+import {
+  APPOINTMENT_REMINDER_CRON,
+  AppointmentReminderCron,
+} from '../appointments/appointment-reminder.cron.js';
 import { ClockModule } from '../common/clock/clock.js';
 import { validateEnv } from '../config/env.validation.js';
 import {
@@ -114,6 +118,25 @@ describe('JobsModule (liga/desliga com JOBS_ENABLED)', () => {
 
     expect(() =>
       moduleRef!.get(EmailDispatchCron, { strict: false }),
+    ).toThrow();
+  });
+
+  it('com JOBS_ENABLED=true, registra o cron do lembrete a cada minuto', async () => {
+    moduleRef = await compileWith('true');
+    await moduleRef.init();
+
+    const registry = moduleRef.get(SchedulerRegistry, { strict: false });
+    expect(registry.doesExist('cron', APPOINTMENT_REMINDER_CRON)).toBe(true);
+    expect(registry.getCronJob(APPOINTMENT_REMINDER_CRON).cronTime.source).toBe(
+      CronExpression.EVERY_MINUTE,
+    );
+  });
+
+  it('com JOBS_ENABLED=false, a classe do cron do lembrete não existe', async () => {
+    moduleRef = await compileWith('false');
+
+    expect(() =>
+      moduleRef!.get(AppointmentReminderCron, { strict: false }),
     ).toThrow();
   });
 

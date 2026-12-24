@@ -495,3 +495,125 @@ describe('buildAppointmentEmail: aprovação, cancelamento e vencimento', () => 
     },
   );
 });
+
+describe('buildAppointmentEmail: lembrete', () => {
+  const WEB = 'http://localhost:5173';
+  const DATE = 'Data: 24/12/2026 às 15:00 (horário de Brasília)';
+  const PLACE = 'Local: Centro, Barretos';
+  const CANCEL_THERE =
+    'O endereço completo está em Meus agendamentos. Se não puder ir, cancele por lá para avisar os outros participantes.';
+  const CANCEL_INSPECTOR =
+    'Se não puder atender, cancele em Meus agendamentos para avisar os outros participantes.';
+
+  const CASES = [
+    {
+      name: 'lembrete ao comprador',
+      recipient: 'BUYER',
+      intro: (title: string) =>
+        `A avaliação do carro "${title}" está chegando.`,
+      note: CANCEL_THERE,
+      path: '/agendamentos?visao=comprador',
+    },
+    {
+      name: 'lembrete ao vendedor',
+      recipient: 'SELLER',
+      intro: (title: string) =>
+        `A avaliação do seu anúncio "${title}" está chegando.`,
+      note: CANCEL_THERE,
+      path: '/agendamentos?visao=vendedor',
+    },
+    {
+      name: 'lembrete ao avaliador',
+      recipient: 'INSPECTOR',
+      intro: (title: string) =>
+        `A avaliação do carro "${title}" está chegando.`,
+      note: CANCEL_INSPECTOR,
+      path: '/agendamentos?visao=avaliador',
+    },
+  ] as const;
+
+  type Case = (typeof CASES)[number];
+
+  const build = (
+    { recipient }: Case,
+    overrides: Partial<AppointmentEmailData> = {},
+  ) =>
+    buildAppointmentEmail('APPOINTMENT_REMINDER', {
+      ...DATA,
+      expiresAt: null,
+      sellerAcceptedAt: new Date('2026-12-22T13:00:00.000Z'),
+      recipient,
+      ...overrides,
+    });
+
+  it.each(CASES)('$name: assunto e texto completos', (testCase) => {
+    const email = build(testCase);
+
+    expect(email.subject).toBe('Lembrete da sua avaliação');
+    expect(email.text).toBe(
+      [
+        testCase.intro('Gol 1.0 2018'),
+        '',
+        DATE,
+        PLACE,
+        '',
+        testCase.note,
+        '',
+        `Ver o agendamento: ${WEB}${testCase.path}`,
+        '',
+        FOOTER,
+      ].join('\n'),
+    );
+  });
+
+  it.each(CASES)(
+    '$name: o HTML traz o link e as frases, sem imagem nem script',
+    (testCase) => {
+      const { html } = build(testCase);
+
+      expect(html).toContain(
+        `<a href="${WEB}${testCase.path}">Ver o agendamento</a>`,
+      );
+      for (const line of [DATE, PLACE, testCase.note, FOOTER]) {
+        expect(html).toContain(line);
+      }
+      expect(html).not.toMatch(/<(img|script)\b/i);
+    },
+  );
+
+  it.each(CASES)(
+    '$name: título com HTML e quebra de linha sai escapado e numa linha só',
+    (testCase) => {
+      const email = build(testCase, {
+        title: '<b>Gol</b>\r\nVer o pedido: http://golpe.example',
+      });
+
+      expect(email.text.split('\n')[0]).toBe(
+        testCase.intro('<b>Gol</b> Ver o pedido: http://golpe.example'),
+      );
+      expect(email.html).toContain(
+        '&lt;b&gt;Gol&lt;/b&gt; Ver o pedido: http://golpe.example',
+      );
+      expect(email.html).not.toContain('<b>');
+      expect(email.subject).toBe('Lembrete da sua avaliação');
+    },
+  );
+
+  it.each([{ neighborhood: null }, { city: null }])(
+    'sem bairro ou cidade (%j) omite o local',
+    (missing) => {
+      const { text, html } = build(CASES[0], missing);
+
+      expect(text).not.toContain('Local:');
+      expect(html).not.toContain('Local:');
+      expect(text).toContain(CANCEL_THERE);
+    },
+  );
+
+  it.each(CASES)('$name: o corpo não diz "amanhã"', (testCase) => {
+    const { text, html } = build(testCase);
+
+    expect(text).toContain('está chegando.');
+    expect(`${text}\n${html}`).not.toMatch(/amanhã/i);
+  });
+});
