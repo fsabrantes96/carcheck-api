@@ -719,6 +719,7 @@ describe('Contrato OpenAPI (e2e)', () => {
     it.each([
       ['post', '/auth/register'],
       ['post', '/auth/login'],
+      ['post', '/auth/email-verification/confirm'],
       ['get', '/listings'],
       ['post', '/listings'],
       ['get', '/listings/mine'],
@@ -1025,6 +1026,8 @@ describe('Contrato OpenAPI (e2e)', () => {
     );
 
     it.each([
+      ['post', '/auth/email-verification/request'],
+      ['post', '/auth/email-verification/confirm'],
       ['post', '/inspectors/me'],
       ['delete', '/listings/{id}'],
       ['post', '/listings/{id}/pause'],

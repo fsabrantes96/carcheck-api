@@ -17,6 +17,12 @@ export class CurrentUserResponseDto extends UserResponseDto {
   })
   roles: Role[];
 
+  @ApiProperty({
+    description:
+      'Se o e-mail da conta já foi confirmado pelo link, lido do banco a cada requisição. Nenhuma ação depende disso',
+  })
+  emailVerified: boolean;
+
   /** override: sem ele, CurrentUserResponseDto.from herdado devolveria um UserResponseDto sem roles. */
   static override from(user: {
     id: string;
@@ -24,12 +30,14 @@ export class CurrentUserResponseDto extends UserResponseDto {
     email: string;
     roles: Role[];
     createdAt: Date;
+    emailVerifiedAt: Date | null;
   }): CurrentUserResponseDto {
     const dto = new CurrentUserResponseDto();
     dto.id = user.id;
     dto.name = user.name;
     dto.email = user.email;
     dto.roles = [...user.roles];
+    dto.emailVerified = user.emailVerifiedAt !== null;
     dto.createdAt = user.createdAt;
     return dto;
   }

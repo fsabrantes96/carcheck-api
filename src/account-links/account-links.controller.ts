@@ -1,8 +1,109 @@
-import { Controller } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Header,
+  HttpCode,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiConflictResponse,
+  ApiCookieAuth,
+  ApiNoContentResponse,
+  ApiTags,
+  ApiTooManyRequestsResponse,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { CurrentUser } from '../auth/current-user.decorator.js';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import type { JwtPayload } from '../auth/types/jwt-payload.js';
+import { ErrorResponseDto } from '../common/dto/error-response.dto.js';
+import {
+  ApiBodyErrorResponses,
+  ApiCommonErrorResponses,
+  ApiOperationId,
+  throttleDescription,
+  TRANSACTION_CONFLICT_DESCRIPTION,
+  UNAUTHORIZED_OR_DELETED_ACCOUNT_DESCRIPTION,
+} from '../common/swagger/api-responses.js';
+import { AUTH_THROTTLE } from '../common/throttler/throttler.config.js';
 import { AccountLinksService } from './account-links.service.js';
+import { ConfirmEmailVerificationDto } from './dto/confirm-email-verification.dto.js';
 
-/** Rotas dos links da conta. */
+const NO_CONTENT_HEADERS = {
+  'Cache-Control': {
+    description: 'no-store: a resposta não deve ser guardada em cache',
+    schema: { type: 'string' },
+  },
+};
+
+/**
+ * Rotas dos links da conta. Controller próprio, fora do AuthController, mas
+ * sob o mesmo /auth.
+ */
+@ApiTags('auth')
+@ApiCommonErrorResponses()
 @Controller('auth/email-verification')
 export class AccountLinksController {
   constructor(private readonly links: AccountLinksService) {}
+
+  @Post('request')
+  @ApiOperationId('requestEmailVerification')
+  @UseGuards(JwtAuthGuard)
+  @ApiCookieAuth('session')
+  @Throttle(AUTH_THROTTLE)
+  @HttpCode(204)
+  @Header('Cache-Control', 'no-store')
+  @ApiNoContentResponse({
+    description:
+      'Um link novo vai ser enviado ao e-mail da conta, e os anteriores deixam de valer',
+    headers: NO_CONTENT_HEADERS,
+  })
+  @ApiUnauthorizedResponse({
+    type: ErrorResponseDto,
+    description: UNAUTHORIZED_OR_DELETED_ACCOUNT_DESCRIPTION,
+  })
+  @ApiConflictResponse({
+    type: ErrorResponseDto,
+    description: `O e-mail já está confirmado (EMAIL_ALREADY_VERIFIED), ${TRANSACTION_CONFLICT_DESCRIPTION}`,
+  })
+  @ApiTooManyRequestsResponse({
+    type: ErrorResponseDto,
+    description: `${throttleDescription(AUTH_THROTTLE.default.limit)} Há também limites por conta: um link há menos de um minuto (LINK_REQUEST_TOO_SOON) ou links demais em 24 horas (LINK_REQUEST_DAILY_LIMIT)`,
+  })
+  request(@CurrentUser() user: JwtPayload): Promise<void> {
+    return this.links.requestEmailVerification(user.sub);
+  }
+
+  // Pública: quem abre o link pode estar num navegador sem a sessão.
+  @Post('confirm')
+  @ApiOperationId('confirmEmailVerification')
+  @Throttle(AUTH_THROTTLE)
+  @HttpCode(204)
+  @Header('Cache-Control', 'no-store')
+  @ApiNoContentResponse({
+    description:
+      'E-mail confirmado (ou a conta já estava confirmada). Não abre sessão',
+    headers: NO_CONTENT_HEADERS,
+  })
+  @ApiBadRequestResponse({
+    type: ErrorResponseDto,
+    description:
+      'Dados inválidos (lista em errors), corpo malformado ou link que não vale mais (LINK_INVALID)',
+  })
+  @ApiBodyErrorResponses()
+  @ApiConflictResponse({
+    type: ErrorResponseDto,
+    description:
+      '"Conflito ao processar, tente novamente" (conflito de transação no banco; repita a requisição)',
+  })
+  @ApiTooManyRequestsResponse({
+    type: ErrorResponseDto,
+    description: throttleDescription(AUTH_THROTTLE.default.limit),
+  })
+  confirm(@Body() dto: ConfirmEmailVerificationDto): Promise<void> {
+    return this.links.confirmEmailVerification(dto.token);
+  }
 }
