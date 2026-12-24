@@ -448,6 +448,38 @@ describe('Confirmação de e-mail (e2e)', () => {
       await confirm(token).expect(204);
     });
 
+    it('não marca SENT quando outra execução reservou o link durante o envio', async () => {
+      await register();
+      sender.onSend = async () => {
+        await prisma.accountLink.updateMany({
+          data: { attempts: { increment: 1 } },
+        });
+      };
+
+      await run();
+
+      expect(await onlyLink()).toMatchObject({
+        status: 'PENDING',
+        sentAt: null,
+      });
+    });
+
+    it('grava o sentAt do link trocado enquanto o e-mail saía', async () => {
+      await register();
+      sender.onSend = async () => {
+        await prisma.accountLink.updateMany({
+          data: { status: 'SKIPPED', revokedAt: clock.now() },
+        });
+      };
+
+      await run();
+
+      expect(await onlyLink()).toMatchObject({
+        status: 'SKIPPED',
+        sentAt: clock.now(),
+      });
+    });
+
     it('desiste na quinta falha', async () => {
       await register();
       vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);

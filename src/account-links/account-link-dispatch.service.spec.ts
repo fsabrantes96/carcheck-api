@@ -50,6 +50,21 @@ describe('AccountLinkDispatchService com EMAIL_ENABLED=false', () => {
 });
 
 describe('AccountLinkDispatchService com o envio ligado', () => {
+  it('só reserva os tipos de link que sabe enviar', async () => {
+    const { prisma, service } = setup({
+      enabled: true,
+      smtpUrl: 'smtp://nao-usado.invalid',
+      from: 'nao-responda@carcheck.local',
+      webBaseUrl: 'http://web.test',
+    });
+
+    await service.dispatchDue(NOW);
+
+    expect(prisma.$queryRaw.mock.calls[0]?.slice(1)).toContainEqual([
+      'EMAIL_VERIFICATION',
+    ]);
+  });
+
   it('não envia quando a linha deixou de ser desta execução ao gravar o código', async () => {
     const { prisma, sender, service } = setup({
       enabled: true,
