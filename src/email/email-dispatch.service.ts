@@ -9,15 +9,18 @@ import type {
 } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { buildAppointmentEmail } from './appointment-emails.js';
+import {
+  BATCH_SIZE,
+  errorCodeOf,
+  LEASE_MINUTES,
+  minutesAfter,
+  RETRY_DELAYS_MINUTES,
+} from './email-common.js';
 import { EMAIL_SENDER } from './email-sender.js';
 import type { EmailSender } from './email-sender.js';
 
-/** Mensagens reservadas por execução. */
-const BATCH_SIZE = 20;
-/** Por quanto tempo a reserva esconde a mensagem das outras execuções. */
-const LEASE_MINUTES = 5;
-/** Espera depois de cada falha; a falha seguinte à última é definitiva. */
-const RETRY_DELAYS_MINUTES = [1, 5, 15, 60];
+export { errorCodeOf };
+
 /** Um aviso mais velho que isto já não serve. */
 const MAX_AGE_MS = 48 * 60 * 60_000;
 
@@ -62,35 +65,6 @@ interface Claim {
 }
 
 type EnabledConfig = Extract<EmailConfig, { enabled: true }>;
-
-const minutesAfter = (from: Date, minutes: number) =>
-  new Date(from.getTime() + minutes * 60_000);
-
-/**
- * O que se guarda e se registra de um erro de envio: só o código ou, sem um,
- * o nome específico do erro (o genérico "Error" não diz nada). A mensagem
- * original pode trazer o endereço do destinatário.
- */
-export function errorCodeOf(error: unknown): string {
-  if (typeof error === 'object' && error !== null) {
-    const { code, responseCode } = error as {
-      code?: unknown;
-      responseCode?: unknown;
-    };
-    if (typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,39}$/.test(code)) {
-      return code;
-    }
-    if (Number.isInteger(responseCode)) return `SMTP_${String(responseCode)}`;
-    if (
-      error instanceof Error &&
-      error.name !== 'Error' &&
-      /^[A-Za-z0-9]{1,40}$/.test(error.name)
-    ) {
-      return error.name;
-    }
-  }
-  return 'ERRO_DESCONHECIDO';
-}
 
 /**
  * Envia a fila de e-mails. Quem agenda a execução é o EmailDispatchCron. Os

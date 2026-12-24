@@ -5,6 +5,7 @@ import type {
   EmailKind,
 } from '../generated/prisma/client.js';
 import { APP_NAME } from './app-name.js';
+import { escapeHtml } from './email-common.js';
 
 /** Fuso das datas nos e-mails, para todos os destinatários. */
 const EMAIL_TIME_ZONE = 'America/Sao_Paulo';
@@ -256,18 +257,6 @@ const TEMPLATES: Record<EmailKind, Template> = {
 };
 
 const FOOTER = `Você recebeu este e-mail porque tem uma conta no ${APP_NAME}.`;
-
-const HTML_ESCAPES: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&#39;',
-};
-
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char]);
-}
 
 /** Monta o assunto e o corpo, em texto puro e em HTML simples. */
 export function buildAppointmentEmail(
