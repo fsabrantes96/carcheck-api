@@ -235,8 +235,24 @@ describe('Lembrete da avaliação (e2e)', () => {
     const { id, startsAt } = await confirmed();
     before(startsAt, DAY_MS);
 
-    await Promise.all([enqueue(), enqueue()]);
+    let results: Promise<number[]> | undefined;
+    // SHARE deixa ler e segura as gravações: as duas leituras terminam antes
+    // de qualquer uma gravar, e as duas acham o mesmo agendamento.
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`LOCK TABLE "EmailMessage" IN SHARE MODE`;
+      results = Promise.all([enqueue(), enqueue()]);
+      await vi.waitFor(
+        async () => {
+          const [{ waiting }] = await tx.$queryRaw<{ waiting: number }[]>`
+            SELECT count(*)::int AS "waiting" FROM pg_locks
+            WHERE relation = '"EmailMessage"'::regclass AND NOT granted`;
+          expect(waiting).toBe(2);
+        },
+        { timeout: 3000 },
+      );
+    });
 
+    await expect(results).resolves.toEqual([1, 1]);
     expect(await sorted()).toEqual(oneForEach(id));
   });
 

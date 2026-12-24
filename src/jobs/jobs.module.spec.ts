@@ -13,6 +13,8 @@ import {
   APPOINTMENT_REMINDER_CRON,
   AppointmentReminderCron,
 } from '../appointments/appointment-reminder.cron.js';
+import { AppointmentReminderModule } from '../appointments/appointment-reminder.module.js';
+import { AppointmentReminderService } from '../appointments/appointment-reminder.service.js';
 import { ClockModule } from '../common/clock/clock.js';
 import { validateEnv } from '../config/env.validation.js';
 import {
@@ -60,6 +62,7 @@ async function compileWith(
       ClockModule,
       FakePrismaModule,
       AppointmentExpiryModule,
+      AppointmentReminderModule,
       jobsModuleWhenEnabled(),
     ],
   }).compile();
@@ -138,6 +141,9 @@ describe('JobsModule (liga/desliga com JOBS_ENABLED)', () => {
     expect(() =>
       moduleRef!.get(AppointmentReminderCron, { strict: false }),
     ).toThrow();
+    expect(
+      moduleRef.get(AppointmentReminderService, { strict: false }),
+    ).toBeInstanceOf(AppointmentReminderService);
   });
 
   it('com JOBS_ENABLED ausente, o cron é registrado (padrão true)', async () => {
