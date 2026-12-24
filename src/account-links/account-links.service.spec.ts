@@ -307,5 +307,85 @@ describe('AccountLinksService', () => {
       expect(prisma.accountLink.updateMany).not.toHaveBeenCalled();
       expect(prisma.user.update).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ['válido e sem uso', {}],
+      ['revogado', { revokedAt: ago(1) }],
+      ['vencido', { expiresAt: ago(1) }],
+    ])(
+      'com a conta confirmada e o link %s, não grava nada nem dá erro',
+      async (_case, fields) => {
+        link({ ...fields, emailVerifiedAt: ago(HOUR) });
+
+        await expect(confirm()).resolves.toBeUndefined();
+
+        expect(prisma.accountLink.updateMany).not.toHaveBeenCalled();
+        expect(prisma.user.update).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe('dentro da transação', () => {
+    /** Um tx separado do prisma, para ver por onde cada consulta passa. */
+    function withSeparateTx() {
+      const tx = {
+        $queryRaw: vi.fn().mockResolvedValue([]),
+        user: {
+          findUnique: vi.fn().mockResolvedValue({ emailVerifiedAt: null }),
+          update: vi.fn(),
+        },
+        accountLink: {
+          findMany: vi.fn().mockResolvedValue([]),
+          findFirst: vi.fn().mockResolvedValue({
+            usedAt: null,
+            revokedAt: null,
+            expiresAt: new Date(NOW.getTime() + 1),
+            user: { emailVerifiedAt: null },
+          }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          create: vi.fn(),
+        },
+      };
+      prisma.$transaction.mockImplementation(
+        (callback: (client: unknown) => unknown) => callback(tx),
+      );
+      return tx;
+    }
+
+    it('o pedido trava, lê e grava pelo tx', async () => {
+      const tx = withSeparateTx();
+
+      await service.requestEmailVerification('u1');
+
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(tx.user.findUnique).toHaveBeenCalledTimes(1);
+      expect(tx.accountLink.findMany).toHaveBeenCalledTimes(1);
+      expect(tx.accountLink.updateMany).toHaveBeenCalledTimes(2);
+      expect(tx.accountLink.create).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.accountLink.findMany).not.toHaveBeenCalled();
+      expect(prisma.accountLink.updateMany).not.toHaveBeenCalled();
+      expect(prisma.accountLink.create).not.toHaveBeenCalled();
+    });
+
+    it('a confirmação trava, relê e grava pelo tx', async () => {
+      const tx = withSeparateTx();
+      prisma.accountLink.findFirst.mockResolvedValue({
+        id: 'l1',
+        userId: 'u1',
+      });
+
+      await service.confirmEmailVerification('abc');
+
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(tx.accountLink.findFirst).toHaveBeenCalledTimes(1);
+      expect(tx.accountLink.updateMany).toHaveBeenCalledTimes(1);
+      expect(tx.user.update).toHaveBeenCalledTimes(1);
+      expect(prisma.accountLink.findFirst).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      expect(prisma.accountLink.updateMany).not.toHaveBeenCalled();
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
   });
 });

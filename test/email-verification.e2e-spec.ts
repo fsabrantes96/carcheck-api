@@ -467,6 +467,84 @@ describe('Confirmação de e-mail (e2e)', () => {
       });
     });
 
+    it('o código enviado tem os 43 caracteres de 32 bytes em base64url', async () => {
+      await register();
+
+      expect(await sendAndReadToken()).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    });
+
+    it('não tenta de novo antes da hora marcada', async () => {
+      await register();
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      sender.onSend = () => Promise.reject(smtpDown());
+      await run();
+      sender.onSend = undefined;
+      clock.advanceMs(59_999);
+
+      await expect(run()).resolves.toBe(0);
+
+      clock.advanceMs(1);
+      await expect(run()).resolves.toBe(1);
+    });
+
+    it('espera 1, 5, 15 e 60 minutos entre as tentativas', async () => {
+      await register();
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      sender.onSend = () => Promise.reject(smtpDown());
+
+      for (const delay of [1, 5, 15, 60]) {
+        await run();
+
+        expect((await onlyLink()).nextAttemptAt).toEqual(
+          new Date(clock.now().getTime() + delay * 60_000),
+        );
+        clock.advanceMinutes(delay);
+      }
+    });
+
+    it('a reserva soma a tentativa e adia o link em 5 minutos antes de enviar', async () => {
+      await register();
+      const during: { attempts: number; nextAttemptAt: Date }[] = [];
+      sender.onSend = async () => {
+        during.push(await prisma.accountLink.findFirstOrThrow());
+      };
+
+      await run();
+
+      expect(during).toMatchObject([
+        { attempts: 1, nextAttemptAt: after(5 * 60_000) },
+      ]);
+    });
+
+    it('um envio que começa durante outro não pega o link reservado', async () => {
+      await register();
+      const inner: number[] = [];
+      sender.onSend = async () => {
+        sender.onSend = undefined;
+        inner.push(await run());
+      };
+
+      await expect(run()).resolves.toBe(1);
+
+      expect(inner).toEqual([0]);
+      expect(sender.sent).toHaveLength(1);
+    });
+
+    it('envia no máximo 20 links por execução', async () => {
+      const user = await register();
+      await prisma.accountLink.createMany({
+        data: Array.from({ length: 20 }, () => ({
+          kind: 'EMAIL_VERIFICATION' as const,
+          userId: user.id,
+          createdAt: clock.now(),
+          nextAttemptAt: clock.now(),
+        })),
+      });
+
+      await expect(run()).resolves.toBe(20);
+      await expect(run()).resolves.toBe(1);
+    });
+
     async function expectSkipped() {
       await expect(run()).resolves.toBe(0);
 
@@ -514,6 +592,10 @@ describe('Confirmação de e-mail (e2e)', () => {
 
   it('desfaz o cadastro quando a gravação do link falha', async () => {
     vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    // Sobra de uma execução morta antes do finally: o TRUNCATE não a remove.
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "AccountLink" DROP CONSTRAINT IF EXISTS "AccountLink_teste_chk"',
+    );
     await prisma.$executeRawUnsafe(
       'ALTER TABLE "AccountLink" ADD CONSTRAINT "AccountLink_teste_chk" CHECK (false) NOT VALID',
     );
