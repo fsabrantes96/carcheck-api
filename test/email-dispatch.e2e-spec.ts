@@ -278,6 +278,20 @@ describe('Envio de e-mails (e2e)', () => {
       await expectSkipped(id);
     });
 
+    it('quando o destinatário não participa do agendamento', async () => {
+      const outsider = await registerAndLogin(app, 'intruso@x.com', 'Ian');
+      const id = await createRequest();
+      await prisma.emailMessage.updateMany({ data: { userId: outsider.id } });
+
+      await run();
+
+      expect(await messageOf(id)).toMatchObject({
+        status: 'SKIPPED',
+        sentAt: null,
+      });
+      expect(sender.sent).toHaveLength(0);
+    });
+
     it('com exatamente 48 horas ainda envia', async () => {
       await createRequest();
       await prisma.emailMessage.updateMany({
