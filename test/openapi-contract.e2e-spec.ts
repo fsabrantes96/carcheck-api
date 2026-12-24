@@ -123,6 +123,8 @@ const OPERATION_IDS: [string, string, string][] = [
   ['post', '/auth/login', 'login'],
   ['post', '/auth/logout', 'logout'],
   ['get', '/auth/me', 'getCurrentUser'],
+  ['post', '/auth/email-verification/request', 'requestEmailVerification'],
+  ['post', '/auth/email-verification/confirm', 'confirmEmailVerification'],
   ['get', '/inspectors', 'listInspectors'],
   ['post', '/inspectors/me', 'createMyInspectorProfile'],
   ['get', '/inspectors/me', 'getMyInspectorProfile'],
@@ -717,6 +719,7 @@ describe('Contrato OpenAPI (e2e)', () => {
     it.each([
       ['post', '/auth/register'],
       ['post', '/auth/login'],
+      ['post', '/auth/email-verification/confirm'],
       ['get', '/listings'],
       ['post', '/listings'],
       ['get', '/listings/mine'],
@@ -923,6 +926,7 @@ describe('Contrato OpenAPI (e2e)', () => {
         'GET /listings',
         'GET /listings/{id}',
         'GET /photos/{photoId}/{variant}',
+        'POST /auth/email-verification/confirm',
         'POST /auth/login',
         'POST /auth/logout',
         'POST /auth/register',
@@ -1022,6 +1026,8 @@ describe('Contrato OpenAPI (e2e)', () => {
     );
 
     it.each([
+      ['post', '/auth/email-verification/request'],
+      ['post', '/auth/email-verification/confirm'],
       ['post', '/inspectors/me'],
       ['delete', '/listings/{id}'],
       ['post', '/listings/{id}/pause'],
@@ -1041,6 +1047,77 @@ describe('Contrato OpenAPI (e2e)', () => {
         );
       },
     );
+  });
+
+  describe('confirmação de e-mail', () => {
+    const REQUEST = '/auth/email-verification/request';
+    const CONFIRM = '/auth/email-verification/confirm';
+    type WithHeaders = Response & {
+      headers?: Record<string, { description: string }>;
+    };
+
+    it.each([REQUEST, CONFIRM])(
+      'POST %s responde 204 sem corpo, com Cache-Control: no-store',
+      (path) => {
+        const noContent = op('post', path)?.responses['204'] as
+          WithHeaders | undefined;
+
+        expect(noContent).toBeDefined();
+        expect(noContent?.content).toBeUndefined();
+        expect(
+          noContent?.headers?.['Cache-Control']?.description ?? '',
+        ).toContain('no-store');
+      },
+    );
+
+    it.each([REQUEST, CONFIRM])(
+      'POST %s (com transação) cita no 409 o conflito de transação',
+      (path) => {
+        expect(op('post', path)?.responses['409']?.description ?? '').toContain(
+          'Conflito ao processar, tente novamente',
+        );
+      },
+    );
+
+    it('o request não tem corpo e documenta 401, 409 e os dois 429 de domínio', () => {
+      const route = op('post', REQUEST);
+
+      expect(route).toBeDefined();
+      expect(route?.requestBody).toBeUndefined();
+      expect(route?.responses['401']?.description ?? '').toContain(
+        'conta que não existe mais',
+      );
+      expect(route?.responses['409']?.description ?? '').toContain(
+        'já está confirmado',
+      );
+      for (const code of ['LINK_REQUEST_TOO_SOON', 'LINK_REQUEST_DAILY_LIMIT'])
+        expect(route?.responses['429']?.description ?? '').toContain(code);
+    });
+
+    it('o confirm documenta o 400 e o tamanho do código', () => {
+      const route = op('post', CONFIRM);
+
+      expect(route?.responses['400']?.description ?? '').toContain(
+        'LINK_INVALID',
+      );
+      expect(
+        doc.components.schemas.ConfirmEmailVerificationDto?.properties?.token,
+      ).toMatchObject({ type: 'string', minLength: 1, maxLength: 128 });
+    });
+
+    it('só o CurrentUserResponseDto tem emailVerified, obrigatório e boolean', () => {
+      const current = doc.components.schemas.CurrentUserResponseDto;
+
+      expect(current.properties?.emailVerified).toMatchObject({
+        type: 'boolean',
+        description: expect.any(String),
+      });
+      expect(current.required).toContain('emailVerified');
+      expect(current.properties).not.toHaveProperty('emailVerifiedAt');
+      expect(
+        doc.components.schemas.UserResponseDto.properties,
+      ).not.toHaveProperty('emailVerified');
+    });
   });
 
   describe('laudo', () => {

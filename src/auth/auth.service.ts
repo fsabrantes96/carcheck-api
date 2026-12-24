@@ -1,10 +1,13 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
+import { CLOCK } from '../common/clock/clock.js';
+import type { Clock } from '../common/clock/clock.js';
 import { ErrorCode, withCode } from '../common/errors/error-code.js';
 import {
   isPrismaError,
@@ -33,6 +36,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   async register(dto: RegisterDto): Promise<UserResponseDto> {
@@ -45,10 +49,24 @@ export class AuthService {
       );
 
     const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
+    const now = this.clock.now();
     let user;
     try {
+      // Escrita aninhada: a conta e o link de confirmação nascem juntos, ou
+      // nenhum dos dois.
       user = await this.prisma.user.create({
-        data: { name: dto.name, email: dto.email, passwordHash },
+        data: {
+          name: dto.name,
+          email: dto.email,
+          passwordHash,
+          accountLinks: {
+            create: {
+              kind: 'EMAIL_VERIFICATION',
+              createdAt: now,
+              nextAttemptAt: now,
+            },
+          },
+        },
       });
     } catch (error) {
       // Corrida: outra requisição criou o mesmo e-mail depois da checagem.

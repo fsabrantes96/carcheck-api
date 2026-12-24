@@ -2,6 +2,7 @@ import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import type { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { rejectionCode } from '../../test/support/error-code.js';
+import { FakeClock } from '../../test/support/fake-clock.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { AuthService } from './auth.service.js';
@@ -58,6 +59,7 @@ describe('AuthService', () => {
     service = new AuthService(
       prisma as unknown as PrismaService,
       {} as JwtService,
+      new FakeClock(),
     );
   });
 
@@ -89,6 +91,13 @@ describe('AuthService', () => {
           name: dto.name,
           email: dto.email,
           passwordHash: expect.any(String),
+          accountLinks: {
+            create: {
+              kind: 'EMAIL_VERIFICATION',
+              createdAt: new FakeClock().now(),
+              nextAttemptAt: new FakeClock().now(),
+            },
+          },
         },
       });
     });
@@ -171,6 +180,7 @@ describe('AuthService', () => {
       service = new AuthService(
         prisma as unknown as PrismaService,
         jwt as unknown as JwtService,
+        new FakeClock(),
       );
     });
 
@@ -241,6 +251,7 @@ describe('AuthService', () => {
         passwordHash: 'hash-do-usuario',
         roles: ['USER'],
         createdAt,
+        emailVerifiedAt: createdAt,
       });
 
       const result = await service.me('u1');
@@ -250,6 +261,7 @@ describe('AuthService', () => {
         id: 'u1',
         name: 'Maria Silva',
         email: 'maria@x.com',
+        emailVerified: true,
         roles: ['USER'],
         createdAt,
       });
@@ -257,6 +269,22 @@ describe('AuthService', () => {
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { id: 'u1' },
       });
+    });
+
+    it('devolve emailVerified false enquanto o e-mail não foi confirmado', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        name: 'Maria Silva',
+        email: 'maria@x.com',
+        roles: ['USER'],
+        createdAt: new Date(),
+        emailVerifiedAt: null,
+      });
+
+      const result = await service.me('u1');
+
+      expect(result).toHaveProperty('emailVerified', false);
+      expect(result).not.toHaveProperty('emailVerifiedAt');
     });
 
     it('lança 401 "Token inválido ou expirado" quando o usuário do token não existe mais', async () => {

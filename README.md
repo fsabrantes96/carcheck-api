@@ -87,6 +87,7 @@ O front decide pelo `code` (enum `ErrorCode` no `openapi.json`), nunca pela `mes
 prisma/          schema e migrations
 src/
 ├── auth/        cadastro, login, guards e roles
+├── account-links/ links de uso único da conta (confirmação de e-mail)
 ├── inspectors/  perfil de avaliador
 ├── appointments/ agendamento de avaliações (máquina de estados, respostas por perfil)
 ├── email/       fila e envio de e-mails
@@ -110,6 +111,13 @@ src/
 - As rotas autenticadas usam o cookie; o header `Authorization: Bearer` também é aceito, para testes e ferramentas. Com o header presente, só ele vale.
 - Requisições que alteram algo vindas de outro site (`Sec-Fetch-Site`) respondem 403.
 - `COOKIE_SECURE` (padrão `true`): use `false` só em desenvolvimento em http.
+
+## Confirmação de e-mail
+
+- Quem se cadastra recebe um e-mail com um link de uso único (`{WEB_BASE_URL}/confirmar-email#codigo=…`), válido por 24 horas. A tela do front manda o código para `POST /auth/email-verification/confirm`, que é pública, responde 204 e não abre sessão. Um link que não vale mais responde 400 `LINK_INVALID`.
+- `POST /auth/email-verification/request` (exige login) manda um link novo e invalida os anteriores: no máximo 1 por minuto e 5 em 24 horas, contando o do cadastro. Com o e-mail já confirmado, responde 409 `EMAIL_ALREADY_VERIFIED`.
+- `GET /auth/me` traz `emailVerified`. Nenhuma ação é bloqueada para quem não confirmou. As contas criadas antes da confirmação existir ficaram confirmadas.
+- O link sai por um job a cada 10 segundos, com as mesmas variáveis e novas tentativas dos [e-mails](#e-mails). Com `EMAIL_ENABLED=false` ou `JOBS_ENABLED=false`, ele não é enviado.
 
 ## Perfil do avaliador
 
@@ -212,6 +220,7 @@ Os valores do `.env.example` são os do Mailpit. Em produção, use `smtps://` (
 - [x] Avisos por e-mail do resultado do pedido (confirmado ou recusado) e do laudo pronto
 - [x] Avisos por e-mail de pedido aprovado, de cancelamento e de vencimento
 - [x] Lembrete por e-mail 24 horas antes da avaliação confirmada
+- [x] Confirmação de e-mail por link de uso único
 - [x] Contrato de erros (`code` em toda resposta de erro, mensagens em pt-BR, `no-store`)
 - [x] Contrato para o front (operationId explícito, enums nomeados, listagem de avaliadores paginada e detalhe do avaliador, `roles` no `/auth/me`)
 - [x] Horários livres do avaliador (`GET /inspectors/:id/available-slots`, grade fixa de segunda a sábado, das 8h às 18h em Brasília)

@@ -3,6 +3,8 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { AccountLinkDispatchModule } from './account-links/account-link-dispatch.module.js';
+import { AccountLinksModule } from './account-links/account-links.module.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { BusinessRulesModule } from './config/business-rules.js';
@@ -32,6 +34,8 @@ import { ListingsModule } from './listings/listings.module.js';
     ThrottlerModule.forRoot(throttlerOptions),
     PrismaModule,
     AuthModule,
+    AccountLinksModule,
+    AccountLinkDispatchModule,
     InspectorsModule,
     ListingsModule,
     PhotosModule,

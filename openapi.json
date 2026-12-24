@@ -309,6 +309,165 @@
         ]
       }
     },
+    "/auth/email-verification/request": {
+      "post": {
+        "operationId": "requestEmailVerification",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Um link novo vai ser enviado ao e-mail da conta, e os anteriores deixam de valer",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "O e-mail já está confirmado (EMAIL_ALREADY_VERIFIED), ou \"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 5 requisições por minuto por IP. Há também limites por conta: um link há menos de um minuto (LINK_REQUEST_TOO_SOON) ou links demais em 24 horas (LINK_REQUEST_DAILY_LIMIT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/email-verification/confirm": {
+      "post": {
+        "operationId": "confirmEmailVerification",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmEmailVerificationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "E-mail confirmado (ou a conta já estava confirmada). Não abre sessão",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados inválidos (lista em errors), corpo malformado ou link que não vale mais (LINK_INVALID)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "\"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição muito grande (acima de 100kb)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Formato da requisição não suportado: Content-Type diferente de application/json ou application/x-www-form-urlencoded, ou Content-Encoding/charset não suportado. Vem antes da autenticação",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 5 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/inspectors": {
       "get": {
         "operationId": "listInspectors",
@@ -3635,7 +3794,11 @@
           "REPORT_NOT_FOUND",
           "PHOTO_LIMIT_REACHED",
           "INVALID_PHOTO",
-          "PHOTO_NOT_FOUND"
+          "PHOTO_NOT_FOUND",
+          "EMAIL_ALREADY_VERIFIED",
+          "LINK_REQUEST_TOO_SOON",
+          "LINK_REQUEST_DAILY_LIMIT",
+          "LINK_INVALID"
         ],
         "description": "Código do erro, estável e legível por máquina. O cliente decide por ele, não pela mensagem, que é texto para pessoas e pode mudar. A lista pode crescer; trate code desconhecido pelo status HTTP."
       },
@@ -3810,6 +3973,10 @@
             "items": {
               "$ref": "#/components/schemas/Role"
             }
+          },
+          "emailVerified": {
+            "type": "boolean",
+            "description": "Se o e-mail da conta já foi confirmado pelo link, lido do banco a cada requisição. Nenhuma ação depende disso"
           }
         },
         "required": [
@@ -3817,7 +3984,22 @@
           "name",
           "email",
           "createdAt",
-          "roles"
+          "roles",
+          "emailVerified"
+        ]
+      },
+      "ConfirmEmailVerificationDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "O código que veio no link do e-mail, depois de #codigo="
+          }
+        },
+        "required": [
+          "token"
         ]
       },
       "BrazilianState": {

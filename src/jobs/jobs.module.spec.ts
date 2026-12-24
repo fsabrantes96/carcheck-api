@@ -4,6 +4,10 @@ import { CronExpression, SchedulerRegistry } from '@nestjs/schedule';
 import { Test } from '@nestjs/testing';
 import type { TestingModule } from '@nestjs/testing';
 import {
+  ACCOUNT_LINK_DISPATCH_CRON,
+  AccountLinkDispatchCron,
+} from '../account-links/account-link-dispatch.cron.js';
+import {
   AppointmentExpiryCron,
   APPOINTMENT_EXPIRY_CRON,
 } from '../appointments/appointment-expiry.cron.js';
@@ -146,6 +150,25 @@ describe('JobsModule (liga/desliga com JOBS_ENABLED)', () => {
     expect(
       moduleRef.get(AppointmentReminderService, { strict: false }),
     ).toBeInstanceOf(AppointmentReminderService);
+  });
+
+  it('com JOBS_ENABLED=true, registra o cron dos links da conta a cada 10 segundos', async () => {
+    moduleRef = await compileWith('true');
+    await moduleRef.init();
+
+    const registry = moduleRef.get(SchedulerRegistry, { strict: false });
+    expect(registry.doesExist('cron', ACCOUNT_LINK_DISPATCH_CRON)).toBe(true);
+    expect(
+      registry.getCronJob(ACCOUNT_LINK_DISPATCH_CRON).cronTime.source,
+    ).toBe(CronExpression.EVERY_10_SECONDS);
+  });
+
+  it('com JOBS_ENABLED=false, a classe do cron dos links não existe', async () => {
+    moduleRef = await compileWith('false');
+
+    expect(() =>
+      moduleRef!.get(AccountLinkDispatchCron, { strict: false }),
+    ).toThrow();
   });
 
   it('com JOBS_ENABLED ausente, o cron é registrado (padrão true)', async () => {
