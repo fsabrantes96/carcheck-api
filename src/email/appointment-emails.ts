@@ -236,6 +236,10 @@ const TEMPLATES: Record<EmailKind, Template> = {
       };
     },
   },
+  APPOINTMENT_REMINDER: {
+    subject: '',
+    body: () => ({ intro: '', details: [], linkLabel: '', path: '' }),
+  },
 };
 
 const FOOTER = `Você recebeu este e-mail porque tem uma conta no ${APP_NAME}.`;

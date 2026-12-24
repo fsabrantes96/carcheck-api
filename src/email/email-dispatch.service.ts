@@ -47,6 +47,7 @@ const STILL_VALID: Record<EmailKind, Validity> = {
   REQUEST_APPROVED: awaitingAnswer('REQUESTED'),
   APPOINTMENT_CANCELLED: ({ status }) => status === 'CANCELLED',
   APPOINTMENT_EXPIRED: ({ status }) => status === 'EXPIRED',
+  APPOINTMENT_REMINDER: () => false,
 };
 
 /** A mensagem reservada por esta execução. */
