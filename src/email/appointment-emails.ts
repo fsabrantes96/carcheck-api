@@ -236,9 +236,22 @@ const TEMPLATES: Record<EmailKind, Template> = {
       };
     },
   },
+  // Sem "amanhã": o lembrete atrasado pode sair no próprio dia.
   APPOINTMENT_REMINDER: {
-    subject: '',
-    body: () => ({ intro: '', details: [], linkLabel: '', path: '' }),
+    subject: 'Lembrete da sua avaliação',
+    body: (data, title) => ({
+      intro:
+        data.recipient === 'SELLER'
+          ? `A avaliação do seu anúncio "${title}" está chegando.`
+          : `A avaliação do carro "${title}" está chegando.`,
+      details: [dateLine(data), ...placeLines(data)],
+      note:
+        data.recipient === 'INSPECTOR'
+          ? 'Se não puder atender, cancele em Meus agendamentos para avisar os outros participantes.'
+          : 'O endereço completo está em Meus agendamentos. Se não puder ir, cancele por lá para avisar os outros participantes.',
+      linkLabel: 'Ver o agendamento',
+      path: listPath(VIEW_OF[data.recipient]),
+    }),
   },
 };
 

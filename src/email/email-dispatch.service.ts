@@ -36,18 +36,21 @@ const awaitingAnswer =
   ({ status, expiresAt }, now) =>
     status === pending && expiresAt !== null && !isDue(status, expiresAt, now);
 
+/** Avaliação confirmada que ainda não começou. */
+const upcoming: Validity = ({ status, startsAt }, now) =>
+  status === 'ACCEPTED' && startsAt > now;
+
 /** Quando o aviso ainda vale; um kind novo não compila sem a regra dele. */
 const STILL_VALID: Record<EmailKind, Validity> = {
   SELLER_REQUEST_PENDING: awaitingAnswer('AWAITING_SELLER'),
   INSPECTOR_REQUEST_PENDING: awaitingAnswer('REQUESTED'),
-  APPOINTMENT_CONFIRMED: ({ status, startsAt }, now) =>
-    status === 'ACCEPTED' && startsAt > now,
+  APPOINTMENT_CONFIRMED: upcoming,
   APPOINTMENT_DECLINED: ({ status }) => status === 'DECLINED',
   REPORT_READY: ({ status }) => status === 'COMPLETED',
   REQUEST_APPROVED: awaitingAnswer('REQUESTED'),
   APPOINTMENT_CANCELLED: ({ status }) => status === 'CANCELLED',
   APPOINTMENT_EXPIRED: ({ status }) => status === 'EXPIRED',
-  APPOINTMENT_REMINDER: () => false,
+  APPOINTMENT_REMINDER: upcoming,
 };
 
 /** A mensagem reservada por esta execução. */
