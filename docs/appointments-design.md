@@ -249,6 +249,15 @@ Um 409 não grava aviso, e uma falha na fila desfaz a mudança de estado. Um avi
 
 A regra dos destinatários é a função pura `endedNoticeRecipients` (`src/appointments/appointment-ended-recipients.ts`). Por ela, o avaliador com um pedido em `REQUESTED` não é avisado quando o pedido é cancelado. O `cancel` passou a gravar numa transação, sem o lock do perfil (`CANCELLED` fica fora da exclusion constraint). Na transição do anúncio e no vencimento, o `updateManyAndReturn` devolve só as linhas que aquela gravação mudou, sem leitura anterior, então duas instâncias não avisam duas vezes, e os avisos entram num `createMany` só. A limpeza dos `AWAITING_PAYMENT` dentro do aceite não avisa.
 
+**Lembrete da avaliação (PR #68):** é o único aviso que não nasce de uma ação, e sim do relógio (o job está na seção 4).
+
+- **Quem recebe:** o comprador, o vendedor e o avaliador.
+- **Quando entra na fila:** o agendamento está `ACCEPTED`, o `startsAt` está no futuro e a no máximo 24 horas (`REMINDER_LEAD_HOURS`), a confirmação (`acceptedAt`) veio pelo menos 24 horas antes do `startsAt` (exatamente 24 horas conta) e ele ainda não tem lembrete.
+- **Quando não entra:** confirmado com menos de 24 horas de antecedência, em qualquer outro estado ou com o horário já chegado.
+- **Quando é descartado no envio:** o agendamento deixou de estar `ACCEPTED` ou o `startsAt` chegou (a mesma regra do aviso de confirmação), ou a mensagem tem mais de 48 horas.
+
+O texto não diz "amanhã", porque um lembrete atrasado pode sair no próprio dia, e segue a privacidade dos outros avisos.
+
 ## 4. Expiração
 
 Horários vêm de um relógio injetável (`CLOCK`), nunca do `now()` do banco.
@@ -281,6 +290,13 @@ Horários vêm de um relógio injetável (`CLOCK`), nunca do `now()` do banco.
 - **Erros:** capturados e registrados com o `Logger` do Nest; a aplicação não cai e o job tenta de novo no minuto seguinte. A contagem só vai para o log quando é maior que zero.
 - **Liga/desliga:** `JOBS_ENABLED` (boolean `true`/`false`, padrão `true`, validada no `validateEnv`). O `JobsModule` (`src/jobs/jobs.module.ts`, com o `ScheduleModule` e as classes com `@Cron`) entra pelo `ConditionalModule.registerWhen`, que espera o `ConfigModule` carregar e validar o `.env` e lê a variável com a mesma função do `validateEnv` (`isJobsEnabled`). Com `false`, nem o agendador nem o cron entram na aplicação; o `AppointmentExpiryService` continua disponível (`AppointmentExpiryModule`). Os e2e rodam com `false` e chamam `expireDue` direto com o `FakeClock`.
 - **Limitação: várias instâncias.** A flag vale só para a própria instância: com várias instâncias da API, cada uma roda o job a cada minuto. É seguro por causa da gravação condicional e idempotente (no máximo, gravações que encontram 0 linhas, sem aviso repetido), mas gasta consultas repetidas. Se isso pesar, eleger uma instância (ex.: `pg_try_advisory_lock`) ou ligar `JOBS_ENABLED` só em uma.
+
+### Job do lembrete (PR #68)
+
+- **Serviço e cron:** `AppointmentReminderService.enqueueDue(agora)` (`src/appointments/appointment-reminder.service.ts`) põe os lembretes na fila e devolve quantos agendamentos passaram no filtro. `AppointmentReminderCron` o chama a cada minuto com a hora do `CLOCK` (nome `appointments.remind-upcoming`), sem sobrepor execuções na mesma instância, e registra o erro sem derrubar a aplicação. O envio continua com o `EmailDispatchService`.
+- **Consulta:** `ACCEPTED`, `startsAt` maior que `agora` e menor ou igual a `agora + 24h`, sem `EmailMessage` do tipo `APPOINTMENT_REMINDER`. A antecedência da confirmação (`acceptedAt <= startsAt - 24h`) é filtrada no código, porque o Prisma não faz conta entre colunas. Os três avisos de cada agendamento entram num `createMany` só, sem transação nem lock: um cancelamento no meio deixa o lembrete na fila, e o envio o descarta.
+- **API parada:** o lembrete atrasado sai na volta, enquanto a avaliação não começou.
+- **Várias instâncias:** o índice único e o `skipDuplicates` impedem a duplicata; duas instâncias podem contar o mesmo agendamento no log.
 
 ## 5. Rotas e contrato
 
