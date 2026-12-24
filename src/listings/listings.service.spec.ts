@@ -88,7 +88,9 @@ type PrismaMock = {
   appointment: {
     findFirst: ReturnType<typeof vi.fn>;
     updateMany: ReturnType<typeof vi.fn>;
+    updateManyAndReturn: ReturnType<typeof vi.fn>;
   };
+  emailMessage: { createMany: ReturnType<typeof vi.fn> };
   listingPhoto: {
     findMany: ReturnType<typeof vi.fn>;
     deleteMany: ReturnType<typeof vi.fn>;
@@ -134,7 +136,9 @@ describe('ListingsService', () => {
       appointment: {
         findFirst: vi.fn().mockResolvedValue(null),
         updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        updateManyAndReturn: vi.fn().mockResolvedValue([]),
       },
+      emailMessage: { createMany: vi.fn().mockResolvedValue({ count: 0 }) },
       listingPhoto: {
         findMany: vi.fn().mockResolvedValue([]),
         deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -877,7 +881,7 @@ describe('ListingsService', () => {
       async (_name, run) => {
         await run(service);
 
-        expect(prisma.appointment.updateMany).toHaveBeenCalledWith({
+        expect(prisma.appointment.updateManyAndReturn).toHaveBeenCalledWith({
           where: {
             listingId: 'l1',
             status: {
@@ -890,7 +894,93 @@ describe('ListingsService', () => {
             },
           },
           data: { status: 'CANCELLED', endedBy: 'SELLER', endedAt: NOW },
+          select: {
+            id: true,
+            buyerId: true,
+            sellerId: true,
+            inspectorUserId: true,
+            sellerAcceptedAt: true,
+            acceptedAt: true,
+          },
         });
+      },
+    );
+
+    const cancelled = (
+      id: string,
+      overrides: Record<string, unknown> = {},
+    ) => ({
+      id,
+      buyerId: `buyer-${id}`,
+      sellerId: 'u1',
+      inspectorUserId: 'inspector',
+      sellerAcceptedAt: null,
+      acceptedAt: null,
+      ...overrides,
+    });
+
+    const notice = (appointmentId: string, userId: string) => ({
+      kind: 'APPOINTMENT_CANCELLED',
+      userId,
+      appointmentId,
+      createdAt: NOW,
+      nextAttemptAt: NOW,
+    });
+
+    const queuedRows = () =>
+      prisma.emailMessage.createMany.mock.calls.flatMap(
+        ([args]) => (args as { data: unknown[] }).data,
+      );
+
+    it.each(leaving)(
+      '%s avisa o comprador de cada agendamento cancelado e o avaliador dos que ele tinha aceito, depois do cancelamento',
+      async (_name, run) => {
+        prisma.appointment.updateManyAndReturn.mockResolvedValue([
+          cancelled('a1'),
+          cancelled('a2', { sellerAcceptedAt: NOW }),
+          cancelled('a3', { sellerAcceptedAt: NOW, acceptedAt: NOW }),
+        ]);
+
+        await run(service);
+
+        expect(queuedRows()).toEqual([
+          notice('a1', 'buyer-a1'),
+          notice('a2', 'buyer-a2'),
+          notice('a3', 'buyer-a3'),
+          notice('a3', 'inspector'),
+        ]);
+        expect(
+          prisma.appointment.updateManyAndReturn.mock.invocationCallOrder[0],
+        ).toBeLessThan(
+          prisma.emailMessage.createMany.mock.invocationCallOrder[0],
+        );
+      },
+    );
+
+    it.each(leaving)(
+      '%s que perde a corrida (409) não grava aviso',
+      async (_name, run) => {
+        prisma.listing.updateMany.mockResolvedValue({ count: 0 });
+        prisma.appointment.updateManyAndReturn.mockResolvedValue([
+          cancelled('a1'),
+        ]);
+
+        await expect(run(service)).rejects.toThrow(ConflictException);
+
+        expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(leaving)(
+      '%s: se a gravação da fila falhar, rejeita com o erro',
+      async (_name, run) => {
+        prisma.appointment.updateManyAndReturn.mockResolvedValue([
+          cancelled('a1'),
+        ]);
+        const failure = new Error('fila fora do ar');
+        prisma.emailMessage.createMany.mockRejectedValue(failure);
+
+        await expect(run(service)).rejects.toBe(failure);
       },
     );
 
@@ -905,8 +995,9 @@ describe('ListingsService', () => {
         expect(listingUpdate).toBeLessThan(
           prisma.appointment.findFirst.mock.invocationCallOrder[0],
         );
+        expect(prisma.appointment.updateManyAndReturn).toHaveBeenCalledTimes(1);
         expect(listingUpdate).toBeLessThan(
-          prisma.appointment.updateMany.mock.invocationCallOrder[0],
+          prisma.appointment.updateManyAndReturn.mock.invocationCallOrder[0],
         );
       },
     );
@@ -926,7 +1017,7 @@ describe('ListingsService', () => {
           where: { listingId: 'l1', status: 'PAID' },
           select: { id: true },
         });
-        expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
+        expect(prisma.appointment.updateManyAndReturn).not.toHaveBeenCalled();
       },
     );
 
@@ -954,7 +1045,7 @@ describe('ListingsService', () => {
       await service.activate('l1', 'u1');
 
       expect(prisma.appointment.findFirst).not.toHaveBeenCalled();
-      expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
+      expect(prisma.appointment.updateManyAndReturn).not.toHaveBeenCalled();
     });
 
     it('não mexe em agendamentos quando a transição é inválida (409 antes da transação)', async () => {
@@ -970,7 +1061,7 @@ describe('ListingsService', () => {
         'Ação não permitida no status atual do anúncio',
       );
       expect(prisma.$transaction).not.toHaveBeenCalled();
-      expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
+      expect(prisma.appointment.updateManyAndReturn).not.toHaveBeenCalled();
     });
   });
 

@@ -70,6 +70,7 @@ function loadedAppointment(overrides: Record<string, unknown> = {}) {
     platformFeeBps: 1000,
     platformFeeCents: 1500,
     inspectorPayoutCents: 13500,
+    sellerAcceptedAt: null,
     acceptedAt: null,
     confirmedAt: null,
     endedAt: null,
@@ -127,6 +128,7 @@ type PrismaMock = {
     findMany: ReturnType<typeof vi.fn>;
     count: ReturnType<typeof vi.fn>;
     updateMany: ReturnType<typeof vi.fn>;
+    updateManyAndReturn: ReturnType<typeof vi.fn>;
   };
   emailMessage: { createMany: ReturnType<typeof vi.fn> };
 };
@@ -149,6 +151,7 @@ function setupPrisma(): PrismaMock {
       findMany: vi.fn().mockResolvedValue([]),
       count: vi.fn().mockResolvedValue(0),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      updateManyAndReturn: vi.fn().mockResolvedValue([]),
     },
     emailMessage: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
   };
@@ -879,6 +882,52 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
     );
   });
 
+  /** O que se lê de cada agendamento encerrado, para decidir quem avisar. */
+  const ENDED_SELECT = {
+    id: true,
+    buyerId: true,
+    sellerId: true,
+    inspectorUserId: true,
+    sellerAcceptedAt: true,
+    acceptedAt: true,
+  };
+
+  /** A linha que o updateManyAndReturn devolve. */
+  const endedRow = (overrides: Record<string, unknown> = {}) => ({
+    id: 'a1',
+    buyerId: 'buyer',
+    sellerId: 'seller',
+    inspectorUserId: 'inspector',
+    sellerAcceptedAt: null,
+    acceptedAt: null,
+    ...overrides,
+  });
+
+  /**
+   * Cliente de transação separado do PrismaService; `committed` só fica true
+   * quando o callback termina sem lançar.
+   */
+  function expiryTransaction() {
+    const tx = setupPrisma();
+    let done = false;
+    prisma.$transaction.mockImplementation(
+      async (fn: (client: PrismaMock) => Promise<unknown>) => {
+        const result = await fn(tx);
+        done = true;
+        return result;
+      },
+    );
+    return { tx, committed: () => done };
+  }
+
+  /** [kind, destinatário] de tudo o que foi posto na fila por este cliente. */
+  const queued = (client: PrismaMock) =>
+    client.emailMessage.createMany.mock.calls.flatMap(([args]) =>
+      (args as { data: { kind: string; userId: string }[] }).data.map(
+        ({ kind, userId }) => [kind, userId],
+      ),
+    );
+
   const call = {
     accept: (s: AppointmentsService, user: string) => s.accept('a1', user),
     decline: (s: AppointmentsService, user: string) => s.decline('a1', user),
@@ -1012,17 +1061,20 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
     );
 
     it.each(valid)(
-      '%s com prazo vencido: grava EXPIRED fora de transação e responde 409',
+      '%s com prazo vencido: grava EXPIRED numa transação própria, confirmada antes do 409',
       async (action, user, status) => {
         prisma.appointment.findUnique.mockResolvedValue(snapshot(status));
         clock.set('2030-01-02T12:00:00.000Z'); // exatamente no prazo: já venceu
+        const { tx, committed } = expiryTransaction();
 
         const promise = call[action](service, user);
 
         await expect(promise).rejects.toBeInstanceOf(ConflictException);
         await expect(promise).rejects.toThrow('O prazo para esta ação expirou');
-        expect(prisma.appointment.updateMany).toHaveBeenCalledTimes(1);
-        expect(prisma.appointment.updateMany).toHaveBeenCalledWith({
+        expect(committed()).toBe(true);
+        expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+        expect(tx.appointment.updateManyAndReturn).toHaveBeenCalledTimes(1);
+        expect(tx.appointment.updateManyAndReturn).toHaveBeenCalledWith({
           where: {
             id: 'a1',
             status,
@@ -1033,8 +1085,10 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
             endedBy: 'SYSTEM',
             endedAt: new Date('2030-01-02T12:00:00.000Z'),
           },
+          select: ENDED_SELECT,
         });
-        expect(prisma.$transaction).not.toHaveBeenCalled();
+        expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
+        expect(prisma.appointment.updateManyAndReturn).not.toHaveBeenCalled();
       },
     );
 
@@ -1253,17 +1307,15 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
       expect(prisma.$queryRaw).not.toHaveBeenCalled();
     });
 
-    it.each([['cancel', 'buyer', 'REQUESTED']] as const)(
-      '%s não abre transação (uma gravação só)',
-      async (action, user, status) => {
-        prisma.appointment.findUnique.mockResolvedValue(snapshot(status));
+    it('cancel grava numa transação só, sem travar o perfil do avaliador', async () => {
+      prisma.appointment.findUnique.mockResolvedValue(snapshot('REQUESTED'));
 
-        await call[action](service, user);
+      await service.cancel('a1', 'buyer');
 
-        expect(prisma.$transaction).not.toHaveBeenCalled();
-        expect(prisma.appointment.updateMany).toHaveBeenCalledTimes(1);
-      },
-    );
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      expect(prisma.appointment.updateMany).toHaveBeenCalledTimes(1);
+    });
 
     it.each([
       ['buyer', 'BUYER'],
@@ -1549,9 +1601,10 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
     );
 
     it.each(ACTIONS)(
-      '%s com o prazo do vendedor vencido: grava EXPIRED fora de transação e responde 409 APPOINTMENT_EXPIRED',
+      '%s com o prazo do vendedor vencido: grava EXPIRED numa transação própria, confirmada antes do 409 APPOINTMENT_EXPIRED',
       async (action) => {
         clock.set('2030-01-02T12:00:00.000Z'); // exatamente no prazo: já venceu
+        const { tx, committed } = expiryTransaction();
 
         expect(
           outcomeOf(await attempt(() => sellerCall[action](service, 'seller'))),
@@ -1563,7 +1616,8 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
             message: 'O prazo para esta ação expirou',
           },
         });
-        expect(lastWrite()).toEqual({
+        expect(committed()).toBe(true);
+        expect(tx.appointment.updateManyAndReturn).toHaveBeenCalledWith({
           where: {
             id: 'a1',
             status: 'AWAITING_SELLER',
@@ -1574,7 +1628,9 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
             endedBy: 'SYSTEM',
             endedAt: new Date('2030-01-02T12:00:00.000Z'),
           },
+          select: ENDED_SELECT,
         });
+        expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
       },
     );
 
@@ -1738,15 +1794,202 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
         tx.emailMessage.createMany.mock.invocationCallOrder[0],
       );
     });
+  });
 
-    it('cancel não grava aviso', async () => {
+  describe('avisos de aprovação, cancelamento e vencimento (fila)', () => {
+    const APPROVED = new Date(NOW);
+
+    it('a aprovação grava também o aviso ao comprador, na mesma transação, depois do estado', async () => {
       prisma.appointment.findUnique.mockResolvedValue(
-        snapshot('ACCEPTED', { expiresAt: null }),
+        snapshot('AWAITING_SELLER'),
       );
+      const { tx } = expiryTransaction();
+
+      await service.acceptAsSeller('a1', 'seller');
+
+      expect(queued(tx)).toEqual([
+        ['INSPECTOR_REQUEST_PENDING', 'inspector'],
+        ['REQUEST_APPROVED', 'buyer'],
+      ]);
+      expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+      expect(
+        tx.appointment.updateMany.mock.invocationCallOrder[0],
+      ).toBeLessThan(tx.emailMessage.createMany.mock.invocationCallOrder[0]);
+      expect(tx.emailMessage.createMany).toHaveBeenLastCalledWith({
+        data: [
+          {
+            kind: 'REQUEST_APPROVED',
+            userId: 'buyer',
+            appointmentId: 'a1',
+            createdAt: new Date(NOW),
+            nextAttemptAt: new Date(NOW),
+          },
+        ],
+        skipDuplicates: true,
+      });
+    });
+
+    /** Arranja um cancelamento; o que o cancel lê depois de gravar vem do tx. */
+    function arrangeCancel(
+      status: string,
+      stamps: { sellerAcceptedAt: Date | null; acceptedAt: Date | null },
+    ) {
+      prisma.appointment.findUnique.mockResolvedValue(
+        snapshot(status, status === 'ACCEPTED' ? { expiresAt: null } : {}),
+      );
+      const { tx } = expiryTransaction();
+      tx.appointment.findUniqueOrThrow.mockResolvedValue(stamps);
+      return tx;
+    }
+
+    it.each([
+      [
+        'buyer',
+        [
+          ['APPOINTMENT_CANCELLED', 'seller'],
+          ['APPOINTMENT_CANCELLED', 'inspector'],
+        ],
+      ],
+      [
+        'seller',
+        [
+          ['APPOINTMENT_CANCELLED', 'buyer'],
+          ['APPOINTMENT_CANCELLED', 'inspector'],
+        ],
+      ],
+      [
+        'inspector',
+        [
+          ['APPOINTMENT_CANCELLED', 'buyer'],
+          ['APPOINTMENT_CANCELLED', 'seller'],
+        ],
+      ],
+    ])(
+      'cancel de um confirmado por %s avisa os outros dois, na mesma transação, depois do estado',
+      async (user, expected) => {
+        const tx = arrangeCancel('ACCEPTED', {
+          sellerAcceptedAt: APPROVED,
+          acceptedAt: APPROVED,
+        });
+
+        await service.cancel('a1', user);
+
+        expect(queued(tx)).toEqual(expected);
+        expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+        expect(
+          tx.appointment.updateMany.mock.invocationCallOrder[0],
+        ).toBeLessThan(tx.emailMessage.createMany.mock.invocationCallOrder[0]);
+      },
+    );
+
+    it('o aviso do cancel leva a hora do CLOCK', async () => {
+      const tx = arrangeCancel('REQUESTED', {
+        sellerAcceptedAt: APPROVED,
+        acceptedAt: null,
+      });
 
       await service.cancel('a1', 'buyer');
 
+      expect(tx.emailMessage.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            kind: 'APPOINTMENT_CANCELLED',
+            userId: 'seller',
+            appointmentId: 'a1',
+            createdAt: new Date(NOW),
+            nextAttemptAt: new Date(NOW),
+          },
+        ],
+        skipDuplicates: true,
+      });
+    });
+
+    it('cancel do comprador antes da aprovação não avisa ninguém', async () => {
+      const tx = arrangeCancel('AWAITING_SELLER', {
+        sellerAcceptedAt: null,
+        acceptedAt: null,
+      });
+
+      await service.cancel('a1', 'buyer');
+
+      expect(tx.appointment.updateMany).toHaveBeenCalledTimes(1);
+      expect(queued(tx)).toEqual([]);
+    });
+
+    it('cancel que perde a corrida (409) não grava aviso', async () => {
+      prisma.appointment.findUnique.mockResolvedValue(snapshot('REQUESTED'));
+      prisma.appointment.findUniqueOrThrow.mockResolvedValue({
+        sellerAcceptedAt: APPROVED,
+        acceptedAt: null,
+      });
+      prisma.appointment.updateMany.mockResolvedValue({ count: 0 });
+
+      expect(await rejectionCode(service.cancel('a1', 'buyer'))).toBe(
+        'STATE_CHANGED',
+      );
+
       expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+    });
+
+    it('cancel: se a gravação da fila falhar, rejeita com o erro', async () => {
+      arrangeCancel('REQUESTED', {
+        sellerAcceptedAt: APPROVED,
+        acceptedAt: null,
+      }).emailMessage.createMany.mockRejectedValue(new Error('fila fora'));
+
+      await expect(service.cancel('a1', 'buyer')).rejects.toThrow('fila fora');
+    });
+
+    it.each([
+      ['AWAITING_SELLER', null, [['APPOINTMENT_EXPIRED', 'buyer']]],
+      [
+        'REQUESTED',
+        APPROVED,
+        [
+          ['APPOINTMENT_EXPIRED', 'buyer'],
+          ['APPOINTMENT_EXPIRED', 'seller'],
+        ],
+      ],
+    ])(
+      'ação num %s vencido grava os avisos na transação do EXPIRED',
+      async (status, sellerAcceptedAt, expected) => {
+        prisma.appointment.findUnique.mockResolvedValue(snapshot(status));
+        clock.set('2030-01-02T12:00:00.000Z');
+        const { tx, committed } = expiryTransaction();
+        tx.appointment.updateManyAndReturn.mockResolvedValue([
+          endedRow({ sellerAcceptedAt }),
+        ]);
+
+        expect(await rejectionCode(service.cancel('a1', 'buyer'))).toBe(
+          'APPOINTMENT_EXPIRED',
+        );
+
+        expect(committed()).toBe(true);
+        expect(queued(tx)).toEqual(expected);
+        expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it('ação num vencido que outra instância já expirou (nenhuma linha) não avisa', async () => {
+      prisma.appointment.findUnique.mockResolvedValue(snapshot('REQUESTED'));
+      clock.set('2030-01-02T12:00:00.000Z');
+
+      expect(await rejectionCode(service.cancel('a1', 'buyer'))).toBe(
+        'APPOINTMENT_EXPIRED',
+      );
+
+      expect(prisma.appointment.updateManyAndReturn).toHaveBeenCalledTimes(1);
+      expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+    });
+
+    it('ação num vencido: se a gravação da fila falhar, sobe o erro e não o 409', async () => {
+      prisma.appointment.findUnique.mockResolvedValue(snapshot('REQUESTED'));
+      clock.set('2030-01-02T12:00:00.000Z');
+      prisma.appointment.updateManyAndReturn.mockResolvedValue([endedRow()]);
+      const failure = new Error('fila fora do ar');
+      prisma.emailMessage.createMany.mockRejectedValue(failure);
+
+      await expect(service.cancel('a1', 'buyer')).rejects.toBe(failure);
     });
   });
 
