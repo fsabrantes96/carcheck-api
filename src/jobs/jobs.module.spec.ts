@@ -25,8 +25,9 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { jobsModuleWhenEnabled } from './jobs.module.js';
 
 /**
- * PrismaService falso e global: o teste não abre conexão com o banco. Se o
- * cron real disparar durante o teste (virada do minuto), expira 0.
+ * PrismaService falso e global: o teste não abre conexão com o banco. Se os
+ * crons reais dispararem durante o teste (virada do minuto), não há nada a
+ * expirar nem a lembrar.
  */
 @Global()
 @Module({
@@ -34,7 +35,8 @@ import { jobsModuleWhenEnabled } from './jobs.module.js';
     {
       provide: PrismaService,
       useValue: {
-        appointment: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        $transaction: vi.fn().mockResolvedValue(0),
+        appointment: { findMany: vi.fn().mockResolvedValue([]) },
       },
     },
   ],
