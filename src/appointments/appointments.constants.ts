@@ -47,6 +47,13 @@ export const SELLER_RESPONSE_WINDOW_MINUTES = 24 * 60;
 export const INSPECTOR_RESPONSE_WINDOW_MINUTES = 24 * 60;
 export const PAYMENT_WINDOW_MINUTES = 30;
 
+/**
+ * Antecedência do lembrete por e-mail de uma avaliação confirmada: entra na
+ * fila quando falta este tempo para o horário, e só se ela foi confirmada com
+ * pelo menos este tempo de antecedência.
+ */
+export const REMINDER_LEAD_HOURS = 24;
+
 /*
  * Ocupam o horário do avaliador: ACCEPTED, AWAITING_PAYMENT e PAID (mesmos da
  * exclusion constraint), divididos abaixo em sem prazo e com prazo.

@@ -14,6 +14,7 @@ import { ClockModule } from './common/clock/clock.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { throttlerOptions } from './common/throttler/throttler.config.js';
 import { AppointmentExpiryModule } from './appointments/appointment-expiry.module.js';
+import { AppointmentReminderModule } from './appointments/appointment-reminder.module.js';
 import { AppointmentsModule } from './appointments/appointments.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { EmailModule } from './email/email.module.js';
@@ -36,6 +37,7 @@ import { ListingsModule } from './listings/listings.module.js';
     PhotosModule,
     AppointmentsModule,
     AppointmentExpiryModule,
+    AppointmentReminderModule,
     EmailModule,
     // Depois do ConfigModule: só entra com JOBS_ENABLED=true (padrão).
     jobsModuleWhenEnabled(),

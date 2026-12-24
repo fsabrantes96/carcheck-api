@@ -3,14 +3,25 @@ import { ConditionalModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AppointmentExpiryCron } from '../appointments/appointment-expiry.cron.js';
 import { AppointmentExpiryModule } from '../appointments/appointment-expiry.module.js';
+import { AppointmentReminderCron } from '../appointments/appointment-reminder.cron.js';
+import { AppointmentReminderModule } from '../appointments/appointment-reminder.module.js';
 import { isJobsEnabled } from '../config/env.validation.js';
 import { EmailDispatchCron } from '../email/email-dispatch.cron.js';
 import { EmailModule } from '../email/email.module.js';
 
 /** Agendador (ScheduleModule) e as classes com @Cron. */
 @Module({
-  imports: [ScheduleModule.forRoot(), AppointmentExpiryModule, EmailModule],
-  providers: [AppointmentExpiryCron, EmailDispatchCron],
+  imports: [
+    ScheduleModule.forRoot(),
+    AppointmentExpiryModule,
+    AppointmentReminderModule,
+    EmailModule,
+  ],
+  providers: [
+    AppointmentExpiryCron,
+    AppointmentReminderCron,
+    EmailDispatchCron,
+  ],
 })
 export class JobsModule {}
 
