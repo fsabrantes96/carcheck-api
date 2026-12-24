@@ -29,6 +29,24 @@ interface Claim {
 
 type EnabledConfig = Extract<EmailConfig, { enabled: true }>;
 
+/** O que muda de um tipo de link para outro. */
+interface KindRules {
+  build: typeof buildEmailVerificationEmail;
+  /** Falso quando o link já não serve para aquela conta. */
+  stillValid: (user: { emailVerifiedAt: Date | null }) => boolean;
+}
+
+/**
+ * Um kind novo sem entrada aqui não compila. A reserva só pega os daqui: num
+ * deploy gradual, um tipo que esta versão não conhece fica na fila.
+ */
+const KINDS: Record<AccountLinkKind, KindRules> = {
+  EMAIL_VERIFICATION: {
+    build: buildEmailVerificationEmail,
+    stillValid: (user) => user.emailVerifiedAt === null,
+  },
+};
+
 /**
  * Envia os links da conta, no molde do EmailDispatchService. Quem agenda é o
  * AccountLinkDispatchCron. Os logs levam só o id do link, o kind e o código do
@@ -79,6 +97,7 @@ export class AccountLinkDispatchService {
         FROM "AccountLink"
         WHERE "status" = 'PENDING'
           AND "nextAttemptAt" <= ${now.toISOString()}::timestamptz
+          AND "kind"::text = ANY(${Object.keys(KINDS)})
         ORDER BY "nextAttemptAt", "id"
         LIMIT ${BATCH_SIZE}
         FOR UPDATE SKIP LOCKED`;
@@ -121,9 +140,10 @@ export class AccountLinkDispatchService {
       attempts: claim.attempts,
     };
 
+    const rules = KINDS[claim.kind];
     if (
       link.revokedAt !== null ||
-      link.user.emailVerifiedAt !== null ||
+      !rules.stillValid(link.user) ||
       now.getTime() - link.createdAt.getTime() > LINK_MAX_QUEUE_AGE_MS
     ) {
       await this.prisma.accountLink.updateMany({
@@ -153,7 +173,7 @@ export class AccountLinkDispatchService {
         // poderia esconder justamente a mensagem com o link que vale.
         id: `${claim.id}-${claim.attempts}`,
         to: link.user.email,
-        ...buildEmailVerificationEmail({
+        ...rules.build({
           webBaseUrl: config.webBaseUrl,
           token,
         }),
@@ -163,11 +183,17 @@ export class AccountLinkDispatchService {
       return false;
     }
 
-    // Sem filtrar pela tentativa: o e-mail saiu, de quem quer que seja a
-    // reserva agora.
+    // Só a reserva desta execução: se outra reservou de novo, o código dela
+    // vale mais que este, e a linha tem de continuar na fila.
+    const sentRow = { sentAt: now, lastError: null };
     await this.prisma.accountLink.updateMany({
-      where: { id: claim.id, status: 'PENDING' },
-      data: { status: 'SENT', sentAt: now, lastError: null },
+      where: stillClaimed,
+      data: { ...sentRow, status: 'SENT' },
+    });
+    // O link trocado durante o envio continua SKIPPED, mas o e-mail saiu.
+    await this.prisma.accountLink.updateMany({
+      where: { id: claim.id, status: 'SKIPPED', attempts: claim.attempts },
+      data: sentRow,
     });
     return true;
   }
