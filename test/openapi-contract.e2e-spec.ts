@@ -1003,11 +1003,7 @@ describe('Contrato OpenAPI (e2e)', () => {
       expect(op('get', '/auth/me').responses).not.toHaveProperty('404');
     });
 
-    it.each([
-      ['post', '/appointments/{id}/seller-decline'],
-      ['post', '/appointments/{id}/decline'],
-      ['post', '/appointments/{id}/cancel'],
-    ])(
+    it.each([['post', '/appointments/{id}/cancel']])(
       '%s %s (um único updateMany, sem transação) não cita conflito de transação no 409',
       (method, path) => {
         expect(op(method, path).responses['409'].description).not.toContain(
@@ -1043,6 +1039,8 @@ describe('Contrato OpenAPI (e2e)', () => {
       ['post', '/appointments'],
       ['post', '/appointments/{id}/accept'],
       ['post', '/appointments/{id}/seller-accept'],
+      ['post', '/appointments/{id}/seller-decline'],
+      ['post', '/appointments/{id}/decline'],
     ])(
       '%s %s (com transação) cita no 409 o conflito de transação (repetir a requisição)',
       (method, path) => {

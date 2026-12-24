@@ -278,6 +278,20 @@ describe('Envio de e-mails (e2e)', () => {
       await expectSkipped(id);
     });
 
+    it('quando o destinatário não participa do agendamento', async () => {
+      const outsider = await registerAndLogin(app, 'intruso@x.com', 'Ian');
+      const id = await createRequest();
+      await prisma.emailMessage.updateMany({ data: { userId: outsider.id } });
+
+      await run();
+
+      expect(await messageOf(id)).toMatchObject({
+        status: 'SKIPPED',
+        sentAt: null,
+      });
+      expect(sender.sent).toHaveLength(0);
+    });
+
     it('com exatamente 48 horas ainda envia', async () => {
       await createRequest();
       await prisma.emailMessage.updateMany({
@@ -285,6 +299,263 @@ describe('Envio de e-mails (e2e)', () => {
       });
 
       await expect(run()).resolves.toBe(1);
+    });
+  });
+
+  describe('resultado do pedido e laudo', () => {
+    const act = (user: TestUser, id: string, action: string, body?: object) =>
+      request(app.getHttpServer())
+        .post(`/appointments/${id}/${action}`)
+        .set(auth(user))
+        .send(body)
+        .expect(200);
+
+    const reportBody = {
+      items: ['ENGINE', 'BODYWORK_PAINT', 'SUSPENSION_BRAKES', 'DOCUMENTS'].map(
+        (item) => ({ item, result: 'OK', note: 'Observacao-sigilosa' }),
+      ),
+      conclusion: 'Conclusao-sigilosa do laudo, só na conta.',
+    };
+
+    type ResultKind =
+      'APPOINTMENT_CONFIRMED' | 'APPOINTMENT_DECLINED' | 'REPORT_READY';
+
+    const statusesOf = async (kind: ResultKind) =>
+      (
+        await prisma.emailMessage.findMany({
+          where: { kind },
+          select: { status: true },
+        })
+      )
+        .map((message) => message.status)
+        .sort();
+
+    async function confirmed(): Promise<string> {
+      const id = await createRequest();
+      await approveAsSeller(app, seller, id);
+      await act(inspector, id, 'accept');
+      return id;
+    }
+
+    async function setStartsAt(id: string, startsAt: Date): Promise<void> {
+      await prisma.appointment.update({
+        where: { id },
+        data: { startsAt, endsAt: new Date(startsAt.getTime() + 3_600_000) },
+      });
+    }
+
+    async function completed(): Promise<string> {
+      const id = await confirmed();
+      await setStartsAt(id, clock.now());
+      await act(inspector, id, 'report', reportBody);
+      return id;
+    }
+
+    /** Destinatário, assunto, primeira linha e link de cada e-mail enviado. */
+    const sentSummary = () =>
+      sender.sent
+        .map((email) => ({
+          to: email.to,
+          subject: email.subject,
+          intro: email.text.split('\n')[0],
+          link: /http:\/\/web\.test\S+/.exec(email.text)?.[0],
+        }))
+        .sort((a, b) => a.to.localeCompare(b.to));
+
+    const link = (path: string) => `http://web.test${path}`;
+
+    it('a recusa do vendedor chega só ao comprador', async () => {
+      const id = await createRequest();
+      await act(seller, id, 'seller-decline');
+
+      await run();
+
+      expect(sentSummary()).toEqual([
+        {
+          to: 'comprador@x.com',
+          subject: 'Pedido de avaliação recusado',
+          intro:
+            'O vendedor recusou o seu pedido de avaliação do carro "Gol 1.0 2018".',
+          link: link('/agendamentos?visao=comprador'),
+        },
+      ]);
+    });
+
+    it('a confirmação chega ao comprador e ao vendedor, cada um com o seu texto', async () => {
+      await confirmed();
+
+      await run();
+
+      expect(sentSummary()).toEqual([
+        {
+          to: 'comprador@x.com',
+          subject: 'Avaliação confirmada no CarCheck',
+          intro: 'O avaliador confirmou a avaliação do carro "Gol 1.0 2018".',
+          link: link('/agendamentos?visao=comprador'),
+        },
+        {
+          to: 'vendedor@x.com',
+          subject: 'Avaliação confirmada no CarCheck',
+          intro:
+            'O avaliador confirmou a avaliação do seu anúncio "Gol 1.0 2018".',
+          link: link('/agendamentos?visao=vendedor'),
+        },
+      ]);
+    });
+
+    it('a recusa do avaliador chega ao comprador e ao vendedor, cada um com o seu texto', async () => {
+      const id = await createRequest();
+      await approveAsSeller(app, seller, id);
+      await act(inspector, id, 'decline');
+
+      await run();
+
+      expect(sentSummary()).toEqual([
+        {
+          to: 'comprador@x.com',
+          subject: 'Pedido de avaliação recusado',
+          intro:
+            'O avaliador recusou o seu pedido de avaliação do carro "Gol 1.0 2018".',
+          link: link('/agendamentos?visao=comprador'),
+        },
+        {
+          to: 'vendedor@x.com',
+          subject: 'Pedido de avaliação recusado',
+          intro:
+            'O avaliador recusou o pedido de avaliação do seu anúncio "Gol 1.0 2018".',
+          link: link('/agendamentos?visao=vendedor'),
+        },
+      ]);
+    });
+
+    it('o aviso do laudo chega só ao comprador', async () => {
+      const id = await completed();
+
+      await run();
+
+      expect(
+        sentSummary().filter((email) => email.subject.startsWith('O laudo')),
+      ).toEqual([
+        {
+          to: 'comprador@x.com',
+          subject: 'O laudo da avaliação está pronto',
+          intro: 'O laudo da avaliação do carro "Gol 1.0 2018" está pronto.',
+          link: link(`/agendamentos/${id}/laudo`),
+        },
+      ]);
+    });
+
+    it('a confirmação de um agendamento cancelado antes do envio vira SKIPPED', async () => {
+      const id = await confirmed();
+      await act(buyer, id, 'cancel');
+
+      await run();
+
+      expect(await statusesOf('APPOINTMENT_CONFIRMED')).toEqual([
+        'SKIPPED',
+        'SKIPPED',
+      ]);
+      expect(sender.sent).toHaveLength(0);
+    });
+
+    it('a confirmação no instante do startsAt vira SKIPPED', async () => {
+      const id = await confirmed();
+      await setStartsAt(id, clock.now());
+
+      await run();
+
+      expect(await statusesOf('APPOINTMENT_CONFIRMED')).toEqual([
+        'SKIPPED',
+        'SKIPPED',
+      ]);
+      expect(sender.sent).toHaveLength(0);
+    });
+
+    it('a confirmação um milissegundo antes do startsAt ainda é enviada', async () => {
+      const id = await confirmed();
+      await setStartsAt(id, new Date(clock.now().getTime() + 1));
+
+      await run();
+
+      expect(await statusesOf('APPOINTMENT_CONFIRMED')).toEqual([
+        'SENT',
+        'SENT',
+      ]);
+    });
+
+    it.each([
+      ['exatamente 48 horas', 'SENT', 0],
+      ['mais de 48 horas', 'SKIPPED', 1],
+    ])('a recusa criada há %s vira %s', async (_case, expected, extraMs) => {
+      const id = await createRequest();
+      await act(seller, id, 'seller-decline');
+      await prisma.emailMessage.updateMany({
+        data: {
+          createdAt: new Date(clock.now().getTime() - 48 * 3_600_000 - extraMs),
+        },
+      });
+
+      await run();
+
+      expect(await statusesOf('APPOINTMENT_DECLINED')).toEqual([expected]);
+    });
+
+    it.each(['APPOINTMENT_DECLINED', 'REPORT_READY'] as const)(
+      '%s só é enviado com o agendamento no estado dele',
+      async (kind) => {
+        const other = await createRequest('Outro anúncio');
+        if (kind === 'REPORT_READY') {
+          await completed();
+        } else {
+          await act(seller, await createRequest(), 'seller-decline');
+        }
+        await prisma.emailMessage.create({
+          data: {
+            kind,
+            userId: buyer.id,
+            appointmentId: other,
+            nextAttemptAt: clock.now(),
+            createdAt: clock.now(),
+          },
+        });
+
+        await run();
+
+        expect(await statusesOf(kind)).toEqual(['SENT', 'SKIPPED']);
+      },
+    );
+
+    it('nenhum aviso de resultado traz nome, rua, preço ou texto do laudo', async () => {
+      const toConfirm = await createRequest('Primeiro anúncio');
+      const toDecline = await createRequest('Segundo anúncio');
+      const toRefuse = await createRequest('Terceiro anúncio');
+      await approveAsSeller(app, seller, toConfirm);
+      await act(inspector, toConfirm, 'accept');
+      await approveAsSeller(app, seller, toDecline);
+      await act(inspector, toDecline, 'decline');
+      await act(seller, toRefuse, 'seller-decline');
+      await run();
+      await setStartsAt(toConfirm, clock.now());
+      await act(inspector, toConfirm, 'report', reportBody);
+      await run();
+
+      // 2 confirmações, 3 recusas e 1 laudo.
+      expect(sender.sent).toHaveLength(6);
+      for (const email of sender.sent) {
+        const everything = `${email.subject}\n${email.text}\n${email.html}`;
+        for (const secret of [
+          'Vera',
+          'Bruno',
+          'Ivo',
+          'Rua das Oficinas',
+          'Galpão',
+          '14780',
+          'R$',
+          'sigilosa',
+        ]) {
+          expect(everything).not.toContain(secret);
+        }
+      }
     });
   });
 

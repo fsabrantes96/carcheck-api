@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { isDue } from '../appointments/appointment-deadlines.js';
+import { participantOf } from '../appointments/appointments.state-machine.js';
 import { EMAIL_CONFIG } from '../config/email-config.js';
 import type { EmailConfig } from '../config/email-config.js';
 import type {
@@ -20,10 +21,29 @@ const RETRY_DELAYS_MINUTES = [1, 5, 15, 60];
 /** Um aviso mais velho que isto já não serve. */
 const MAX_AGE_MS = 48 * 60 * 60_000;
 
-/** Estado em que o aviso ainda vale. */
-const PENDING_STATUS: Record<EmailKind, AppointmentStatus> = {
-  SELLER_REQUEST_PENDING: 'AWAITING_SELLER',
-  INSPECTOR_REQUEST_PENDING: 'REQUESTED',
+/** O que do agendamento diz se um aviso ainda vale. */
+interface NoticeSubject {
+  status: AppointmentStatus;
+  startsAt: Date;
+  expiresAt: Date | null;
+}
+
+type Validity = (appointment: NoticeSubject, now: Date) => boolean;
+
+/** Pedido que ainda espera a resposta, dentro do prazo. */
+const awaitingAnswer =
+  (pending: AppointmentStatus): Validity =>
+  ({ status, expiresAt }, now) =>
+    status === pending && expiresAt !== null && !isDue(status, expiresAt, now);
+
+/** Quando o aviso ainda vale; um kind novo não compila sem a regra dele. */
+const STILL_VALID: Record<EmailKind, Validity> = {
+  SELLER_REQUEST_PENDING: awaitingAnswer('AWAITING_SELLER'),
+  INSPECTOR_REQUEST_PENDING: awaitingAnswer('REQUESTED'),
+  APPOINTMENT_CONFIRMED: ({ status, startsAt }, now) =>
+    status === 'ACCEPTED' && startsAt > now,
+  APPOINTMENT_DECLINED: ({ status }) => status === 'DECLINED',
+  REPORT_READY: ({ status }) => status === 'COMPLETED',
 };
 
 /** A mensagem reservada por esta execução. */
@@ -142,9 +162,15 @@ export class EmailDispatchService {
         status: true,
         attempts: true,
         createdAt: true,
+        userId: true,
         user: { select: { email: true } },
         appointment: {
           select: {
+            id: true,
+            buyerId: true,
+            sellerId: true,
+            inspectorUserId: true,
+            endedBy: true,
             status: true,
             startsAt: true,
             expiresAt: true,
@@ -167,11 +193,11 @@ export class EmailDispatchService {
     };
 
     const { appointment } = message;
+    const recipient = participantOf(appointment, message.userId);
     if (
       now.getTime() - message.createdAt.getTime() > MAX_AGE_MS ||
-      appointment.status !== PENDING_STATUS[claim.kind] ||
-      isDue(appointment.status, appointment.expiresAt, now) ||
-      appointment.expiresAt === null
+      !STILL_VALID[claim.kind](appointment, now) ||
+      recipient === null
     ) {
       await this.prisma.emailMessage.updateMany({
         where: stillClaimed,
@@ -185,6 +211,9 @@ export class EmailDispatchService {
         id: claim.id,
         to: message.user.email,
         ...buildAppointmentEmail(claim.kind, {
+          appointmentId: appointment.id,
+          recipient,
+          endedBy: appointment.endedBy,
           title: appointment.listing.title,
           startsAt: appointment.startsAt,
           expiresAt: appointment.expiresAt,

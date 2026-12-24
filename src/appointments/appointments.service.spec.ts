@@ -1244,10 +1244,16 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
       },
     );
 
-    it.each([
-      ['decline', 'inspector', 'REQUESTED'],
-      ['cancel', 'buyer', 'REQUESTED'],
-    ] as const)(
+    it('decline grava numa transação só, sem travar o perfil do avaliador', async () => {
+      prisma.appointment.findUnique.mockResolvedValue(snapshot('REQUESTED'));
+
+      await service.decline('a1', 'inspector');
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it.each([['cancel', 'buyer', 'REQUESTED']] as const)(
       '%s não abre transação (uma gravação só)',
       async (action, user, status) => {
         prisma.appointment.findUnique.mockResolvedValue(snapshot(status));
@@ -1419,15 +1425,12 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
       });
     });
 
-    it.each(['declineAsSeller'] as const)(
-      '%s não abre transação nem trava o perfil do avaliador (o agendamento não ocupa horário)',
-      async (action) => {
-        await attempt(() => sellerCall[action](service, 'seller'));
+    it('declineAsSeller grava numa transação só, sem travar o perfil do avaliador', async () => {
+      await attempt(() => sellerCall.declineAsSeller(service, 'seller'));
 
-        expect(prisma.$transaction).not.toHaveBeenCalled();
-        expect(prisma.$queryRaw).not.toHaveBeenCalled();
-      },
-    );
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    });
 
     it('acceptAsSeller grava numa transação só, sem travar o perfil do avaliador', async () => {
       await attempt(() => sellerCall.acceptAsSeller(service, 'seller'));
@@ -1461,10 +1464,21 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
       expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
     });
 
-    it('a recusa do vendedor não grava aviso', async () => {
+    it('a recusa do vendedor grava o aviso ao comprador, com a hora do CLOCK', async () => {
       await attempt(() => sellerCall.declineAsSeller(service, 'seller'));
 
-      expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+      expect(prisma.emailMessage.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            kind: 'APPOINTMENT_DECLINED',
+            userId: 'buyer',
+            appointmentId: 'a1',
+            createdAt: new Date(NOW),
+            nextAttemptAt: new Date(NOW),
+          },
+        ],
+        skipDuplicates: true,
+      });
     });
 
     it('se a gravação da fila falhar, acceptAsSeller rejeita com o erro e não devolve a resposta', async () => {
@@ -1582,6 +1596,158 @@ describe('AppointmentsService: ações (accept, decline, cancel)', () => {
         });
       },
     );
+  });
+
+  describe('avisos de resultado e de laudo (fila)', () => {
+    const AFTER_START = '2030-01-03T12:01:00.000Z';
+
+    const reportBody: SubmitInspectionReportDto = {
+      items: [
+        { item: 'ENGINE', result: 'OK' },
+        { item: 'BODYWORK_PAINT', result: 'OK' },
+        { item: 'SUSPENSION_BRAKES', result: 'OK' },
+        { item: 'DOCUMENTS', result: 'OK' },
+      ],
+      conclusion: 'Carro em bom estado geral, vale a compra.',
+    };
+
+    const ACTIONS = {
+      declineAsSeller: {
+        status: 'AWAITING_SELLER',
+        run: () => service.declineAsSeller('a1', 'seller'),
+        notices: [['APPOINTMENT_DECLINED', 'buyer']],
+      },
+      accept: {
+        status: 'REQUESTED',
+        run: () => service.accept('a1', 'inspector'),
+        notices: [
+          ['APPOINTMENT_CONFIRMED', 'buyer'],
+          ['APPOINTMENT_CONFIRMED', 'seller'],
+        ],
+      },
+      decline: {
+        status: 'REQUESTED',
+        run: () => service.decline('a1', 'inspector'),
+        notices: [
+          ['APPOINTMENT_DECLINED', 'buyer'],
+          ['APPOINTMENT_DECLINED', 'seller'],
+        ],
+      },
+      submitReport: {
+        status: 'ACCEPTED',
+        run: () => service.submitReport('a1', 'inspector', reportBody),
+        notices: [['REPORT_READY', 'buyer']],
+      },
+    };
+    const NAMES = Object.keys(ACTIONS) as (keyof typeof ACTIONS)[];
+
+    const withReport = (client: PrismaMock) =>
+      Object.assign(client, {
+        inspectionReport: {
+          create: vi.fn().mockResolvedValue({ id: 'r1' }),
+        },
+      });
+
+    function arrange(name: keyof typeof ACTIONS) {
+      const { status } = ACTIONS[name];
+      const accepted = status === 'ACCEPTED';
+      if (accepted) clock.set(AFTER_START);
+      prisma.appointment.findUnique.mockResolvedValue(
+        snapshot(status, accepted ? { expiresAt: null } : {}),
+      );
+      withReport(prisma);
+    }
+
+    /** Um cliente de transação diferente do PrismaService, para saber quem gravou. */
+    function separateTx(): PrismaMock {
+      const tx = setupPrisma();
+      withReport(tx);
+      prisma.$transaction.mockImplementation(
+        (fn: (client: PrismaMock) => Promise<unknown>) => fn(tx),
+      );
+      return tx;
+    }
+
+    it.each(NAMES)(
+      '%s grava os avisos na mesma transação, depois do estado, com a hora do CLOCK',
+      async (name) => {
+        arrange(name);
+        const tx = separateTx();
+
+        await ACTIONS[name].run();
+
+        const now = clock.now();
+        expect(
+          tx.emailMessage.createMany.mock.calls.map(
+            ([args]) => args as unknown,
+          ),
+        ).toEqual(
+          ACTIONS[name].notices.map(([kind, userId]) => ({
+            data: [
+              {
+                kind,
+                userId,
+                appointmentId: 'a1',
+                createdAt: now,
+                nextAttemptAt: now,
+              },
+            ],
+            skipDuplicates: true,
+          })),
+        );
+        expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+        expect(
+          tx.appointment.updateMany.mock.invocationCallOrder.at(-1),
+        ).toBeLessThan(tx.emailMessage.createMany.mock.invocationCallOrder[0]);
+      },
+    );
+
+    it.each(NAMES)(
+      '%s que perde a corrida (409) não grava aviso',
+      async (name) => {
+        arrange(name);
+        prisma.appointment.updateMany.mockResolvedValue({ count: 0 });
+
+        expect(await rejectionCode(ACTIONS[name].run())).toBe('STATE_CHANGED');
+
+        expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(NAMES)(
+      '%s: se a gravação da fila falhar, rejeita com o erro e não devolve a resposta',
+      async (name) => {
+        arrange(name);
+        const failure = new Error('fila fora do ar');
+        prisma.emailMessage.createMany.mockRejectedValue(failure);
+
+        await expect(ACTIONS[name].run()).rejects.toBe(failure);
+
+        expect(prisma.appointment.findUniqueOrThrow).not.toHaveBeenCalled();
+      },
+    );
+
+    it('no accept, o lock do perfil vem antes também da gravação na fila', async () => {
+      arrange('accept');
+      const tx = separateTx();
+
+      await service.accept('a1', 'inspector');
+
+      expect(tx.emailMessage.createMany).toHaveBeenCalledTimes(2);
+      expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        tx.emailMessage.createMany.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('cancel não grava aviso', async () => {
+      prisma.appointment.findUnique.mockResolvedValue(
+        snapshot('ACCEPTED', { expiresAt: null }),
+      );
+
+      await service.cancel('a1', 'buyer');
+
+      expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+    });
   });
 
   describe('mensagens do 403 das ações', () => {
