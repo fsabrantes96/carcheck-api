@@ -29,6 +29,10 @@ import {
   isDue,
 } from './appointment-deadlines.js';
 import {
+  enqueueEndedNotices,
+  expireAndNotify,
+} from './appointment-ended-notices.js';
+import {
   assertInspectorBookable,
   assertSchedulingWindow,
   slotOccupancyWhere,
@@ -358,9 +362,9 @@ export class AppointmentsService {
 
   /**
    * Vendedor aprova o pedido: vai para REQUESTED, com o prazo do avaliador
-   * contado da aprovação. O estado e o aviso ao avaliador são gravados na
-   * mesma transação, sem o lock do perfil: REQUESTED não ocupa o horário (fora
-   * da exclusion constraint).
+   * contado da aprovação. O estado e os avisos ao avaliador e ao comprador são
+   * gravados na mesma transação, sem o lock do perfil: REQUESTED não ocupa o
+   * horário (fora da exclusion constraint).
    */
   async acceptAsSeller(
     id: string,
@@ -383,6 +387,7 @@ export class AppointmentsService {
         },
         now,
       );
+      await this.notify(tx, 'REQUEST_APPROVED', id, now, [snapshot.buyerId]);
     });
     return SellerAppointmentResponseDto.from(await this.load(id));
   }
@@ -499,13 +504,32 @@ export class AppointmentsService {
     return InspectorAppointmentResponseDto.from(await this.load(id));
   }
 
-  /** Qualquer participante cancela antes do pagamento. */
+  /**
+   * Qualquer participante cancela antes do pagamento. O estado e os avisos a
+   * quem não cancelou são gravados na mesma transação, sem o lock do perfil:
+   * CANCELLED não ocupa o horário.
+   */
   async cancel(id: string, userId: string): Promise<AppointmentResponseDto> {
     const { snapshot, now, role } = await this.prepare(id, userId, 'CANCEL');
-    await this.write(this.prisma, snapshot, now, {
-      status: 'CANCELLED',
-      endedBy: role,
-      endedAt: now,
+    await this.prisma.$transaction(async (tx) => {
+      await this.write(tx, snapshot, now, {
+        status: 'CANCELLED',
+        endedBy: role,
+        endedAt: now,
+      });
+      // Lidas depois da gravação, já com a linha travada por esta transação.
+      const { sellerAcceptedAt, acceptedAt } =
+        await tx.appointment.findUniqueOrThrow({
+          where: { id },
+          select: { sellerAcceptedAt: true, acceptedAt: true },
+        });
+      await enqueueEndedNotices(
+        tx,
+        'APPOINTMENT_CANCELLED',
+        role,
+        [{ ...snapshot, sellerAcceptedAt, acceptedAt }],
+        now,
+      );
     });
     return appointmentResponseFor(role, await this.load(id));
   }
@@ -595,8 +619,8 @@ export class AppointmentsService {
   /**
    * Checagens comuns às ações, na ordem do desenho: 404 se não participa,
    * 403 se o papel não pode, 409 se o estado não permite e 409 se o prazo
-   * venceu. No prazo vencido, grava EXPIRED antes de lançar e fora de
-   * qualquer transação, para o rollback não desfazer a expiração.
+   * venceu. No prazo vencido, grava EXPIRED e os avisos numa transação própria,
+   * confirmada antes de lançar o 409, para o rollback não desfazer a expiração.
    */
   private async prepare(id: string, userId: string, action: RouteAction) {
     const now = this.clock.now();
@@ -634,10 +658,11 @@ export class AppointmentsService {
     }
 
     if (isDue(snapshot.status, snapshot.expiresAt, now)) {
-      await this.prisma.appointment.updateMany({
-        where: { id, ...dueWhere(now, snapshot.status) },
-        data: expiredData(now),
-      });
+      await expireAndNotify(
+        this.prisma,
+        { id, ...dueWhere(now, snapshot.status) },
+        now,
+      );
       throw new ConflictException(
         withCode(
           ErrorCode.APPOINTMENT_EXPIRED,

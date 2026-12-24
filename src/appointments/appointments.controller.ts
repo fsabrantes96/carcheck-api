@@ -314,8 +314,7 @@ export class AppointmentsController {
   })
   @ApiConflictResponse({
     type: ErrorResponseDto,
-    description:
-      'Estado não permite (ex.: já pago ou encerrado, ou o vendedor em AWAITING_SELLER, que recusa em vez de cancelar), prazo expirado ou estado mudou',
+    description: `Estado não permite (ex.: já pago ou encerrado, ou o vendedor em AWAITING_SELLER, que recusa em vez de cancelar), prazo expirado ou estado mudou, ${TRANSACTION_CONFLICT_DESCRIPTION}`,
   })
   cancel(
     @Param('id', parseIdPipe) id: string,
