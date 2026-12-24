@@ -64,6 +64,14 @@ export const ErrorCode = {
   /** Não é imagem aceita, está corrompida ou passa do limite de pixels. */
   INVALID_PHOTO: 'INVALID_PHOTO',
   PHOTO_NOT_FOUND: 'PHOTO_NOT_FOUND',
+  /** Pedido de link de confirmação para um e-mail já confirmado. */
+  EMAIL_ALREADY_VERIFIED: 'EMAIL_ALREADY_VERIFIED',
+  /** Pedido de link logo depois de outro. */
+  LINK_REQUEST_TOO_SOON: 'LINK_REQUEST_TOO_SOON',
+  /** A conta já pediu o máximo de links do dia. */
+  LINK_REQUEST_DAILY_LIMIT: 'LINK_REQUEST_DAILY_LIMIT',
+  /** O link não existe, venceu, já foi usado ou foi trocado por outro. */
+  LINK_INVALID: 'LINK_INVALID',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

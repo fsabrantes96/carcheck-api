@@ -2,6 +2,7 @@ import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import type { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { rejectionCode } from '../../test/support/error-code.js';
+import { FakeClock } from '../../test/support/fake-clock.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { AuthService } from './auth.service.js';
@@ -58,6 +59,7 @@ describe('AuthService', () => {
     service = new AuthService(
       prisma as unknown as PrismaService,
       {} as JwtService,
+      new FakeClock(),
     );
   });
 
@@ -171,6 +173,7 @@ describe('AuthService', () => {
       service = new AuthService(
         prisma as unknown as PrismaService,
         jwt as unknown as JwtService,
+        new FakeClock(),
       );
     });
 

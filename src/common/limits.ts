@@ -20,6 +20,10 @@ export const PASSWORD_MAX_LENGTH = 72;
 /** O bcrypt só considera os primeiros 72 bytes (UTF-8) da senha. */
 export const PASSWORD_MAX_BYTES = 72;
 
+// Links da conta (o código que vem no link do e-mail)
+export const LINK_TOKEN_MIN_LENGTH = 1;
+export const LINK_TOKEN_MAX_LENGTH = 128;
+
 // Localização (anúncio, perfil do avaliador e filtros)
 export const CITY_MIN_LENGTH = 2;
 export const CITY_MAX_LENGTH = 100;

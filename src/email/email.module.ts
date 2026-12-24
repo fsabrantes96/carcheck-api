@@ -28,6 +28,7 @@ const disabledSender: EmailSender = {
     },
     EmailDispatchService,
   ],
-  exports: [EmailDispatchService],
+  // O envio dos links da conta usa o mesmo sender e a mesma configuração.
+  exports: [EmailDispatchService, EMAIL_SENDER, EmailConfigModule],
 })
 export class EmailModule {}

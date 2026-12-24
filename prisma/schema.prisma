@@ -27,6 +27,9 @@ model User {
   inspectorAppointments Appointment[] @relation("AppointmentInspector")
 
   emailMessages EmailMessage[]
+  accountLinks  AccountLink[]
+
+  emailVerifiedAt DateTime? @db.Timestamptz(3) // nulo: e-mail não confirmado
 }
 
 /// ATENÇÃO: o CHECK InspectorProfile_address_chk (endereço inteiro ou ausente)
@@ -274,5 +277,31 @@ model EmailMessage {
   createdAt     DateTime    @default(now()) @db.Timestamptz(3)
 
   @@unique([kind, appointmentId, userId])
+  @@index([status, nextAttemptAt])
+}
+
+enum AccountLinkKind {
+  EMAIL_VERIFICATION // confirmação do e-mail da conta
+}
+
+/// Link de uso único da conta. É a fila de envio e o registro do link ao mesmo
+/// tempo: não guarda o código, só o SHA-256 dele, nem o endereço.
+model AccountLink {
+  id            String          @id @default(uuid())
+  kind          AccountLinkKind
+  userId        String
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash     String?         @unique // nulo até a primeira tentativa de envio
+  status        EmailStatus     @default(PENDING)
+  attempts      Int             @default(0)
+  nextAttemptAt DateTime        @db.Timestamptz(3)
+  sentAt        DateTime?       @db.Timestamptz(3)
+  lastError     String? // só o código do erro ou um texto fixo
+  createdAt     DateTime        @default(now()) @db.Timestamptz(3)
+  expiresAt     DateTime?       @db.Timestamptz(3)
+  usedAt        DateTime?       @db.Timestamptz(3)
+  revokedAt     DateTime?       @db.Timestamptz(3) // trocado por um link mais novo
+
+  @@index([userId, kind, createdAt])
   @@index([status, nextAttemptAt])
 }
