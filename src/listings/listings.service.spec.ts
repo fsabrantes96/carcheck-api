@@ -87,7 +87,6 @@ type PrismaMock = {
   };
   appointment: {
     findFirst: ReturnType<typeof vi.fn>;
-    updateMany: ReturnType<typeof vi.fn>;
     updateManyAndReturn: ReturnType<typeof vi.fn>;
   };
   emailMessage: { createMany: ReturnType<typeof vi.fn> };
@@ -135,7 +134,6 @@ describe('ListingsService', () => {
       },
       appointment: {
         findFirst: vi.fn().mockResolvedValue(null),
-        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
         updateManyAndReturn: vi.fn().mockResolvedValue([]),
       },
       emailMessage: { createMany: vi.fn().mockResolvedValue({ count: 0 }) },

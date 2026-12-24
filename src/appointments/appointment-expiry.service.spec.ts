@@ -7,7 +7,6 @@ describe('AppointmentExpiryService', () => {
   let prisma: {
     $transaction: ReturnType<typeof vi.fn>;
     appointment: {
-      updateMany: ReturnType<typeof vi.fn>;
       updateManyAndReturn: ReturnType<typeof vi.fn>;
     };
     emailMessage: { createMany: ReturnType<typeof vi.fn> };
@@ -36,7 +35,6 @@ describe('AppointmentExpiryService', () => {
     prisma = {
       $transaction: vi.fn(),
       appointment: {
-        updateMany: vi.fn().mockResolvedValue({ count: 3 }),
         updateManyAndReturn: vi
           .fn()
           .mockResolvedValue([row('a1'), row('a2'), row('a3')]),
