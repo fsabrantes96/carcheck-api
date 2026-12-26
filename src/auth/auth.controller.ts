@@ -28,7 +28,7 @@ import {
   ApiCommonErrorResponses,
   ApiOperationId,
   throttleDescription,
-  UNAUTHORIZED_OR_DELETED_ACCOUNT_DESCRIPTION,
+  UNAUTHORIZED_DESCRIPTION,
 } from '../common/swagger/api-responses.js';
 import { AUTH_THROTTLE } from '../common/throttler/throttler.config.js';
 import {
@@ -167,7 +167,7 @@ export class AuthController {
   })
   @ApiUnauthorizedResponse({
     type: ErrorResponseDto,
-    description: UNAUTHORIZED_OR_DELETED_ACCOUNT_DESCRIPTION,
+    description: UNAUTHORIZED_DESCRIPTION,
   })
   me(@CurrentUser() user: JwtPayload): Promise<CurrentUserResponseDto> {
     return this.auth.me(user.sub);

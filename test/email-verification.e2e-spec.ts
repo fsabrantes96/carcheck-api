@@ -75,8 +75,8 @@ describe('Confirmação de e-mail (e2e)', () => {
   const run = () => dispatch.dispatchDue(clock.now());
   const askAgain = (user: TestUser) =>
     request(app.getHttpServer()).post(REQUEST).set(auth(user));
-  const confirm = (token: string) =>
-    request(app.getHttpServer()).post(CONFIRM).send({ token });
+  const confirm = (token: string, user: TestUser) =>
+    request(app.getHttpServer()).post(CONFIRM).set(auth(user)).send({ token });
   const after = (ms: number) => new Date(Date.parse(START) + ms);
   const sha256 = (text: string) =>
     createHash('sha256').update(text).digest('hex');
@@ -156,7 +156,7 @@ describe('Confirmação de e-mail (e2e)', () => {
         `http://web.test/confirmar-email#codigo=${token}`,
       );
 
-      const res = await confirm(token).expect(204);
+      const res = await confirm(token, user).expect(204);
 
       expect(res.headers['cache-control']).toBe('no-store');
       expect(res.headers['set-cookie']).toBeUndefined();
@@ -215,22 +215,22 @@ describe('Confirmação de e-mail (e2e)', () => {
     });
 
     it('confirmar duas vezes dá 204 nas duas', async () => {
-      await register();
+      const user = await register();
       const token = await sendAndReadToken();
 
-      await confirm(token).expect(204);
+      await confirm(token, user).expect(204);
       const first = await onlyLink();
       clock.advanceHours(48);
-      await confirm(token).expect(204);
+      await confirm(token, user).expect(204);
 
       expect(await onlyLink()).toEqual(first);
     });
 
     it('um código inventado recebe 400 LINK_INVALID', async () => {
-      await register();
+      const user = await register();
       await sendAndReadToken();
 
-      const res = await confirm('codigo-inventado').expect(400);
+      const res = await confirm('codigo-inventado', user).expect(400);
 
       expect(res.body).toMatchObject(invalidLink);
       expect(Object.keys(res.body as object).sort()).toEqual(ERROR_KEYS);
@@ -241,7 +241,7 @@ describe('Confirmação de e-mail (e2e)', () => {
       const token = await sendAndReadToken();
       clock.advanceMs(24 * HOUR - 1);
 
-      await confirm(token).expect(204);
+      await confirm(token, user).expect(204);
 
       expect(await verified(user)).toBe(true);
     });
@@ -251,7 +251,7 @@ describe('Confirmação de e-mail (e2e)', () => {
       const token = await sendAndReadToken();
       clock.advanceMs(24 * HOUR);
 
-      const res = await confirm(token).expect(400);
+      const res = await confirm(token, user).expect(400);
 
       expect(res.body).toMatchObject(invalidLink);
       expect(await verified(user)).toBe(false);
@@ -264,9 +264,9 @@ describe('Confirmação de e-mail (e2e)', () => {
       await askAgain(user).expect(204);
       const fresh = await sendAndReadToken();
 
-      const res = await confirm(old).expect(400);
+      const res = await confirm(old, user).expect(400);
       expect(res.body).toMatchObject(invalidLink);
-      await confirm(fresh).expect(204);
+      await confirm(fresh, user).expect(204);
       expect(fresh).not.toBe(old);
     });
 
@@ -276,12 +276,72 @@ describe('Confirmação de e-mail (e2e)', () => {
       ['com 129 caracteres', { token: 'a'.repeat(129) }],
       ['com um campo a mais', { token: 'a', email: 'maria@x.com' }],
     ])('confirmar %s recebe 400 VALIDATION_FAILED', async (_case, body) => {
+      const user = await register();
+
       const res = await request(app.getHttpServer())
         .post(CONFIRM)
+        .set(auth(user))
         .send(body)
         .expect(400);
 
       expect(res.body.code).toBe('VALIDATION_FAILED');
+    });
+  });
+
+  describe('a confirmação exige o login da conta', () => {
+    const otherAccount = {
+      statusCode: 403,
+      code: 'LINK_FROM_ANOTHER_ACCOUNT',
+      message: 'Este link é de outra conta. Entre com ela para confirmar.',
+    };
+
+    it('sem login recebe 401, e nada é gravado', async () => {
+      await register();
+      const token = await sendAndReadToken();
+
+      const res = await request(app.getHttpServer())
+        .post(CONFIRM)
+        .send({ token })
+        .expect(401);
+
+      expect(res.body.code).toBe('UNAUTHENTICATED');
+      expect((await onlyLink()).usedAt).toBeNull();
+    });
+
+    it.each([
+      ['válido', 0, false],
+      ['vencido', 24 * HOUR, false],
+      ['de uma conta já confirmada', 0, true],
+    ])(
+      'logado em outra conta, o link %s recebe 403 sem gravar nada',
+      async (_case, ageMs, confirmed) => {
+        const owner = await register();
+        const token = await sendAndReadToken();
+        const other = await registerAndLogin(app, 'joao@x.com');
+        if (confirmed) await confirm(token, owner).expect(204);
+        clock.advanceMs(ageMs);
+        const snapshot = async () => ({
+          links: await links(),
+          users: await prisma.user.findMany({ orderBy: { email: 'asc' } }),
+        });
+        const before = await snapshot();
+
+        const res = await confirm(token, other).expect(403);
+
+        expect(res.body).toMatchObject(otherAccount);
+        expect(await snapshot()).toEqual(before);
+      },
+    );
+
+    it('logado na conta dona do link, 204', async () => {
+      const user = await register();
+      await registerAndLogin(app, 'joao@x.com');
+      await run();
+      const mine = sender.sent.find((email) => email.to === 'maria@x.com');
+
+      await confirm(tokenOf(mine), user).expect(204);
+
+      expect(await verified(user)).toBe(true);
     });
   });
 
@@ -357,7 +417,7 @@ describe('Confirmação de e-mail (e2e)', () => {
 
     it('com o e-mail já confirmado recebe 409', async () => {
       const user = await register();
-      await confirm(await sendAndReadToken()).expect(204);
+      await confirm(await sendAndReadToken(), user).expect(204);
       clock.advanceMinutes(1);
 
       const res = await askAgain(user).expect(409);
@@ -402,7 +462,10 @@ describe('Confirmação de e-mail (e2e)', () => {
       const user = await register();
       const token = await sendAndReadToken();
 
-      const responses = await Promise.all([confirm(token), confirm(token)]);
+      const responses = await Promise.all([
+        confirm(token, user),
+        confirm(token, user),
+      ]);
 
       expect(responses.map((res) => res.status)).toEqual([204, 204]);
       expect(await verified(user)).toBe(true);
@@ -423,7 +486,7 @@ describe('Confirmação de e-mail (e2e)', () => {
       Object.assign(new Error('tempo esgotado'), { code: 'ETIMEDOUT' });
 
     it('depois de uma falha tenta de novo com outro código, e só o último vale', async () => {
-      await register();
+      const user = await register();
       let failed = '';
       sender.onSend = (email) => {
         failed = tokenOf(email);
@@ -444,8 +507,8 @@ describe('Confirmação de e-mail (e2e)', () => {
 
       expect(sender.sent[0].id).toBe(`${link.id}-2`);
       expect(token).not.toBe(failed);
-      await confirm(failed).expect(400);
-      await confirm(token).expect(204);
+      await confirm(failed, user).expect(400);
+      await confirm(token, user).expect(204);
     });
 
     it('não marca SENT quando outra execução reservou o link durante o envio', async () => {
@@ -690,8 +753,13 @@ describe('Rate limit real da confirmação de e-mail (e2e)', () => {
   });
 
   it('o confirm responde 429 na sexta chamada do mesmo IP', async () => {
+    const user = await registerAndLogin(app, 'maria@x.com');
+
     const codes = await codesOfSix(() =>
-      request(app.getHttpServer()).post(CONFIRM).send({ token: 'inventado' }),
+      request(app.getHttpServer())
+        .post(CONFIRM)
+        .set('Authorization', `Bearer ${user.token}`)
+        .send({ token: 'inventado' }),
     );
 
     expect(codes).toEqual([

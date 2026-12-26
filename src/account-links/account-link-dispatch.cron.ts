@@ -8,9 +8,10 @@ import { AccountLinkDispatchService } from './account-link-dispatch.service.js';
 export const ACCOUNT_LINK_DISPATCH_CRON = 'account-links.dispatch-due';
 
 /**
- * Agenda o envio dos links a cada 10 segundos, porque quem se cadastrou está
- * esperando na tela. A regra está no AccountLinkDispatchService. Cada
- * instância da API roda o próprio cron, o que é seguro pelo SKIP LOCKED.
+ * Agenda o envio dos links a cada 10 segundos, porque quem se cadastrou ou
+ * esqueceu a senha está esperando na tela. A regra está no
+ * AccountLinkDispatchService. Cada instância da API roda o próprio cron, o que
+ * é seguro pelo SKIP LOCKED.
  */
 @Injectable()
 export class AccountLinkDispatchCron {

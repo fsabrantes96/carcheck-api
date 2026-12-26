@@ -269,7 +269,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -326,7 +326,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -393,6 +393,215 @@
         "responses": {
           "204": {
             "description": "E-mail confirmado (ou a conta já estava confirmada). Não abre sessão",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados inválidos (lista em errors), corpo malformado ou link que não vale mais (LINK_INVALID)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "O link é de outra conta (LINK_FROM_ANOTHER_ACCOUNT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "\"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição muito grande (acima de 100kb)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Formato da requisição não suportado: Content-Type diferente de application/json ou application/x-www-form-urlencoded, ou Content-Encoding/charset não suportado. Vem antes da autenticação",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 5 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/password-reset/request": {
+      "post": {
+        "operationId": "requestPasswordReset",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestPasswordResetDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Pedido recebido. Responde igual quando o e-mail não tem conta ou a conta já pediu links demais",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados inválidos (lista em errors) ou corpo malformado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "\"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição muito grande (acima de 100kb)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Formato da requisição não suportado: Content-Type diferente de application/json ou application/x-www-form-urlencoded, ou Content-Encoding/charset não suportado. Vem antes da autenticação",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 5 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/password-reset/confirm": {
+      "post": {
+        "operationId": "resetPassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Senha trocada, e todos os logins abertos da conta deixam de valer. Não abre sessão",
             "headers": {
               "Cache-Control": {
                 "description": "no-store: a resposta não deve ser guardada em cache",
@@ -619,7 +828,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -711,7 +920,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -805,7 +1014,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -954,7 +1163,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -1273,7 +1482,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -1390,7 +1599,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -1474,7 +1683,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -1639,7 +1848,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -1756,7 +1965,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -1862,7 +2071,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -1968,7 +2177,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -2074,7 +2283,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -2200,7 +2409,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -2336,7 +2545,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -2464,7 +2673,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -2650,7 +2859,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -2852,7 +3061,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -2936,7 +3145,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -3022,7 +3231,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -3128,7 +3337,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -3234,7 +3443,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -3340,7 +3549,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -3446,7 +3655,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -3552,7 +3761,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -3684,7 +3893,7 @@
             }
           },
           "401": {
-            "description": "Token ausente, inválido ou expirado",
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
             "content": {
               "application/json": {
                 "schema": {
@@ -3798,7 +4007,8 @@
           "EMAIL_ALREADY_VERIFIED",
           "LINK_REQUEST_TOO_SOON",
           "LINK_REQUEST_DAILY_LIMIT",
-          "LINK_INVALID"
+          "LINK_INVALID",
+          "LINK_FROM_ANOTHER_ACCOUNT"
         ],
         "description": "Código do erro, estável e legível por máquina. O cliente decide por ele, não pela mensagem, que é texto para pessoas e pode mudar. A lista pode crescer; trate code desconhecido pelo status HTTP."
       },
@@ -4000,6 +4210,40 @@
         },
         "required": [
           "token"
+        ]
+      },
+      "RequestPasswordResetDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "maria@email.com",
+            "maxLength": 254
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "ResetPasswordDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "O código que veio no link do e-mail, depois de #codigo="
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 72,
+            "description": "No máximo 72 bytes em UTF-8 (acentos ocupam 2 bytes; emoji, 4)"
+          }
+        },
+        "required": [
+          "token",
+          "password"
         ]
       },
       "BrazilianState": {

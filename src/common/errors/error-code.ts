@@ -72,6 +72,8 @@ export const ErrorCode = {
   LINK_REQUEST_DAILY_LIMIT: 'LINK_REQUEST_DAILY_LIMIT',
   /** O link não existe, venceu, já foi usado ou foi trocado por outro. */
   LINK_INVALID: 'LINK_INVALID',
+  /** O link de confirmação é de uma conta diferente da que está logada. */
+  LINK_FROM_ANOTHER_ACCOUNT: 'LINK_FROM_ANOTHER_ACCOUNT',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

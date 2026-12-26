@@ -9,10 +9,14 @@ import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { SESSION_COOKIE_CONFIG } from '../config/session-cookie-config.js';
 import type { SessionCookieConfig } from '../config/session-cookie-config.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { readCookie } from './session-cookie.js';
 import type { AuthenticatedRequest, JwtPayload } from './types/jwt-payload.js';
 
-/** Token inválido, expirado ou de uma conta que não existe mais (RolesGuard). */
+/**
+ * Token inválido, expirado, de uma conta que não existe mais ou anterior à
+ * última troca de senha.
+ */
 export const INVALID_TOKEN_MESSAGE = 'Token inválido ou expirado';
 
 @Injectable()
@@ -21,6 +25,7 @@ export class JwtAuthGuard implements CanActivate {
     private readonly jwt: JwtService,
     @Inject(SESSION_COOKIE_CONFIG)
     private readonly cookie: SessionCookieConfig,
+    private readonly prisma: PrismaService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -29,11 +34,22 @@ export class JwtAuthGuard implements CanActivate {
 
     if (!token) throw new UnauthorizedException('Token não informado');
 
+    let payload: JwtPayload;
     try {
-      request.user = await this.jwt.verifyAsync<JwtPayload>(token);
+      payload = await this.jwt.verifyAsync<JwtPayload>(token);
     } catch {
       throw new UnauthorizedException(INVALID_TOKEN_MESSAGE);
     }
+
+    // Fora do try: uma falha do banco é um 500, não um 401.
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { sessionVersion: true },
+    });
+    if (!user || (payload.ver ?? 0) !== user.sessionVersion) {
+      throw new UnauthorizedException(INVALID_TOKEN_MESSAGE);
+    }
+    request.user = payload;
     return true;
   }
 

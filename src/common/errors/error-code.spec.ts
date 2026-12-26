@@ -84,6 +84,7 @@ describe('ErrorCode dos links da conta', () => {
     'LINK_REQUEST_TOO_SOON',
     'LINK_REQUEST_DAILY_LIMIT',
     'LINK_INVALID',
+    'LINK_FROM_ANOTHER_ACCOUNT',
   ])('tem o code %s', (code) => {
     expect(ERROR_CODES).toContain(code);
   });

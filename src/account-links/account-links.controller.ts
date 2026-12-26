@@ -10,6 +10,7 @@ import {
   ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCookieAuth,
+  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
@@ -26,7 +27,7 @@ import {
   ApiOperationId,
   throttleDescription,
   TRANSACTION_CONFLICT_DESCRIPTION,
-  UNAUTHORIZED_OR_DELETED_ACCOUNT_DESCRIPTION,
+  UNAUTHORIZED_DESCRIPTION,
 } from '../common/swagger/api-responses.js';
 import { AUTH_THROTTLE } from '../common/throttler/throttler.config.js';
 import { AccountLinksService } from './account-links.service.js';
@@ -63,7 +64,7 @@ export class AccountLinksController {
   })
   @ApiUnauthorizedResponse({
     type: ErrorResponseDto,
-    description: UNAUTHORIZED_OR_DELETED_ACCOUNT_DESCRIPTION,
+    description: UNAUTHORIZED_DESCRIPTION,
   })
   @ApiConflictResponse({
     type: ErrorResponseDto,
@@ -77,9 +78,12 @@ export class AccountLinksController {
     return this.links.requestEmailVerification(user.sub);
   }
 
-  // Pública: quem abre o link pode estar num navegador sem a sessão.
+  // Com login na conta dona do link: quem recebe o e-mail de uma conta criada
+  // por outra pessoa não a confirma sem querer.
   @Post('confirm')
   @ApiOperationId('confirmEmailVerification')
+  @UseGuards(JwtAuthGuard)
+  @ApiCookieAuth('session')
   @Throttle(AUTH_THROTTLE)
   @HttpCode(204)
   @Header('Cache-Control', 'no-store')
@@ -94,6 +98,14 @@ export class AccountLinksController {
       'Dados inválidos (lista em errors), corpo malformado ou link que não vale mais (LINK_INVALID)',
   })
   @ApiBodyErrorResponses()
+  @ApiUnauthorizedResponse({
+    type: ErrorResponseDto,
+    description: UNAUTHORIZED_DESCRIPTION,
+  })
+  @ApiForbiddenResponse({
+    type: ErrorResponseDto,
+    description: 'O link é de outra conta (LINK_FROM_ANOTHER_ACCOUNT)',
+  })
   @ApiConflictResponse({
     type: ErrorResponseDto,
     description:
@@ -103,7 +115,10 @@ export class AccountLinksController {
     type: ErrorResponseDto,
     description: throttleDescription(AUTH_THROTTLE.default.limit),
   })
-  confirm(@Body() dto: ConfirmEmailVerificationDto): Promise<void> {
-    return this.links.confirmEmailVerification(dto.token);
+  confirm(
+    @Body() dto: ConfirmEmailVerificationDto,
+    @CurrentUser() user: JwtPayload,
+  ): Promise<void> {
+    return this.links.confirmEmailVerification(dto.token, user.sub);
   }
 }
