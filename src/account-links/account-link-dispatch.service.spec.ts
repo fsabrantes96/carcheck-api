@@ -113,6 +113,38 @@ describe('AccountLinkDispatchService: o que muda por tipo de link', () => {
     });
   });
 
+  it('não envia um link de senha já usado que ficou na fila', async () => {
+    const { prisma, sender, service } = queued('PASSWORD_RESET');
+    prisma.accountLink.findUnique.mockResolvedValue({
+      status: 'PENDING',
+      attempts: 1,
+      createdAt: NOW,
+      revokedAt: null,
+      usedAt: NOW,
+      user: { email: 'maria@x.com', emailVerifiedAt: NOW },
+    });
+
+    await expect(service.dispatchDue(NOW)).resolves.toBe(0);
+
+    expect(sender.send).not.toHaveBeenCalled();
+    expect(prisma.accountLink.updateMany.mock.calls[1]?.[0]).toMatchObject({
+      data: { status: 'SKIPPED' },
+    });
+  });
+
+  it('só grava o código novo num link que continua sem uso', async () => {
+    const { prisma, service } = queued('PASSWORD_RESET');
+
+    await service.dispatchDue(NOW);
+
+    expect(prisma.accountLink.findUnique.mock.calls[0]?.[0]).toMatchObject({
+      select: { usedAt: true },
+    });
+    expect(prisma.accountLink.updateMany.mock.calls[1]?.[0]).toMatchObject({
+      where: { id: 'l1', usedAt: null },
+    });
+  });
+
   it.each([
     ['sem confirmação', null],
     ['já confirmado', NOW],

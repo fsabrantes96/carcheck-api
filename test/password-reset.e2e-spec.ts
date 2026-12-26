@@ -467,6 +467,31 @@ describe('Troca de senha por link (e2e)', () => {
       ]);
     });
 
+    it('um link usado depois de uma falha de envio não sai de novo', async () => {
+      await register();
+      await ask().expect(204);
+      // A mensagem chega, mas a resposta do servidor se perde.
+      let token = '';
+      sender.onSend = (email) => {
+        if (email.subject === SUBJECT) token = tokenOf(email);
+        throw new Error('resposta perdida');
+      };
+      await run();
+      await reset(token).expect(204);
+      sender.onSend = undefined;
+      clock.advanceMinutes(1);
+
+      await run();
+
+      expect(passwordEmails()).toHaveLength(0);
+      expect(await passwordLinks()).toMatchObject([
+        {
+          status: 'SKIPPED',
+          tokenHash: createHash('sha256').update(token).digest('hex'),
+        },
+      ]);
+    });
+
     it('nem o log nem o lastError trazem o e-mail, a senha ou o código', async () => {
       await register();
       await ask().expect(204);
