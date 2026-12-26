@@ -1,6 +1,9 @@
 /** Um e-mail pronto, para um destinatário só. */
 export interface OutgoingEmail {
-  /** Id da mensagem na fila; vira o Message-ID. */
+  /**
+   * Vira o Message-ID. Nos avisos, é o id da mensagem na fila; nos links da
+   * conta, o id com a tentativa.
+   */
   id: string;
   /** Um endereço, sem nome. */
   to: string;

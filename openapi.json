@@ -3798,7 +3798,8 @@
           "EMAIL_ALREADY_VERIFIED",
           "LINK_REQUEST_TOO_SOON",
           "LINK_REQUEST_DAILY_LIMIT",
-          "LINK_INVALID"
+          "LINK_INVALID",
+          "LINK_FROM_ANOTHER_ACCOUNT"
         ],
         "description": "Código do erro, estável e legível por máquina. O cliente decide por ele, não pela mensagem, que é texto para pessoas e pode mudar. A lista pode crescer; trate code desconhecido pelo status HTTP."
       },

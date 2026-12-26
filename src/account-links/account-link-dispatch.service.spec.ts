@@ -62,6 +62,7 @@ describe('AccountLinkDispatchService com o envio ligado', () => {
 
     expect(prisma.$queryRaw.mock.calls[0]?.slice(1)).toContainEqual([
       'EMAIL_VERIFICATION',
+      'PASSWORD_RESET',
     ]);
   });
 

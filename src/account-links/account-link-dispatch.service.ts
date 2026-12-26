@@ -12,10 +12,13 @@ import { EMAIL_SENDER } from '../email/email-sender.js';
 import type { EmailSender } from '../email/email-sender.js';
 import type { AccountLinkKind } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { buildEmailVerificationEmail } from './account-link-emails.js';
+import {
+  buildEmailVerificationEmail,
+  buildPasswordResetEmail,
+} from './account-link-emails.js';
 import {
   LINK_MAX_QUEUE_AGE_MS,
-  LINK_VALIDITY_MS,
+  linkValidityMs,
 } from './account-links.constants.js';
 import { generateLinkToken, hashLinkToken } from './link-token.js';
 
@@ -44,6 +47,10 @@ const KINDS: Record<AccountLinkKind, KindRules> = {
   EMAIL_VERIFICATION: {
     build: buildEmailVerificationEmail,
     stillValid: (user) => user.emailVerifiedAt === null,
+  },
+  PASSWORD_RESET: {
+    build: buildPasswordResetEmail,
+    stillValid: () => false,
   },
 };
 
@@ -144,7 +151,8 @@ export class AccountLinkDispatchService {
     if (
       link.revokedAt !== null ||
       !rules.stillValid(link.user) ||
-      now.getTime() - link.createdAt.getTime() > LINK_MAX_QUEUE_AGE_MS
+      now.getTime() - link.createdAt.getTime() >
+        LINK_MAX_QUEUE_AGE_MS[claim.kind]
     ) {
       await this.prisma.accountLink.updateMany({
         where: stillClaimed,
@@ -160,7 +168,7 @@ export class AccountLinkDispatchService {
       where: { ...stillClaimed, revokedAt: null },
       data: {
         tokenHash: hashLinkToken(token),
-        expiresAt: new Date(now.getTime() + LINK_VALIDITY_MS),
+        expiresAt: new Date(now.getTime() + linkValidityMs(claim.kind)),
       },
     });
     // Sem o hash gravado, o link enviado não funcionaria.

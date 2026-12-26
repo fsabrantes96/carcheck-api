@@ -2,6 +2,7 @@ import { UnauthorizedException } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
 import type { JwtService } from '@nestjs/jwt';
 import type { SessionCookieConfig } from '../config/session-cookie-config.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 import type { AuthenticatedRequest, JwtPayload } from './types/jwt-payload.js';
 
@@ -36,11 +37,20 @@ function criarRequestComCookie(
 
 describe('JwtAuthGuard', () => {
   let jwt: { verifyAsync: ReturnType<typeof vi.fn> };
+  let prisma: { user: { findUnique: ReturnType<typeof vi.fn> } };
   let guard: JwtAuthGuard;
 
   beforeEach(() => {
     jwt = { verifyAsync: vi.fn() };
-    guard = new JwtAuthGuard(jwt as unknown as JwtService, sessionCookie);
+    // Por padrão, a conta do token existe e nunca trocou a senha.
+    prisma = {
+      user: { findUnique: vi.fn().mockResolvedValue({ sessionVersion: 0 }) },
+    };
+    guard = new JwtAuthGuard(
+      jwt as unknown as JwtService,
+      sessionCookie,
+      prisma as unknown as PrismaService,
+    );
   });
 
   it('lança 401 "Token não informado" sem chamar verifyAsync quando não há header Authorization', async () => {

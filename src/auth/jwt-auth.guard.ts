@@ -9,6 +9,7 @@ import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { SESSION_COOKIE_CONFIG } from '../config/session-cookie-config.js';
 import type { SessionCookieConfig } from '../config/session-cookie-config.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { readCookie } from './session-cookie.js';
 import type { AuthenticatedRequest, JwtPayload } from './types/jwt-payload.js';
 
@@ -21,6 +22,7 @@ export class JwtAuthGuard implements CanActivate {
     private readonly jwt: JwtService,
     @Inject(SESSION_COOKIE_CONFIG)
     private readonly cookie: SessionCookieConfig,
+    private readonly prisma: PrismaService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
