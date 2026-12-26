@@ -12,10 +12,13 @@ import { EMAIL_SENDER } from '../email/email-sender.js';
 import type { EmailSender } from '../email/email-sender.js';
 import type { AccountLinkKind } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { buildEmailVerificationEmail } from './account-link-emails.js';
+import {
+  buildEmailVerificationEmail,
+  buildPasswordResetEmail,
+} from './account-link-emails.js';
 import {
   LINK_MAX_QUEUE_AGE_MS,
-  LINK_VALIDITY_MS,
+  linkValidityMs,
 } from './account-links.constants.js';
 import { generateLinkToken, hashLinkToken } from './link-token.js';
 
@@ -44,6 +47,11 @@ const KINDS: Record<AccountLinkKind, KindRules> = {
   EMAIL_VERIFICATION: {
     build: buildEmailVerificationEmail,
     stillValid: (user) => user.emailVerifiedAt === null,
+  },
+  PASSWORD_RESET: {
+    build: buildPasswordResetEmail,
+    // Sai com o e-mail confirmado ou não; o link revogado ou usado já é pulado.
+    stillValid: () => true,
   },
 };
 
@@ -126,6 +134,7 @@ export class AccountLinkDispatchService {
         attempts: true,
         createdAt: true,
         revokedAt: true,
+        usedAt: true,
         user: { select: { email: true, emailVerifiedAt: true } },
       },
     });
@@ -143,8 +152,11 @@ export class AccountLinkDispatchService {
     const rules = KINDS[claim.kind];
     if (
       link.revokedAt !== null ||
+      // Usado e ainda PENDING: a mensagem saiu, mas a resposta se perdeu.
+      Boolean(link.usedAt) ||
       !rules.stillValid(link.user) ||
-      now.getTime() - link.createdAt.getTime() > LINK_MAX_QUEUE_AGE_MS
+      now.getTime() - link.createdAt.getTime() >
+        LINK_MAX_QUEUE_AGE_MS[claim.kind]
     ) {
       await this.prisma.accountLink.updateMany({
         where: stillClaimed,
@@ -157,10 +169,10 @@ export class AccountLinkDispatchService {
     // leva um código novo, e o anterior deixa de valer.
     const token = generateLinkToken();
     const { count } = await this.prisma.accountLink.updateMany({
-      where: { ...stillClaimed, revokedAt: null },
+      where: { ...stillClaimed, revokedAt: null, usedAt: null },
       data: {
         tokenHash: hashLinkToken(token),
-        expiresAt: new Date(now.getTime() + LINK_VALIDITY_MS),
+        expiresAt: new Date(now.getTime() + linkValidityMs(claim.kind)),
       },
     });
     // Sem o hash gravado, o link enviado não funcionaria.

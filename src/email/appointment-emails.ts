@@ -6,6 +6,7 @@ import type {
 } from '../generated/prisma/client.js';
 import { APP_NAME } from './app-name.js';
 import { escapeHtml } from './email-common.js';
+import type { EmailContent } from './email-content.js';
 
 /** Fuso das datas nos e-mails, para todos os destinatários. */
 const EMAIL_TIME_ZONE = 'America/Sao_Paulo';
@@ -37,11 +38,7 @@ export interface AppointmentEmailData {
   webBaseUrl: string;
 }
 
-export interface EmailContent {
-  subject: string;
-  text: string;
-  html: string;
-}
+export type { EmailContent };
 
 /** O que muda no corpo de um aviso para outro. */
 interface Body {

@@ -19,10 +19,9 @@ import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { UserResponseDto } from './dto/user-response.dto.js';
 import { INVALID_TOKEN_MESSAGE } from './jwt-auth.guard.js';
+import { BCRYPT_ROUNDS, hashPassword } from './password-hash.js';
 import type { JwtPayload } from './types/jwt-payload.js';
 import type { LoginSession } from './types/login-session.js';
-
-const BCRYPT_ROUNDS = 10;
 
 /**
  * Hash fixo, com o mesmo custo do hash real, usado no login quando o e-mail
@@ -48,7 +47,7 @@ export class AuthService {
         withCode(ErrorCode.EMAIL_ALREADY_REGISTERED, 'E-mail já cadastrado'),
       );
 
-    const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
+    const passwordHash = await hashPassword(dto.password);
     const now = this.clock.now();
     let user;
     try {
@@ -101,7 +100,11 @@ export class AuthService {
       );
     }
 
-    const payload: JwtPayload = { sub: user.id, email: user.email };
+    const payload: JwtPayload = {
+      sub: user.id,
+      email: user.email,
+      ver: user.sessionVersion,
+    };
     const accessToken = await this.jwt.signAsync(payload);
 
     return { accessToken, user: UserResponseDto.from(user) };

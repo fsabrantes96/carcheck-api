@@ -30,6 +30,7 @@ model User {
   accountLinks  AccountLink[]
 
   emailVerifiedAt DateTime? @db.Timestamptz(3) // nulo: e-mail não confirmado
+  sessionVersion  Int       @default(0) // sobe a cada troca de senha, e um login com número diferente não vale mais
 }
 
 /// ATENÇÃO: o CHECK InspectorProfile_address_chk (endereço inteiro ou ausente)
@@ -282,6 +283,7 @@ model EmailMessage {
 
 enum AccountLinkKind {
   EMAIL_VERIFICATION // confirmação do e-mail da conta
+  PASSWORD_RESET // troca da senha esquecida
 }
 
 /// Link de uso único da conta. É a fila de envio e o registro do link ao mesmo
@@ -300,7 +302,7 @@ model AccountLink {
   createdAt     DateTime        @default(now()) @db.Timestamptz(3)
   expiresAt     DateTime?       @db.Timestamptz(3)
   usedAt        DateTime?       @db.Timestamptz(3)
-  revokedAt     DateTime?       @db.Timestamptz(3) // trocado por um link mais novo
+  revokedAt     DateTime?       @db.Timestamptz(3) // trocado por um link mais novo, ou a senha já foi trocada
 
   @@index([userId, kind, createdAt])
   @@index([status, nextAttemptAt])

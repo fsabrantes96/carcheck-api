@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -150,6 +151,12 @@ describe('AccountLinksService', () => {
       expect(prisma.accountLink.create).not.toHaveBeenCalled();
     });
 
+    it('com os dois limites atingidos, responde o do intervalo de um minuto', async () => {
+      links(30_000, HOUR, 2 * HOUR, 3 * HOUR, 4 * HOUR);
+
+      expect(await rejectionCode(request())).toBe('LINK_REQUEST_TOO_SOON');
+    });
+
     it('aceita quando o quinto link sai exatamente da janela de 24 horas', async () => {
       links(HOUR, 2 * HOUR, 3 * HOUR, 4 * HOUR, 24 * HOUR);
 
@@ -202,7 +209,7 @@ describe('AccountLinksService', () => {
   });
 
   describe('confirmEmailVerification', () => {
-    const confirm = () => service.confirmEmailVerification('abc');
+    const confirm = () => service.confirmEmailVerification('abc', 'u1');
     const link = (
       overrides: {
         usedAt?: Date | null;
@@ -273,6 +280,29 @@ describe('AccountLinksService', () => {
         prisma.accountLink.findFirst.mockResolvedValue(null),
       );
     });
+
+    it.each([
+      ['válido', {}],
+      ['vencido', { expiresAt: ago(1) }],
+      ['de uma conta já confirmada', { emailVerifiedAt: ago(HOUR) }],
+    ])(
+      'lança 403 com o link %s de outra conta, sem gravar nada',
+      async (_case, fields) => {
+        const arrange = () => link(fields);
+        const other = () => service.confirmEmailVerification('abc', 'u2');
+
+        arrange();
+        await expect(other()).rejects.toBeInstanceOf(ForbiddenException);
+        arrange();
+        await expect(other()).rejects.toThrow(
+          'Este link é de outra conta. Entre com ela para confirmar.',
+        );
+        arrange();
+        expect(await rejectionCode(other())).toBe('LINK_FROM_ANOTHER_ACCOUNT');
+        expect(prisma.accountLink.updateMany).not.toHaveBeenCalled();
+        expect(prisma.user.update).not.toHaveBeenCalled();
+      },
+    );
 
     it('lança 400 quando o código foi trocado entre a primeira leitura e a segunda', async () => {
       await expectInvalid(() =>
@@ -376,7 +406,7 @@ describe('AccountLinksService', () => {
         userId: 'u1',
       });
 
-      await service.confirmEmailVerification('abc');
+      await service.confirmEmailVerification('abc', 'u1');
 
       expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
       expect(tx.accountLink.findFirst).toHaveBeenCalledTimes(1);
