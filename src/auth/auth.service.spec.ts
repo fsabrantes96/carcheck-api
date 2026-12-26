@@ -167,6 +167,7 @@ describe('AuthService', () => {
       passwordHash: 'hash-do-usuario',
       roles: ['USER'],
       createdAt: new Date('2026-11-10T12:00:00.000Z'),
+      sessionVersion: 3,
     };
     let compare: ReturnType<typeof vi.fn>;
     let jwt: { signAsync: ReturnType<typeof vi.fn> };
@@ -204,6 +205,7 @@ describe('AuthService', () => {
       expect(jwt.signAsync).toHaveBeenCalledWith({
         sub: 'u1',
         email: 'maria@x.com',
+        ver: 3,
       });
     });
 

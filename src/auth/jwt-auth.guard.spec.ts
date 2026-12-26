@@ -106,6 +106,84 @@ describe('JwtAuthGuard', () => {
     expect(request.user).toEqual(payload);
   });
 
+  describe('versão da sessão (troca de senha)', () => {
+    const autenticar = (request = criarRequest('Bearer token-bom')) =>
+      guard.canActivate(criarContexto(request));
+    const conta = (sessionVersion: number) =>
+      prisma.user.findUnique.mockResolvedValue({ sessionVersion });
+
+    it('lê só o sessionVersion da conta do token', async () => {
+      jwt.verifyAsync.mockResolvedValue(payload);
+
+      await autenticar();
+
+      expect(prisma.user.findUnique.mock.calls).toEqual([
+        [{ where: { id: 'user-1' }, select: { sessionVersion: true } }],
+      ]);
+    });
+
+    it('aceita o token com o mesmo número da conta', async () => {
+      jwt.verifyAsync.mockResolvedValue({ ...payload, ver: 2 });
+      conta(2);
+
+      await expect(autenticar()).resolves.toBe(true);
+    });
+
+    it.each([
+      ['com um número menor que o da conta', { ...payload, ver: 1 }, 2],
+      ['com um número maior que o da conta', { ...payload, ver: 3 }, 2],
+      ['sem ver, numa conta que já trocou a senha', payload, 1],
+    ])(
+      'lança o 401 de token inválido, sem preencher request.user, com o token %s',
+      async (_case, claims, sessionVersion) => {
+        jwt.verifyAsync.mockResolvedValue(claims);
+        conta(sessionVersion);
+        const request = criarRequest('Bearer token-bom');
+
+        const promise = autenticar(request);
+
+        await expect(promise).rejects.toBeInstanceOf(UnauthorizedException);
+        await expect(promise).rejects.toThrow('Token inválido ou expirado');
+        expect(request.user).toBeUndefined();
+      },
+    );
+
+    it('aceita o token sem ver numa conta que nunca trocou a senha', async () => {
+      jwt.verifyAsync.mockResolvedValue(payload);
+      conta(0);
+
+      await expect(autenticar()).resolves.toBe(true);
+    });
+
+    it('lança o 401 de token inválido quando a conta não existe', async () => {
+      jwt.verifyAsync.mockResolvedValue(payload);
+      prisma.user.findUnique.mockResolvedValue(null);
+      const request = criarRequest('Bearer token-bom');
+
+      const promise = autenticar(request);
+
+      await expect(promise).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(promise).rejects.toThrow('Token inválido ou expirado');
+      expect(request.user).toBeUndefined();
+    });
+
+    it('deixa o erro do banco subir, sem virar 401', async () => {
+      const error = new Error('banco fora');
+      jwt.verifyAsync.mockResolvedValue(payload);
+      prisma.user.findUnique.mockRejectedValue(error);
+
+      await expect(autenticar()).rejects.toBe(error);
+    });
+
+    it('não consulta o banco quando a assinatura não vale', async () => {
+      jwt.verifyAsync.mockRejectedValue(new Error('invalid signature'));
+
+      await expect(autenticar()).rejects.toBeInstanceOf(UnauthorizedException);
+
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    });
+  });
+
   describe('cookie de sessão', () => {
     it('sem o header Authorization, verifica o token do cookie e preenche request.user', async () => {
       jwt.verifyAsync.mockResolvedValue(payload);

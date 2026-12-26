@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
@@ -120,6 +121,98 @@ describe('Codes de domínio (e2e)', () => {
         .set('Authorization', `Bearer ${token}`);
 
       expectCoded(res, 401, 'UNAUTHENTICATED', 'Token inválido ou expirado');
+    });
+  });
+
+  describe('links da conta', () => {
+    const request_ = () =>
+      server().post('/auth/email-verification/request').set(auth(buyer));
+    const confirm = (token: string) =>
+      server()
+        .post('/auth/email-verification/confirm')
+        .set(auth(buyer))
+        .send({ token });
+    const ago = (ms: number) => new Date(Date.now() - ms);
+
+    it('EMAIL_ALREADY_VERIFIED: pedir link com o e-mail confirmado', async () => {
+      await prisma.user.update({
+        where: { id: buyer.id },
+        data: { emailVerifiedAt: new Date() },
+      });
+
+      const res = await request_();
+
+      expectCoded(
+        res,
+        409,
+        'EMAIL_ALREADY_VERIFIED',
+        'Seu e-mail já está confirmado',
+      );
+    });
+
+    it('LINK_REQUEST_TOO_SOON: pedir logo depois do link do cadastro', async () => {
+      const res = await request_();
+
+      expectCoded(
+        res,
+        429,
+        'LINK_REQUEST_TOO_SOON',
+        'Você acabou de pedir um link. Espere um minuto e tente de novo.',
+      );
+    });
+
+    it('LINK_REQUEST_DAILY_LIMIT: o sexto link em 24 horas', async () => {
+      await prisma.accountLink.updateMany({
+        where: { userId: buyer.id },
+        data: { createdAt: ago(3_600_000) },
+      });
+      await prisma.accountLink.createMany({
+        data: Array.from({ length: 4 }, () => ({
+          kind: 'EMAIL_VERIFICATION' as const,
+          userId: buyer.id,
+          createdAt: ago(3_600_000),
+          nextAttemptAt: new Date(),
+        })),
+      });
+
+      const res = await request_();
+
+      expectCoded(
+        res,
+        429,
+        'LINK_REQUEST_DAILY_LIMIT',
+        'Você já pediu links demais. Tente de novo mais tarde.',
+      );
+    });
+
+    it('LINK_INVALID: código que não existe', async () => {
+      const res = await confirm('codigo-inventado');
+
+      expectCoded(
+        res,
+        400,
+        'LINK_INVALID',
+        'Este link não vale mais. Peça um novo.',
+      );
+    });
+
+    it('LINK_FROM_ANOTHER_ACCOUNT: confirmar o link de outra conta', async () => {
+      await prisma.accountLink.updateMany({
+        where: { userId: seller.id },
+        data: {
+          tokenHash: createHash('sha256').update('codigo-alheio').digest('hex'),
+          expiresAt: new Date(Date.now() + 3_600_000),
+        },
+      });
+
+      const res = await confirm('codigo-alheio');
+
+      expectCoded(
+        res,
+        403,
+        'LINK_FROM_ANOTHER_ACCOUNT',
+        'Este link é de outra conta. Entre com ela para confirmar.',
+      );
     });
   });
 

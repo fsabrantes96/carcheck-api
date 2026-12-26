@@ -125,6 +125,8 @@ const OPERATION_IDS: [string, string, string][] = [
   ['get', '/auth/me', 'getCurrentUser'],
   ['post', '/auth/email-verification/request', 'requestEmailVerification'],
   ['post', '/auth/email-verification/confirm', 'confirmEmailVerification'],
+  ['post', '/auth/password-reset/request', 'requestPasswordReset'],
+  ['post', '/auth/password-reset/confirm', 'resetPassword'],
   ['get', '/inspectors', 'listInspectors'],
   ['post', '/inspectors/me', 'createMyInspectorProfile'],
   ['get', '/inspectors/me', 'getMyInspectorProfile'],
@@ -926,9 +928,10 @@ describe('Contrato OpenAPI (e2e)', () => {
         'GET /listings',
         'GET /listings/{id}',
         'GET /photos/{photoId}/{variant}',
-        'POST /auth/email-verification/confirm',
         'POST /auth/login',
         'POST /auth/logout',
+        'POST /auth/password-reset/confirm',
+        'POST /auth/password-reset/request',
         'POST /auth/register',
       ];
       const all = operations(doc);
@@ -1117,6 +1120,89 @@ describe('Contrato OpenAPI (e2e)', () => {
       expect(
         doc.components.schemas.UserResponseDto.properties,
       ).not.toHaveProperty('emailVerified');
+    });
+  });
+
+  describe('sessão e troca de senha', () => {
+    const REQUEST = '/auth/password-reset/request';
+    const RESET = '/auth/password-reset/confirm';
+    const CONFIRM = '/auth/email-verification/confirm';
+    type WithHeaders = Response & {
+      headers?: Record<string, { description: string }>;
+    };
+
+    it('toda operação autenticada descreve no 401 a conta que não existe mais ou que trocou a senha', () => {
+      const descriptions = new Set(
+        operations(doc)
+          .filter(([, operation]) => operation.security)
+          .map(([, operation]) => operation.responses['401']?.description),
+      );
+
+      expect([...descriptions]).toEqual([
+        'Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha',
+      ]);
+    });
+
+    it.each([REQUEST, RESET])(
+      'POST %s é pública e responde 204 sem corpo, com Cache-Control: no-store',
+      (path) => {
+        const route = op('post', path);
+        const noContent = route?.responses['204'] as WithHeaders | undefined;
+
+        expect(noContent).toBeDefined();
+        expect(noContent?.content).toBeUndefined();
+        expect(
+          noContent?.headers?.['Cache-Control']?.description ?? '',
+        ).toContain('no-store');
+        expect(route?.security).toBeUndefined();
+      },
+    );
+
+    it.each([REQUEST, RESET])(
+      'POST %s documenta o 400 de validação e, no 409, o conflito de transação',
+      (path) => {
+        const responses = op('post', path)?.responses;
+
+        expect(
+          responses?.['400']?.content?.['application/json']?.schema,
+        ).toEqual(ERROR_REF);
+        expect(responses?.['409']?.description ?? '').toContain(
+          'Conflito ao processar, tente novamente',
+        );
+      },
+    );
+
+    it('o pedido não documenta 401 nem os 429 por conta', () => {
+      const route = op('post', REQUEST);
+
+      expect(route).toBeDefined();
+      expect(route?.responses).not.toHaveProperty('401');
+      expect(route?.responses['429']?.description ?? '').not.toContain('LINK_');
+    });
+
+    it('a troca documenta o 400 com LINK_INVALID e os limites do código e da senha', () => {
+      expect(op('post', RESET)?.responses['400']?.description ?? '').toContain(
+        'LINK_INVALID',
+      );
+      expect(doc.components.schemas.ResetPasswordDto?.properties).toMatchObject(
+        {
+          token: { type: 'string', minLength: 1, maxLength: 128 },
+          password: { type: 'string', minLength: 8, maxLength: 72 },
+        },
+      );
+      expect(
+        doc.components.schemas.RequestPasswordResetDto?.properties?.email,
+      ).toMatchObject({ type: 'string', maxLength: 254 });
+    });
+
+    it('a confirmação de e-mail pede a sessão e documenta o 401 e o 403', () => {
+      const route = op('post', CONFIRM);
+
+      expect(route?.security).toEqual([{ session: [] }]);
+      expect(errorSchema(route, '401')).toEqual(ERROR_REF);
+      expect(route?.responses['403']?.description ?? '').toContain(
+        'LINK_FROM_ANOTHER_ACCOUNT',
+      );
     });
   });
 

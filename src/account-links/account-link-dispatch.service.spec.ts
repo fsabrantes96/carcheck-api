@@ -49,6 +49,88 @@ describe('AccountLinkDispatchService com EMAIL_ENABLED=false', () => {
   });
 });
 
+describe('AccountLinkDispatchService: o que muda por tipo de link', () => {
+  const HOUR = 3_600_000;
+  const config: EmailConfig = {
+    enabled: true,
+    smtpUrl: 'smtp://nao-usado.invalid',
+    from: 'nao-responda@carcheck.local',
+    webBaseUrl: 'http://web.test',
+  };
+  type Kind = 'EMAIL_VERIFICATION' | 'PASSWORD_RESET';
+
+  /** Um link na fila há `ageMs`. */
+  function queued(kind: Kind, ageMs = 0, emailVerifiedAt: Date | null = null) {
+    const context = setup(config);
+    context.prisma.$queryRaw.mockResolvedValue([
+      { id: 'l1', kind, attempts: 0 },
+    ]);
+    context.prisma.accountLink.findUnique.mockResolvedValue({
+      status: 'PENDING',
+      attempts: 1,
+      createdAt: new Date(NOW.getTime() - ageMs),
+      revokedAt: null,
+      user: { email: 'maria@x.com', emailVerifiedAt },
+    });
+    return context;
+  }
+
+  it.each([
+    ['EMAIL_VERIFICATION' as const, 24],
+    ['PASSWORD_RESET' as const, 1],
+  ])('o código de %s vale por %i hora(s)', async (kind, hours) => {
+    const { prisma, service } = queued(kind);
+
+    await service.dispatchDue(NOW);
+
+    expect(prisma.accountLink.updateMany.mock.calls[1]?.[0]).toMatchObject({
+      data: { expiresAt: new Date(NOW.getTime() + hours * HOUR) },
+    });
+  });
+
+  it.each([
+    ['EMAIL_VERIFICATION' as const, 24],
+    ['PASSWORD_RESET' as const, 1],
+  ])('%s sai com exatamente %i hora(s) na fila', async (kind, hours) => {
+    const { sender, service } = queued(kind, hours * HOUR);
+
+    await expect(service.dispatchDue(NOW)).resolves.toBe(1);
+
+    expect(sender.send).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['EMAIL_VERIFICATION' as const, 24],
+    ['PASSWORD_RESET' as const, 1],
+  ])('%s não sai com mais de %i hora(s) na fila', async (kind, hours) => {
+    const { prisma, sender, service } = queued(kind, hours * HOUR + 1);
+
+    await expect(service.dispatchDue(NOW)).resolves.toBe(0);
+
+    expect(sender.send).not.toHaveBeenCalled();
+    expect(prisma.accountLink.updateMany.mock.calls[1]?.[0]).toMatchObject({
+      data: { status: 'SKIPPED' },
+    });
+  });
+
+  it.each([
+    ['sem confirmação', null],
+    ['já confirmado', NOW],
+  ])('o link de senha sai com o e-mail %s', async (_case, emailVerifiedAt) => {
+    const { sender, service } = queued('PASSWORD_RESET', 0, emailVerifiedAt);
+
+    await expect(service.dispatchDue(NOW)).resolves.toBe(1);
+
+    expect(sender.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'maria@x.com',
+        subject: 'Troque a sua senha no CarCheck',
+        text: expect.stringContaining('http://web.test/nova-senha#codigo='),
+      }),
+    );
+  });
+});
+
 describe('AccountLinkDispatchService com o envio ligado', () => {
   it('só reserva os tipos de link que sabe enviar', async () => {
     const { prisma, service } = setup({
