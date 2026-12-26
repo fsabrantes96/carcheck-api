@@ -302,7 +302,7 @@ model AccountLink {
   createdAt     DateTime        @default(now()) @db.Timestamptz(3)
   expiresAt     DateTime?       @db.Timestamptz(3)
   usedAt        DateTime?       @db.Timestamptz(3)
-  revokedAt     DateTime?       @db.Timestamptz(3) // trocado por um link mais novo
+  revokedAt     DateTime?       @db.Timestamptz(3) // trocado por um link mais novo, ou a senha já foi trocada
 
   @@index([userId, kind, createdAt])
   @@index([status, nextAttemptAt])
