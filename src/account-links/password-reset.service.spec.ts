@@ -176,6 +176,23 @@ describe('PasswordResetService', () => {
       expect(prisma.accountLink.create).toHaveBeenCalledTimes(1);
     });
 
+    it('mede o intervalo com a hora de depois do lock', async () => {
+      const clock = new FakeClock(NOW);
+      service = new PasswordResetService(
+        prisma as unknown as PrismaService,
+        clock,
+      );
+      links(59_999);
+      prisma.$queryRaw.mockImplementationOnce(() => {
+        clock.advanceMs(1);
+        return Promise.resolve([]);
+      });
+
+      await request();
+
+      expect(prisma.accountLink.create).toHaveBeenCalledTimes(1);
+    });
+
     it('trava, lê e grava pelo tx', async () => {
       const tx = createClient();
       prisma.$transaction.mockImplementation(
@@ -274,6 +291,23 @@ describe('PasswordResetService', () => {
         await expectInvalid(() => link(row(), reread));
       },
     );
+
+    it('lança 400 quando o link vence durante o bcrypt', async () => {
+      const clock = new FakeClock(NOW);
+      service = new PasswordResetService(
+        prisma as unknown as PrismaService,
+        clock,
+      );
+      link(); // vence 1 ms depois de NOW
+      hash().mockImplementationOnce(() => {
+        clock.advanceMs(1);
+        return Promise.resolve('hash-novo');
+      });
+
+      await expect(reset()).rejects.toThrow(INVALID_MESSAGE);
+
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
 
     it('lança 400 quando o código é trocado antes da gravação', async () => {
       prisma.accountLink.updateMany.mockResolvedValue({ count: 0 });

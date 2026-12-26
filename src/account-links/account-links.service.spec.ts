@@ -151,6 +151,12 @@ describe('AccountLinksService', () => {
       expect(prisma.accountLink.create).not.toHaveBeenCalled();
     });
 
+    it('com os dois limites atingidos, responde o do intervalo de um minuto', async () => {
+      links(30_000, HOUR, 2 * HOUR, 3 * HOUR, 4 * HOUR);
+
+      expect(await rejectionCode(request())).toBe('LINK_REQUEST_TOO_SOON');
+    });
+
     it('aceita quando o quinto link sai exatamente da janela de 24 horas', async () => {
       links(HOUR, 2 * HOUR, 3 * HOUR, 4 * HOUR, 24 * HOUR);
 
