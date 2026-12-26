@@ -50,7 +50,7 @@ const KINDS: Record<AccountLinkKind, KindRules> = {
   },
   PASSWORD_RESET: {
     build: buildPasswordResetEmail,
-    // Sai com o e-mail confirmado ou não; o link revogado já é pulado antes.
+    // Sai com o e-mail confirmado ou não; o link revogado ou usado já é pulado.
     stillValid: () => true,
   },
 };
@@ -134,6 +134,7 @@ export class AccountLinkDispatchService {
         attempts: true,
         createdAt: true,
         revokedAt: true,
+        usedAt: true,
         user: { select: { email: true, emailVerifiedAt: true } },
       },
     });
@@ -151,6 +152,8 @@ export class AccountLinkDispatchService {
     const rules = KINDS[claim.kind];
     if (
       link.revokedAt !== null ||
+      // Usado e ainda PENDING: a mensagem saiu, mas a resposta se perdeu.
+      Boolean(link.usedAt) ||
       !rules.stillValid(link.user) ||
       now.getTime() - link.createdAt.getTime() >
         LINK_MAX_QUEUE_AGE_MS[claim.kind]
@@ -166,7 +169,7 @@ export class AccountLinkDispatchService {
     // leva um código novo, e o anterior deixa de valer.
     const token = generateLinkToken();
     const { count } = await this.prisma.accountLink.updateMany({
-      where: { ...stillClaimed, revokedAt: null },
+      where: { ...stillClaimed, revokedAt: null, usedAt: null },
       data: {
         tokenHash: hashLinkToken(token),
         expiresAt: new Date(now.getTime() + linkValidityMs(claim.kind)),
