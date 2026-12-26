@@ -412,6 +412,26 @@
               }
             }
           },
+          "401": {
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "O link é de outra conta (LINK_FROM_ANOTHER_ACCOUNT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "409": {
             "description": "\"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
             "content": {
@@ -463,6 +483,11 @@
             }
           }
         },
+        "security": [
+          {
+            "session": []
+          }
+        ],
         "tags": [
           "auth"
         ]

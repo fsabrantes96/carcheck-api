@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Inject,
@@ -83,16 +84,30 @@ export class AccountLinksService {
   }
 
   /**
-   * Confirma o e-mail pelo código do link. Não abre sessão nem diz de quem é a
-   * conta. Repetir com a conta já confirmada não é erro.
+   * Confirma o e-mail pelo código do link, só para quem está logado na conta
+   * dona dele. Não abre sessão nem diz de quem é a conta. Repetir com a conta
+   * já confirmada não é erro.
    */
-  async confirmEmailVerification(token: string): Promise<void> {
+  async confirmEmailVerification(
+    token: string,
+    accountId: string,
+  ): Promise<void> {
     const tokenHash = hashLinkToken(token);
     const found = await this.prisma.accountLink.findFirst({
       where: { tokenHash, kind: KIND },
       select: { id: true, userId: true },
     });
     if (!found) throw invalidLink();
+    // Antes de qualquer outra conferência: com o link de outra conta, a
+    // resposta não muda se ele venceu ou se ela já está confirmada.
+    if (found.userId !== accountId) {
+      throw new ForbiddenException(
+        withCode(
+          ErrorCode.LINK_FROM_ANOTHER_ACCOUNT,
+          'Este link é de outra conta. Entre com ela para confirmar.',
+        ),
+      );
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await lockUser(tx, found.userId);

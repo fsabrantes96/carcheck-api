@@ -61,7 +61,7 @@ function buildLinkEmail(
 export function buildEmailVerificationEmail(data: LinkEmailData): EmailContent {
   return buildLinkEmail(data, {
     subject: `Confirme o seu e-mail no ${APP_NAME}`,
-    intro: `Alguém criou uma conta no ${APP_NAME} com este e-mail. Se foi você, abra o link e confirme.`,
+    intro: `Alguém criou uma conta no ${APP_NAME} com este e-mail. Se foi você, abra o link, entre na sua conta e confirme.`,
     path: '/confirmar-email',
     linkLabel: 'Confirmar o meu e-mail',
     validity: `O link vale por ${LINK_VALIDITY_HOURS.EMAIL_VERIFICATION} horas e só pode ser usado uma vez.`,
