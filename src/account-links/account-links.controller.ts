@@ -26,7 +26,7 @@ import {
   ApiOperationId,
   throttleDescription,
   TRANSACTION_CONFLICT_DESCRIPTION,
-  UNAUTHORIZED_OR_DELETED_ACCOUNT_DESCRIPTION,
+  UNAUTHORIZED_DESCRIPTION,
 } from '../common/swagger/api-responses.js';
 import { AUTH_THROTTLE } from '../common/throttler/throttler.config.js';
 import { AccountLinksService } from './account-links.service.js';
@@ -63,7 +63,7 @@ export class AccountLinksController {
   })
   @ApiUnauthorizedResponse({
     type: ErrorResponseDto,
-    description: UNAUTHORIZED_OR_DELETED_ACCOUNT_DESCRIPTION,
+    description: UNAUTHORIZED_DESCRIPTION,
   })
   @ApiConflictResponse({
     type: ErrorResponseDto,

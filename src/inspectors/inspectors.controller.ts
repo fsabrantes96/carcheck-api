@@ -31,7 +31,6 @@ import {
   INVALID_UUID_DESCRIPTION,
   TRANSACTION_CONFLICT_DESCRIPTION,
   UNAUTHORIZED_DESCRIPTION,
-  UNAUTHORIZED_OR_DELETED_ACCOUNT_DESCRIPTION,
 } from '../common/swagger/api-responses.js';
 import { parseIdPipe } from '../common/validation/parse-id.pipe.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -132,7 +131,7 @@ export class InspectorsController {
   })
   @ApiUnauthorizedResponse({
     type: ErrorResponseDto,
-    description: UNAUTHORIZED_OR_DELETED_ACCOUNT_DESCRIPTION,
+    description: UNAUTHORIZED_DESCRIPTION,
   })
   @ApiForbiddenResponse({
     type: ErrorResponseDto,
@@ -161,7 +160,7 @@ export class InspectorsController {
   @ApiBodyErrorResponses()
   @ApiUnauthorizedResponse({
     type: ErrorResponseDto,
-    description: UNAUTHORIZED_OR_DELETED_ACCOUNT_DESCRIPTION,
+    description: UNAUTHORIZED_DESCRIPTION,
   })
   @ApiForbiddenResponse({
     type: ErrorResponseDto,

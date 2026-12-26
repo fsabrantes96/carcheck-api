@@ -22,13 +22,12 @@ import {
  * Descrições reaproveitadas nas respostas de erro do Swagger. Os números vêm
  * das constantes da configuração: se o limite mudar, a documentação muda junto.
  */
-export const UNAUTHORIZED_DESCRIPTION = 'Token ausente, inválido ou expirado';
 /**
- * Rotas que leem a conta do token (RolesGuard, GET /auth/me): também
- * respondem 401 se a conta não existe mais.
+ * 401 de toda rota autenticada: o JwtAuthGuard lê a conta do token a cada
+ * requisição.
  */
-export const UNAUTHORIZED_OR_DELETED_ACCOUNT_DESCRIPTION =
-  'Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais';
+export const UNAUTHORIZED_DESCRIPTION =
+  'Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha';
 export const INVALID_UUID_DESCRIPTION =
   'Identificador inválido: o id precisa ser uuid';
 /**

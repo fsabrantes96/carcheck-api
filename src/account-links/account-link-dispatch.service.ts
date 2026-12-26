@@ -50,7 +50,8 @@ const KINDS: Record<AccountLinkKind, KindRules> = {
   },
   PASSWORD_RESET: {
     build: buildPasswordResetEmail,
-    stillValid: () => false,
+    // Sai com o e-mail confirmado ou não; o link revogado já é pulado antes.
+    stillValid: () => true,
   },
 };
 

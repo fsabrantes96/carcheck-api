@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   ConflictException,
   HttpException,
   HttpStatus,
@@ -11,37 +10,34 @@ import { INVALID_TOKEN_MESSAGE } from '../auth/jwt-auth.guard.js';
 import { CLOCK } from '../common/clock/clock.js';
 import type { Clock } from '../common/clock/clock.js';
 import { ErrorCode, withCode } from '../common/errors/error-code.js';
-import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
-  LINK_REQUEST_DAILY_MAX,
-  LINK_REQUEST_INTERVAL_MS,
-  LINK_REQUEST_WINDOW_MS,
-} from './account-links.constants.js';
+  invalidLink,
+  isLinkUsable,
+  linkRequestLimit,
+  lockUser,
+  revokeUnusedLinks,
+} from './account-link-common.js';
 import { hashLinkToken } from './link-token.js';
 
 const KIND = 'EMAIL_VERIFICATION' as const;
 
-const invalidLink = () =>
-  new BadRequestException(
-    withCode(ErrorCode.LINK_INVALID, 'Este link não vale mais. Peça um novo.'),
-  );
-
 const tooMany = (code: ErrorCode, message: string) =>
   new HttpException(withCode(code, message), HttpStatus.TOO_MANY_REQUESTS);
 
-/**
- * Trava a linha do usuário até o fim da transação. É a primeira instrução do
- * pedido e da confirmação, na mesma ordem, para os dois não se travarem em
- * ciclo. FOR NO KEY UPDATE conflita consigo mesmo sem bloquear as checagens
- * de chave estrangeira.
- */
-async function lockUser(
-  tx: Prisma.TransactionClient,
-  userId: string,
-): Promise<void> {
-  await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
-}
+/** O 429 de cada limite por conta. */
+const LIMIT_ERRORS = {
+  TOO_SOON: () =>
+    tooMany(
+      ErrorCode.LINK_REQUEST_TOO_SOON,
+      'Você acabou de pedir um link. Espere um minuto e tente de novo.',
+    ),
+  DAILY: () =>
+    tooMany(
+      ErrorCode.LINK_REQUEST_DAILY_LIMIT,
+      'Você já pediu links demais. Tente de novo mais tarde.',
+    ),
+};
 
 /** Pedido e confirmação dos links da conta. */
 @Injectable()
@@ -76,19 +72,10 @@ export class AccountLinksService {
       // Lida depois do lock: um pedido que esperou na fila mede o intervalo
       // com a hora em que de fato roda.
       const now = this.clock.now();
-      await this.assertCanRequest(tx, userId, now);
+      const limit = await linkRequestLimit(tx, userId, KIND, now);
+      if (limit) throw LIMIT_ERRORS[limit]();
 
-      const previous = { userId, kind: KIND, usedAt: null, revokedAt: null };
-      // Os que ainda iam sair primeiro, antes de o filtro por revokedAt os
-      // esconder.
-      await tx.accountLink.updateMany({
-        where: { ...previous, status: 'PENDING' },
-        data: { revokedAt: now, status: 'SKIPPED' },
-      });
-      await tx.accountLink.updateMany({
-        where: previous,
-        data: { revokedAt: now },
-      });
+      await revokeUnusedLinks(tx, userId, KIND, now);
       await tx.accountLink.create({
         data: { kind: KIND, userId, createdAt: now, nextAttemptAt: now },
       });
@@ -124,14 +111,7 @@ export class AccountLinksService {
       if (link.user.emailVerifiedAt !== null) return;
 
       const now = this.clock.now();
-      if (
-        link.usedAt !== null ||
-        link.revokedAt !== null ||
-        link.expiresAt === null ||
-        link.expiresAt <= now
-      ) {
-        throw invalidLink();
-      }
+      if (!isLinkUsable(link, now)) throw invalidLink();
 
       // O envio não trava o usuário: o filtro pelo hash cobre uma troca do
       // código entre a leitura e a gravação.
@@ -145,36 +125,5 @@ export class AccountLinksService {
         data: { emailVerifiedAt: now },
       });
     });
-  }
-
-  /** Limites por conta: um por minuto e um máximo na janela de 24 horas. */
-  private async assertCanRequest(
-    tx: Prisma.TransactionClient,
-    userId: string,
-    now: Date,
-  ): Promise<void> {
-    const recent = await tx.accountLink.findMany({
-      where: { userId, kind: KIND },
-      orderBy: { createdAt: 'desc' },
-      take: LINK_REQUEST_DAILY_MAX,
-      select: { createdAt: true },
-    });
-    const ageOf = (link: { createdAt: Date }) =>
-      now.getTime() - link.createdAt.getTime();
-
-    const latest = recent.at(0);
-    if (latest && ageOf(latest) < LINK_REQUEST_INTERVAL_MS) {
-      throw tooMany(
-        ErrorCode.LINK_REQUEST_TOO_SOON,
-        'Você acabou de pedir um link. Espere um minuto e tente de novo.',
-      );
-    }
-    const oldest = recent.at(LINK_REQUEST_DAILY_MAX - 1);
-    if (oldest && ageOf(oldest) < LINK_REQUEST_WINDOW_MS) {
-      throw tooMany(
-        ErrorCode.LINK_REQUEST_DAILY_LIMIT,
-        'Você já pediu links demais. Tente de novo mais tarde.',
-      );
-    }
   }
 }

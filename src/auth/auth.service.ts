@@ -100,7 +100,11 @@ export class AuthService {
       );
     }
 
-    const payload: JwtPayload = { sub: user.id, email: user.email };
+    const payload: JwtPayload = {
+      sub: user.id,
+      email: user.email,
+      ver: user.sessionVersion,
+    };
     const accessToken = await this.jwt.signAsync(payload);
 
     return { accessToken, user: UserResponseDto.from(user) };
