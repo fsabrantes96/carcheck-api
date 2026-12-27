@@ -74,6 +74,10 @@ export const ErrorCode = {
   LINK_INVALID: 'LINK_INVALID',
   /** O link de confirmação é de uma conta diferente da que está logada. */
   LINK_FROM_ANOTHER_ACCOUNT: 'LINK_FROM_ANOTHER_ACCOUNT',
+  /** A ação exige o e-mail da conta confirmado. */
+  EMAIL_NOT_VERIFIED: 'EMAIL_NOT_VERIFIED',
+  /** A conta já fez o máximo de pedidos de avaliação das últimas 24 horas. */
+  APPOINTMENT_DAILY_LIMIT: 'APPOINTMENT_DAILY_LIMIT',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

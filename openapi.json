@@ -4008,7 +4008,9 @@
           "LINK_REQUEST_TOO_SOON",
           "LINK_REQUEST_DAILY_LIMIT",
           "LINK_INVALID",
-          "LINK_FROM_ANOTHER_ACCOUNT"
+          "LINK_FROM_ANOTHER_ACCOUNT",
+          "EMAIL_NOT_VERIFIED",
+          "APPOINTMENT_DAILY_LIMIT"
         ],
         "description": "Código do erro, estável e legível por máquina. O cliente decide por ele, não pela mensagem, que é texto para pessoas e pode mudar. A lista pode crescer; trate code desconhecido pelo status HTTP."
       },

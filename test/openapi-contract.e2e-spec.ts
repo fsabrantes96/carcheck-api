@@ -1210,6 +1210,43 @@ describe('Contrato OpenAPI (e2e)', () => {
     });
   });
 
+  describe('e-mail confirmado e limite de pedidos', () => {
+    const GUARDED = ['/listings', '/appointments', '/inspectors/me'];
+
+    it.each(GUARDED)(
+      'POST %s documenta o 403 com EMAIL_NOT_VERIFIED, no formato de erro',
+      (path) => {
+        const route = op('post', path);
+
+        expect(route?.responses['403']?.description ?? '').toContain(
+          'EMAIL_NOT_VERIFIED',
+        );
+        expect(errorSchema(route, '403')).toEqual(ERROR_REF);
+      },
+    );
+
+    it('nenhuma outra rota cita EMAIL_NOT_VERIFIED', () => {
+      const citing = operations(doc)
+        .filter(([, operation]) =>
+          (operation.responses['403']?.description ?? '').includes(
+            'EMAIL_NOT_VERIFIED',
+          ),
+        )
+        .map(([name]) => name)
+        .sort();
+
+      expect(citing).toEqual(GUARDED.map((path) => `POST ${path}`).sort());
+    });
+
+    it('o 429 de POST /appointments cita também o limite por conta', () => {
+      const description =
+        op('post', '/appointments')?.responses['429']?.description ?? '';
+
+      expect(description).toContain('APPOINTMENT_DAILY_LIMIT');
+      expect(description).toContain('10 requisições por minuto por IP');
+    });
+  });
+
   describe('laudo', () => {
     const PATH = '/appointments/{id}/report';
     const OPEN = 'A lista pode crescer; trate valor desconhecido sem quebrar.';

@@ -245,6 +245,7 @@ describe('AppointmentsService.create', () => {
           meetingNeighborhood: 'Centro',
           meetingCity: 'Barretos',
           meetingState: 'SP',
+          createdAt: new Date(NOW),
         },
         select: { id: true },
       });
@@ -604,6 +605,184 @@ describe('AppointmentsService.create', () => {
       prisma.appointment.create.mockRejectedValue(other);
 
       await expect(service.create('buyer', dto())).rejects.toBe(other);
+    });
+  });
+
+  describe('limite de pedidos por conta', () => {
+    const DAY = 24 * 3_600_000;
+    const LIMIT_MESSAGE =
+      'Você já fez 10 pedidos de avaliação nas últimas 24 horas. Tente de novo mais tarde.';
+
+    /** Instantes `ms` antes de NOW. */
+    const before = (ms: number) => new Date(Date.parse(NOW) - ms);
+
+    /** count que aplica o filtro de createdAt sobre os pedidos gravados. */
+    function storedRequests(createdAt: Date[]) {
+      prisma.appointment.count.mockImplementation(
+        ({ where }: { where: { createdAt?: { gt?: Date; gte?: Date } } }) =>
+          Promise.resolve(
+            createdAt.filter(
+              (at) =>
+                (!where.createdAt?.gt || at > where.createdAt.gt) &&
+                (!where.createdAt?.gte || at >= where.createdAt.gte),
+            ).length,
+          ),
+      );
+    }
+
+    const recent = (n: number) =>
+      Array.from({ length: n }, () => before(60_000));
+
+    it('aceita o décimo pedido (9 nas últimas 24 horas)', async () => {
+      storedRequests(recent(9));
+
+      await expect(service.create('buyer', dto())).resolves.toBeInstanceOf(
+        BuyerAppointmentResponseDto,
+      );
+    });
+
+    it.each([10, 25])(
+      'com %i pedidos nas últimas 24 horas lança 429 APPOINTMENT_DAILY_LIMIT, sem criar nem avisar',
+      async (n) => {
+        storedRequests(recent(n));
+
+        const promise = service.create('buyer', dto());
+
+        await expectRejection(promise, HttpException, LIMIT_MESSAGE);
+        await expect(promise).rejects.toMatchObject({ status: 429 });
+        expect(await rejectionCode(promise)).toBe('APPOINTMENT_DAILY_LIMIT');
+        expect(prisma.appointment.create).not.toHaveBeenCalled();
+        expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it('conta os pedidos da conta como compradora, em qualquer estado, nas últimas 24 horas do CLOCK', async () => {
+      await service.create('buyer', dto());
+
+      expect(prisma.appointment.count).toHaveBeenCalledWith({
+        where: { buyerId: 'buyer', createdAt: { gt: before(DAY) } },
+      });
+    });
+
+    it('aceita quando o décimo mais antigo completa exatamente 24 horas', async () => {
+      storedRequests([...recent(9), before(DAY)]);
+
+      await expect(service.create('buyer', dto())).resolves.toBeInstanceOf(
+        BuyerAppointmentResponseDto,
+      );
+    });
+
+    it('recusa 1 ms antes de o décimo mais antigo completar 24 horas', async () => {
+      storedRequests([...recent(9), before(DAY - 1)]);
+
+      await expectRejection(
+        service.create('buyer', dto()),
+        HttpException,
+        LIMIT_MESSAGE,
+      );
+    });
+
+    it('trava a linha do comprador com FOR NO KEY UPDATE antes de contar, tudo pelo tx', async () => {
+      const tx = setupPrisma();
+      prisma.$transaction.mockImplementation(
+        (fn: (client: PrismaMock) => Promise<unknown>) => fn(tx),
+      );
+
+      await service.create('buyer', dto());
+
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      expect(prisma.appointment.count).not.toHaveBeenCalled();
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+      const [strings, ...values] = tx.$queryRaw.mock.calls[1] as [
+        TemplateStringsArray,
+        ...unknown[],
+      ];
+      expect(strings.join('?')).toMatch(
+        /FROM "User" WHERE "id" = \? FOR NO KEY UPDATE/,
+      );
+      expect(values).toEqual(['buyer']);
+      expect(tx.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan(
+        tx.appointment.count.mock.invocationCallOrder[0],
+      );
+      expect(tx.appointment.count.mock.invocationCallOrder[0]).toBeLessThan(
+        tx.appointment.create.mock.invocationCallOrder[0],
+      );
+    });
+
+    it.each<[string, string, () => void]>([
+      [
+        '404 do anúncio',
+        'Anúncio não encontrado',
+        () => prisma.$queryRaw.mockResolvedValue([]),
+      ],
+      [
+        '403 do próprio anúncio',
+        'Você não pode agendar avaliação do seu próprio anúncio',
+        () =>
+          prisma.$queryRaw.mockResolvedValue([
+            { sellerId: 'buyer', status: 'ACTIVE' },
+          ]),
+      ],
+      [
+        '404 do avaliador',
+        'Avaliador não encontrado',
+        () => prisma.inspectorProfile.findFirst.mockResolvedValue(null),
+      ],
+      [
+        '403 de avaliar consigo mesmo',
+        'Você não pode agendar uma avaliação consigo mesmo',
+        () =>
+          prisma.inspectorProfile.findFirst.mockResolvedValue({
+            ...INSPECTOR,
+            userId: 'buyer',
+          }),
+      ],
+      [
+        '409 do avaliador vendedor',
+        'Este avaliador não está disponível para este anúncio',
+        () =>
+          prisma.inspectorProfile.findFirst.mockResolvedValue({
+            ...INSPECTOR,
+            userId: 'seller',
+          }),
+      ],
+      [
+        '409 do preço',
+        'Este avaliador está indisponível no momento',
+        () =>
+          prisma.inspectorProfile.findFirst.mockResolvedValue({
+            ...INSPECTOR,
+            basePriceCents: 4999,
+          }),
+      ],
+      [
+        '409 do endereço',
+        'Este avaliador ainda não cadastrou o endereço da avaliação',
+        () =>
+          prisma.inspectorProfile.findFirst.mockResolvedValue(
+            INSPECTOR_WITHOUT_ADDRESS,
+          ),
+      ],
+      [
+        '409 do duplicado',
+        'Você já tem um agendamento em andamento para este anúncio com este avaliador',
+        () =>
+          prisma.appointment.findFirst.mockResolvedValue({ id: 'duplicado' }),
+      ],
+      [
+        '409 do horário',
+        'O avaliador não está disponível nesse horário',
+        () =>
+          prisma.appointment.findFirst.mockImplementation(
+            ({ where }: { where: Record<string, unknown> }) =>
+              Promise.resolve('buyerId' in where ? null : { id: 'ocupado' }),
+          ),
+      ],
+    ])('o %s vem antes do 429', async (_case, message, arrange) => {
+      storedRequests(recent(10));
+      arrange();
+
+      await expect(service.create('buyer', dto())).rejects.toThrow(message);
     });
   });
 });

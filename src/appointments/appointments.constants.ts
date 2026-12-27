@@ -42,6 +42,15 @@ export const MEETING_ADDRESS_VISIBLE: Record<AppointmentStatus, boolean> = {
 /** Horizonte máximo para agendar, em dias. */
 export const MAX_ADVANCE_DAYS = 60;
 
+/**
+ * Máximo de pedidos que uma conta cria, como compradora, dentro da janela. O
+ * limite por IP da rota é outro e não depende deste.
+ */
+export const APPOINTMENT_DAILY_MAX = 10;
+export const APPOINTMENT_DAILY_WINDOW_HOURS = 24;
+export const APPOINTMENT_DAILY_WINDOW_MS =
+  APPOINTMENT_DAILY_WINDOW_HOURS * 3_600_000;
+
 /** Prazos de cada etapa (docs/appointments-design.md, seções 4 e 11). */
 export const SELLER_RESPONSE_WINDOW_MINUTES = 24 * 60;
 export const INSPECTOR_RESPONSE_WINDOW_MINUTES = 24 * 60;

@@ -633,6 +633,46 @@ describe('Codes de domínio (e2e)', () => {
       });
     });
 
+    it('APPOINTMENT_DAILY_LIMIT: o décimo primeiro pedido em 24 horas', async () => {
+      const listingId = await createListing();
+      const created = await requestAppointment(listingId).expect(201);
+      await act(buyer, created.body.id, 'cancel').expect(200);
+      const stored = await prisma.appointment.findUniqueOrThrow({
+        where: { id: created.body.id },
+      });
+      const { id: _id, updatedAt: _updatedAt, ...copy } = stored;
+      await prisma.appointment.createMany({
+        data: Array.from({ length: 9 }, () => copy),
+      });
+
+      const res = await requestAppointment(listingId);
+
+      expectCoded(
+        res,
+        429,
+        'APPOINTMENT_DAILY_LIMIT',
+        'Você já fez 10 pedidos de avaliação nas últimas 24 horas. Tente de novo mais tarde.',
+      );
+    });
+
+    it('EMAIL_NOT_VERIFIED: publicar sem o e-mail confirmado', async () => {
+      const unconfirmed = await registerAndLogin(app, 'novo@x.com', 'Nina', {
+        emailVerified: false,
+      });
+
+      const res = await server()
+        .post('/listings')
+        .set(auth(unconfirmed))
+        .send(listingPayload());
+
+      expectCoded(
+        res,
+        403,
+        'EMAIL_NOT_VERIFIED',
+        'Confirme o seu e-mail para continuar.',
+      );
+    });
+
     it('FORBIDDEN: participante cujo papel não pode agir', async () => {
       const listingId = await createListing();
       const created = await requestAppointment(listingId).expect(201);
