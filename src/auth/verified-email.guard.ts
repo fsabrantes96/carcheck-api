@@ -18,7 +18,8 @@ import type { AuthenticatedRequest } from './types/jwt-payload.js';
  * Só está onde a conta começa algo que envolve outras pessoas: publicar
  * anúncio, pedir avaliação e virar avaliador. Ler, editar, pausar, cancelar,
  * responder pedidos e enviar laudo não têm o bloqueio: quem chega a essas
- * telas já precisou confirmar antes.
+ * telas já precisou confirmar antes. Vale para o que foi criado sob este
+ * bloqueio; o que uma conta sem confirmação criou antes dele segue utilizável.
  */
 @Injectable()
 export class VerifiedEmailGuard implements CanActivate {
