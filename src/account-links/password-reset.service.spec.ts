@@ -33,6 +33,9 @@ function createClient() {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       create: vi.fn(),
     },
+    emailMessage: {
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
   };
 }
 
@@ -243,6 +246,7 @@ describe('PasswordResetService', () => {
       expect(await rejectionCode(reset())).toBe('LINK_INVALID');
       expect(prisma.user.update).not.toHaveBeenCalled();
       expect(prisma.accountLink.updateMany).not.toHaveBeenCalled();
+      expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
     };
 
     it('procura o link pelo hash e pelo tipo, antes e depois do lock', async () => {
@@ -401,8 +405,92 @@ describe('PasswordResetService', () => {
       expect(tx.accountLink.findFirst).toHaveBeenCalledTimes(1);
       expect(tx.accountLink.updateMany).toHaveBeenCalledTimes(3);
       expect(tx.user.update).toHaveBeenCalledTimes(1);
+      expect(tx.emailMessage.createMany).toHaveBeenCalledTimes(1);
       expect(prisma.accountLink.updateMany).not.toHaveBeenCalled();
       expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+    });
+
+    it('põe na fila um aviso só de senha trocada, para a conta, com a hora do CLOCK', async () => {
+      const clock = new FakeClock(NOW);
+      service = new PasswordResetService(
+        prisma as unknown as PrismaService,
+        clock,
+      );
+      // O relógio anda depois da gravação: a fila usa a hora da troca.
+      prisma.user.update.mockImplementation(() => {
+        clock.advanceMs(1000);
+        return Promise.resolve({});
+      });
+      link(row({ expiresAt: new Date(NOW.getTime() + HOUR) }));
+
+      await reset();
+
+      expect(prisma.emailMessage.createMany.mock.calls).toStrictEqual([
+        [
+          {
+            data: [
+              {
+                kind: 'PASSWORD_CHANGED',
+                userId: 'u1',
+                createdAt: NOW,
+                nextAttemptAt: NOW,
+              },
+            ],
+            skipDuplicates: true,
+          },
+        ],
+      ]);
+    });
+
+    it('usa na fila a hora de depois do lock, a mesma do usedAt', async () => {
+      const clock = new FakeClock(NOW);
+      service = new PasswordResetService(
+        prisma as unknown as PrismaService,
+        clock,
+      );
+      prisma.$queryRaw.mockImplementationOnce(() => {
+        clock.advanceMs(1000);
+        return Promise.resolve([]);
+      });
+      link(row({ expiresAt: new Date(NOW.getTime() + HOUR) }));
+
+      await reset();
+
+      const locked = new Date(NOW.getTime() + 1000);
+      expect(prisma.accountLink.updateMany.mock.calls[0]?.[0]).toMatchObject({
+        data: { usedAt: locked },
+      });
+      expect(prisma.emailMessage.createMany.mock.calls[0]?.[0]).toMatchObject({
+        data: [{ createdAt: locked, nextAttemptAt: locked }],
+      });
+    });
+
+    it('põe o aviso depois de gravar a senha', async () => {
+      link();
+
+      await reset();
+
+      expect(order(prisma.user.update)).toBeLessThan(
+        order(prisma.emailMessage.createMany),
+      );
+    });
+
+    it('não põe aviso quando o código é trocado antes da gravação', async () => {
+      prisma.accountLink.updateMany.mockResolvedValue({ count: 0 });
+      link();
+
+      await expect(reset()).rejects.toThrow(INVALID_MESSAGE);
+
+      expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
+    });
+
+    it('deixa o erro da fila subir, para a transação desfazer a troca', async () => {
+      const failure = new Error('fila fora');
+      prisma.emailMessage.createMany.mockRejectedValue(failure);
+      link();
+
+      await expect(reset()).rejects.toBe(failure);
     });
   });
 });

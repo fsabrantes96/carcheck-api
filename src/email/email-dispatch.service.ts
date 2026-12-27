@@ -6,8 +6,10 @@ import type { EmailConfig } from '../config/email-config.js';
 import type {
   AppointmentStatus,
   EmailKind,
+  Prisma,
 } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { buildPasswordChangedEmail } from './account-emails.js';
 import { buildAppointmentEmail } from './appointment-emails.js';
 import {
   BATCH_SIZE,
@@ -16,6 +18,8 @@ import {
   minutesAfter,
   RETRY_DELAYS_MINUTES,
 } from './email-common.js';
+import type { EmailContent } from './email-content.js';
+import type { AppointmentEmailKind } from './email-queue.js';
 import { EMAIL_SENDER } from './email-sender.js';
 import type { EmailSender } from './email-sender.js';
 
@@ -44,7 +48,7 @@ const upcoming: Validity = ({ status, startsAt }, now) =>
   status === 'ACCEPTED' && startsAt > now;
 
 /** Quando o aviso ainda vale; um kind novo não compila sem a regra dele. */
-const STILL_VALID: Record<EmailKind, Validity> = {
+const STILL_VALID: Record<AppointmentEmailKind, Validity> = {
   SELLER_REQUEST_PENDING: awaitingAnswer('AWAITING_SELLER'),
   INSPECTOR_REQUEST_PENDING: awaitingAnswer('REQUESTED'),
   APPOINTMENT_CONFIRMED: upcoming,
@@ -55,6 +59,62 @@ const STILL_VALID: Record<EmailKind, Validity> = {
   APPOINTMENT_EXPIRED: ({ status }) => status === 'EXPIRED',
   APPOINTMENT_REMINDER: upcoming,
 };
+
+/** O que do agendamento vai para o aviso, e o que diz se ele ainda vale. */
+const APPOINTMENT_SELECT = {
+  id: true,
+  buyerId: true,
+  sellerId: true,
+  inspectorUserId: true,
+  endedBy: true,
+  sellerAcceptedAt: true,
+  status: true,
+  startsAt: true,
+  expiresAt: true,
+  meetingNeighborhood: true,
+  meetingCity: true,
+  listing: { select: { title: true } },
+} satisfies Prisma.AppointmentSelect;
+
+/** A mensagem relida na hora do envio. */
+interface Notice {
+  userId: string;
+  createdAt: Date;
+  appointment: Prisma.AppointmentGetPayload<{
+    select: typeof APPOINTMENT_SELECT;
+  }> | null;
+}
+
+/**
+ * O e-mail da mensagem, ou null quando o aviso não vale mais. O aviso da conta
+ * não tem regra de agendamento.
+ */
+function contentOf(
+  kind: EmailKind,
+  { userId, createdAt, appointment }: Notice,
+  now: Date,
+  webBaseUrl: string,
+): EmailContent | null {
+  if (kind === 'PASSWORD_CHANGED') {
+    return buildPasswordChangedEmail({ changedAt: createdAt, webBaseUrl });
+  }
+  // O CHECK exige o agendamento nos outros avisos.
+  if (!appointment) return null;
+  const recipient = participantOf(appointment, userId);
+  if (!STILL_VALID[kind](appointment, now) || recipient === null) return null;
+  return buildAppointmentEmail(kind, {
+    appointmentId: appointment.id,
+    recipient,
+    endedBy: appointment.endedBy,
+    sellerAcceptedAt: appointment.sellerAcceptedAt,
+    title: appointment.listing.title,
+    startsAt: appointment.startsAt,
+    expiresAt: appointment.expiresAt,
+    neighborhood: appointment.meetingNeighborhood,
+    city: appointment.meetingCity,
+    webBaseUrl,
+  });
+}
 
 /** A mensagem reservada por esta execução. */
 interface Claim {
@@ -145,22 +205,7 @@ export class EmailDispatchService {
         createdAt: true,
         userId: true,
         user: { select: { email: true } },
-        appointment: {
-          select: {
-            id: true,
-            buyerId: true,
-            sellerId: true,
-            inspectorUserId: true,
-            endedBy: true,
-            sellerAcceptedAt: true,
-            status: true,
-            startsAt: true,
-            expiresAt: true,
-            meetingNeighborhood: true,
-            meetingCity: true,
-            listing: { select: { title: true } },
-          },
-        },
+        appointment: { select: APPOINTMENT_SELECT },
       },
     });
     // Um lote lento pode passar da reserva: se outra instância reservou de
@@ -174,13 +219,11 @@ export class EmailDispatchService {
       attempts: claim.attempts,
     };
 
-    const { appointment } = message;
-    const recipient = participantOf(appointment, message.userId);
-    if (
-      now.getTime() - message.createdAt.getTime() > MAX_AGE_MS ||
-      !STILL_VALID[claim.kind](appointment, now) ||
-      recipient === null
-    ) {
+    const content =
+      now.getTime() - message.createdAt.getTime() > MAX_AGE_MS
+        ? null
+        : contentOf(claim.kind, message, now, config.webBaseUrl);
+    if (content === null) {
       await this.prisma.emailMessage.updateMany({
         where: stillClaimed,
         data: { status: 'SKIPPED' },
@@ -192,18 +235,7 @@ export class EmailDispatchService {
       await this.sender.send({
         id: claim.id,
         to: message.user.email,
-        ...buildAppointmentEmail(claim.kind, {
-          appointmentId: appointment.id,
-          recipient,
-          endedBy: appointment.endedBy,
-          sellerAcceptedAt: appointment.sellerAcceptedAt,
-          title: appointment.listing.title,
-          startsAt: appointment.startsAt,
-          expiresAt: appointment.expiresAt,
-          neighborhood: appointment.meetingNeighborhood,
-          city: appointment.meetingCity,
-          webBaseUrl: config.webBaseUrl,
-        }),
+        ...content,
       });
     } catch (error) {
       await this.registerFailure(claim, now, error);

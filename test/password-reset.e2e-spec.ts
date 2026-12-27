@@ -453,6 +453,118 @@ describe('Troca de senha por link (e2e)', () => {
     });
   });
 
+  describe('aviso de senha trocada', () => {
+    const notices = () =>
+      prisma.emailMessage.findMany({
+        where: { kind: 'PASSWORD_CHANGED' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: {
+          userId: true,
+          appointmentId: true,
+          status: true,
+          attempts: true,
+          createdAt: true,
+          nextAttemptAt: true,
+        },
+      });
+    const notice = (userId: string) => ({
+      userId,
+      appointmentId: null,
+      status: 'PENDING',
+      attempts: 0,
+      createdAt: clock.now(),
+      nextAttemptAt: clock.now(),
+    });
+
+    it('a troca põe um aviso na fila para a conta que trocou', async () => {
+      const user = await register();
+      await register('joao@x.com');
+      const token = await requestToken();
+      clock.advanceMinutes(5);
+
+      await reset(token).expect(204);
+
+      expect(await notices()).toEqual([notice(user.id)]);
+    });
+
+    it('código inventado e senha fora das regras não põem aviso', async () => {
+      await register();
+      const token = await requestToken();
+
+      await reset('inventado').expect(400);
+      await reset(token, '1234567').expect(400);
+
+      expect(await notices()).toEqual([]);
+    });
+
+    it('um código já usado não põe outro aviso', async () => {
+      await register();
+      const token = await requestToken();
+      await reset(token).expect(204);
+
+      await reset(token).expect(400);
+
+      expect(await notices()).toHaveLength(1);
+    });
+
+    it('duas trocas seguidas geram dois avisos', async () => {
+      const user = await register();
+      await reset(await requestToken()).expect(204);
+      const first = notice(user.id);
+      clock.advanceMinutes(1);
+
+      await reset(await requestToken()).expect(204);
+
+      expect(await notices()).toEqual([first, notice(user.id)]);
+    });
+
+    it('duas trocas simultâneas com o mesmo código geram um aviso só', async () => {
+      await register();
+      const token = await requestToken();
+
+      await Promise.all([reset(token), reset(token)]);
+
+      expect(await notices()).toHaveLength(1);
+    });
+
+    describe('quando a gravação da fila falha no banco', () => {
+      afterEach(async () => {
+        await prisma.$executeRawUnsafe(
+          `DROP TRIGGER IF EXISTS e2e_fail_email ON "EmailMessage"`,
+        );
+        await prisma.$executeRawUnsafe(
+          `DROP FUNCTION IF EXISTS e2e_fail_email()`,
+        );
+      });
+
+      it('a senha antiga continua valendo e o mesmo link funciona depois', async () => {
+        await register();
+        const token = await requestToken();
+        const before = await userByEmail();
+        await prisma.$executeRawUnsafe(
+          `CREATE OR REPLACE FUNCTION e2e_fail_email() RETURNS trigger LANGUAGE plpgsql
+           AS $$ BEGIN RAISE EXCEPTION 'falha proposital da fila'; END $$`,
+        );
+        await prisma.$executeRawUnsafe(
+          `CREATE TRIGGER e2e_fail_email BEFORE INSERT ON "EmailMessage"
+           FOR EACH ROW EXECUTE FUNCTION e2e_fail_email()`,
+        );
+
+        await reset(token).expect(500);
+
+        expect(await userByEmail()).toEqual(before);
+        expect((await passwordLinks())[0].usedAt).toBeNull();
+        await login(DEFAULT_PASSWORD).expect(200);
+        await prisma.$executeRawUnsafe(
+          `DROP TRIGGER e2e_fail_email ON "EmailMessage"`,
+        );
+        await reset(token).expect(204);
+        await login(NEW_PASSWORD).expect(200);
+        expect(await notices()).toHaveLength(1);
+      });
+    });
+  });
+
   describe('envio', () => {
     it('o link na fila há mais de 1 hora vira SKIPPED', async () => {
       await register();

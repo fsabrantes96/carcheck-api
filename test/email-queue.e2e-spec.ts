@@ -163,6 +163,41 @@ describe('Fila de e-mails (e2e)', () => {
     expect(await prisma.emailMessage.findMany()).toEqual(before);
   });
 
+  describe('o CHECK do agendamento no aviso', () => {
+    const data = () => ({
+      userId: buyer.id,
+      nextAttemptAt: new Date(),
+      createdAt: new Date(),
+    });
+
+    it('recusa o aviso de senha trocada com agendamento', async () => {
+      const id = await createRequest();
+
+      await expect(
+        prisma.emailMessage.create({
+          data: { ...data(), kind: 'PASSWORD_CHANGED', appointmentId: id },
+        }),
+      ).rejects.toThrow('EmailMessage_appointment_chk');
+    });
+
+    it('recusa o aviso de agendamento sem agendamento', async () => {
+      await expect(
+        prisma.emailMessage.create({
+          data: { ...data(), kind: 'REPORT_READY' },
+        }),
+      ).rejects.toThrow('EmailMessage_appointment_chk');
+    });
+
+    it('aceita dois avisos de senha trocada da mesma conta', async () => {
+      const notice = { kind: 'PASSWORD_CHANGED', userId: buyer.id } as const;
+
+      await enqueueEmail(prisma, notice, new Date());
+      await enqueueEmail(prisma, notice, new Date());
+
+      expect(await prisma.emailMessage.count()).toBe(2);
+    });
+  });
+
   const reportBody = {
     items: ['ENGINE', 'BODYWORK_PAINT', 'SUSPENSION_BRAKES', 'DOCUMENTS'].map(
       (item) => ({ item, result: 'OK' }),

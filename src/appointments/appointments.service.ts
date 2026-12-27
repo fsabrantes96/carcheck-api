@@ -11,12 +11,12 @@ import type { Clock } from '../common/clock/clock.js';
 import { ErrorCode, withCode } from '../common/errors/error-code.js';
 import { splitPlatformFee } from '../common/money/platform-fee.js';
 import { enqueueEmail } from '../email/email-queue.js';
+import type { AppointmentEmailKind } from '../email/email-queue.js';
 import { isUniqueViolationOn } from '../common/prisma/prisma-errors.js';
 import { BUSINESS_RULES } from '../config/business-rules.js';
 import type { BusinessRules } from '../config/business-rules.js';
 import type {
   AppointmentStatus,
-  EmailKind,
   ListingStatus,
   Prisma,
 } from '../generated/prisma/client.js';
@@ -710,7 +710,7 @@ export class AppointmentsService {
    */
   private async notify(
     db: Pick<PrismaService, 'emailMessage'>,
-    kind: EmailKind,
+    kind: AppointmentEmailKind,
     appointmentId: string,
     now: Date,
     userIds: string[],

@@ -252,6 +252,7 @@ enum EmailKind {
   APPOINTMENT_CANCELLED // um participante cancelou a avaliação
   APPOINTMENT_EXPIRED // o pedido venceu sem resposta
   APPOINTMENT_REMINDER // a avaliação confirmada está chegando
+  PASSWORD_CHANGED // a senha da conta foi trocada
 }
 
 enum EmailStatus {
@@ -263,20 +264,25 @@ enum EmailStatus {
 
 /// Fila de e-mails a enviar (outbox), gravada na mesma transação da mudança de
 /// estado. Não guarda endereço, assunto nem corpo: tudo é montado no envio.
+/// ATENÇÃO: o CHECK EmailMessage_appointment_chk (só PASSWORD_CHANGED fica sem
+/// agendamento, e ele sempre fica sem) fica só no SQL da migration
+/// add_password_changed_email; o Prisma não o enxerga.
 model EmailMessage {
-  id            String      @id @default(uuid())
+  id            String       @id @default(uuid())
   kind          EmailKind
-  status        EmailStatus @default(PENDING)
+  status        EmailStatus  @default(PENDING)
   userId        String // destinatário
-  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  appointmentId String
-  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
-  attempts      Int         @default(0)
-  nextAttemptAt DateTime    @db.Timestamptz(3)
-  sentAt        DateTime?   @db.Timestamptz(3)
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointmentId String? // nulo só no aviso da conta (PASSWORD_CHANGED)
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  attempts      Int          @default(0)
+  nextAttemptAt DateTime     @db.Timestamptz(3)
+  sentAt        DateTime?    @db.Timestamptz(3)
   lastError     String? // só o código do erro ou um texto fixo
-  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
 
+  // No Postgres, nulos não se repetem entre si: duas trocas de senha da mesma
+  // conta geram dois avisos, que é o desejado.
   @@unique([kind, appointmentId, userId])
   @@index([status, nextAttemptAt])
 }

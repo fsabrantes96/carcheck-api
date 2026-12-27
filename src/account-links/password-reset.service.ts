@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { hashPassword } from '../auth/password-hash.js';
 import { CLOCK } from '../common/clock/clock.js';
 import type { Clock } from '../common/clock/clock.js';
+import { enqueueEmail } from '../email/email-queue.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   invalidLink,
@@ -54,8 +55,8 @@ export class PasswordResetService {
   }
 
   /**
-   * Troca a senha pelo código do link e derruba os logins abertos. Não abre
-   * sessão nem diz de quem é a conta.
+   * Troca a senha pelo código do link, derruba os logins abertos e põe na fila
+   * o aviso à conta. Não abre sessão nem diz de quem é a conta.
    */
   async reset(token: string, password: string): Promise<void> {
     const tokenHash = hashLinkToken(token);
@@ -103,6 +104,12 @@ export class PasswordResetService {
         },
       });
       await revokeUnusedLinks(tx, found.userId, KIND, now);
+      // Na mesma transação: sem o aviso na fila, a troca não vale.
+      await enqueueEmail(
+        tx,
+        { kind: 'PASSWORD_CHANGED', userId: found.userId },
+        now,
+      );
     });
   }
 }
