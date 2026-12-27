@@ -1125,6 +1125,16 @@ describe('Contrato OpenAPI (e2e)', () => {
         doc.components.schemas.UserResponseDto.properties,
       ).not.toHaveProperty('emailVerified');
     });
+
+    it('a descrição do emailVerified cita EMAIL_NOT_VERIFIED, e não diz que nenhuma ação depende dele', () => {
+      const current = doc.components.schemas.CurrentUserResponseDto;
+      const description = (
+        current.properties?.emailVerified as { description?: string }
+      ).description;
+
+      expect(description).toContain('EMAIL_NOT_VERIFIED');
+      expect(description).not.toContain('Nenhuma ação depende disso');
+    });
   });
 
   describe('sessão e troca de senha', () => {
