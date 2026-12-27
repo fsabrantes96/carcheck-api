@@ -196,6 +196,28 @@ describe('Fila de e-mails (e2e)', () => {
 
       expect(await prisma.emailMessage.count()).toBe(2);
     });
+
+    it.each([
+      'INSPECTOR_PROFILE_PENDING',
+      'INSPECTOR_PROFILE_VERIFIED',
+    ] as const)('recusa o aviso %s com agendamento', async (kind) => {
+      const id = await createRequest();
+
+      await expect(
+        prisma.emailMessage.create({
+          data: { ...data(), kind, appointmentId: id },
+        }),
+      ).rejects.toThrow('EmailMessage_appointment_chk');
+    });
+
+    it.each([
+      'INSPECTOR_PROFILE_PENDING',
+      'INSPECTOR_PROFILE_VERIFIED',
+    ] as const)('aceita o aviso %s sem agendamento', async (kind) => {
+      await enqueueEmail(prisma, { kind, userId: buyer.id }, new Date());
+
+      expect(await prisma.emailMessage.count({ where: { kind } })).toBe(1);
+    });
   });
 
   const reportBody = {

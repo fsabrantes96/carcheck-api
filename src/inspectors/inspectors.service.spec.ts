@@ -75,7 +75,11 @@ type PrismaMock = {
     create: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
   };
-  user: { update: ReturnType<typeof vi.fn> };
+  user: {
+    update: ReturnType<typeof vi.fn>;
+    findMany: ReturnType<typeof vi.fn>;
+  };
+  emailMessage: { createMany: ReturnType<typeof vi.fn> };
   $transaction: ReturnType<typeof vi.fn>;
 };
 
@@ -93,7 +97,8 @@ describe('InspectorsService', () => {
         create: vi.fn(),
         update: vi.fn(),
       },
-      user: { update: vi.fn() },
+      user: { update: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+      emailMessage: { createMany: vi.fn() },
       $transaction: vi.fn(),
     };
     // Forma com callback (transação interativa): chama com o próprio mock.
@@ -238,6 +243,67 @@ describe('InspectorsService', () => {
       prisma.inspectorProfile.create.mockRejectedValue(error);
 
       await expect(service.create('u1', dto)).rejects.toBe(error);
+    });
+  });
+
+  describe('aviso aos administradores no create', () => {
+    beforeEach(() => {
+      prisma.inspectorProfile.findUnique.mockResolvedValue(null);
+      prisma.inspectorProfile.create.mockResolvedValue({
+        id: 'p1',
+        userId: 'u1',
+        ...row,
+        verified: false,
+        user: { id: 'u1', name: 'João' },
+      });
+    });
+
+    it('grava um INSPECTOR_PROFILE_PENDING por administrador confirmado, pelo tx e com a hora do CLOCK', async () => {
+      const tx = {
+        inspectorProfile: { create: prisma.inspectorProfile.create },
+        user: {
+          update: vi.fn(),
+          findMany: vi.fn().mockResolvedValue([{ id: 'a1' }, { id: 'a2' }]),
+        },
+        emailMessage: { createMany: vi.fn() },
+      };
+      prisma.$transaction.mockImplementation(
+        (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
+      );
+      const now = new FakeClock().now();
+
+      await service.create('u1', dto);
+
+      expect(tx.user.findMany.mock.calls).toEqual([
+        [
+          {
+            where: {
+              roles: { has: 'ADMIN' },
+              emailVerifiedAt: { not: null },
+            },
+            select: { id: true },
+          },
+        ],
+      ]);
+      expect(tx.emailMessage.createMany.mock.calls).toEqual([
+        [
+          {
+            data: ['a1', 'a2'].map((userId) => ({
+              kind: 'INSPECTOR_PROFILE_PENDING',
+              userId,
+              createdAt: now,
+              nextAttemptAt: now,
+            })),
+            skipDuplicates: true,
+          },
+        ],
+      ]);
+    });
+
+    it('sem administrador, não grava aviso', async () => {
+      await service.create('u1', dto);
+
+      expect(prisma.emailMessage.createMany).not.toHaveBeenCalled();
     });
   });
 
