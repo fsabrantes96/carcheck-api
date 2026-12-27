@@ -31,6 +31,7 @@ import {
   ApiCommonErrorResponses,
   ApiOperationId,
   ApiUuidParam,
+  EMAIL_NOT_VERIFIED_DESCRIPTION,
   INVALID_UUID_DESCRIPTION,
   TRANSACTION_CONFLICT_DESCRIPTION,
   UNAUTHORIZED_DESCRIPTION,
@@ -38,6 +39,7 @@ import {
 import { PageQueryDto, PAGINATION_RULE } from '../common/dto/page-query.dto.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { VerifiedEmailGuard } from '../auth/verified-email.guard.js';
 import type { JwtPayload } from '../auth/types/jwt-payload.js';
 import { CreateListingDto } from './dto/create-listing.dto.js';
 import { ListListingsQueryDto } from './dto/list-listings-query.dto.js';
@@ -145,8 +147,12 @@ export class ListingsController {
 
   @Post()
   @ApiOperationId('createListing')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, VerifiedEmailGuard)
   @ApiCookieAuth('session')
+  @ApiForbiddenResponse({
+    type: ErrorResponseDto,
+    description: EMAIL_NOT_VERIFIED_DESCRIPTION,
+  })
   @ApiCreatedResponse({ type: MyListingResponseDto })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,

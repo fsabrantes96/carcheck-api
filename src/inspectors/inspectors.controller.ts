@@ -28,6 +28,7 @@ import {
   ApiCommonErrorResponses,
   ApiOperationId,
   ApiUuidParam,
+  EMAIL_NOT_VERIFIED_DESCRIPTION,
   INVALID_UUID_DESCRIPTION,
   TRANSACTION_CONFLICT_DESCRIPTION,
   UNAUTHORIZED_DESCRIPTION,
@@ -37,6 +38,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { RolesGuard } from '../auth/roles.guard.js';
+import { VerifiedEmailGuard } from '../auth/verified-email.guard.js';
 import type { JwtPayload } from '../auth/types/jwt-payload.js';
 import { AvailableSlotsResponseDto } from './dto/available-slots-response.dto.js';
 import { CreateInspectorProfileDto } from './dto/create-inspector-profile.dto.js';
@@ -87,8 +89,12 @@ export class InspectorsController {
 
   @Post('me')
   @ApiOperationId('createMyInspectorProfile')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, VerifiedEmailGuard)
   @ApiCookieAuth('session')
+  @ApiForbiddenResponse({
+    type: ErrorResponseDto,
+    description: EMAIL_NOT_VERIFIED_DESCRIPTION,
+  })
   @ApiCreatedResponse({ type: InspectorResponseDto })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,

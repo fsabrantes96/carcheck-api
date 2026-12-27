@@ -1,6 +1,7 @@
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
 import { rejectionCode } from '../../test/support/error-code.js';
+import { ErrorCode, withCode } from '../common/errors/error-code.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { JwtPayload } from './types/jwt-payload.js';
 import { VerifiedEmailGuard } from './verified-email.guard.js';
@@ -57,7 +58,12 @@ describe('VerifiedEmailGuard', () => {
     prisma.user.findUnique.mockResolvedValue({ emailVerifiedAt: null });
 
     await expect(guard.canActivate(contexto(usuario))).rejects.toThrow(
-      new ForbiddenException('Confirme o seu e-mail para continuar.'),
+      new ForbiddenException(
+        withCode(
+          ErrorCode.EMAIL_NOT_VERIFIED,
+          'Confirme o seu e-mail para continuar.',
+        ),
+      ),
     );
   });
 
