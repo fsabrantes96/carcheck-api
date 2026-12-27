@@ -117,7 +117,7 @@ src/
 
 - Quem se cadastra recebe um e-mail com um link de uso único (`{WEB_BASE_URL}/confirmar-email#codigo=…`), válido por 24 horas. A tela do front manda o código para `POST /auth/email-verification/confirm`, que exige o login da conta dona do link (com o de outra conta, 403 `LINK_FROM_ANOTHER_ACCOUNT`), responde 204 e não abre sessão. Um link que não vale mais responde 400 `LINK_INVALID`.
 - `POST /auth/email-verification/request` (exige login) manda um link novo e invalida os anteriores: no máximo 1 por minuto e 5 em 24 horas, contando o do cadastro. Com o e-mail já confirmado, responde 409 `EMAIL_ALREADY_VERIFIED`.
-- `GET /auth/me` traz `emailVerified`. Nenhuma ação é bloqueada para quem não confirmou. As contas criadas antes da confirmação existir ficaram confirmadas.
+- `GET /auth/me` traz `emailVerified`. Publicar anúncio (`POST /listings`), pedir avaliação (`POST /appointments`) e criar o perfil de avaliador (`POST /inspectors/me`) exigem o e-mail confirmado; sem ele, 403 `EMAIL_NOT_VERIFIED`. As contas criadas antes da confirmação existir ficaram confirmadas.
 - O link sai por um job a cada 10 segundos, com as mesmas variáveis e novas tentativas dos [e-mails](#e-mails). Com `EMAIL_ENABLED=false` ou `JOBS_ENABLED=false`, ele não é enviado.
 
 ## Esqueci minha senha
@@ -170,7 +170,7 @@ Fluxo desta versão (desenho completo em [docs/appointments-design.md](docs/appo
 
 | De | Ação | Para | Quem |
 | --- | --- | --- | --- |
-| — | `POST /appointments` | `AWAITING_SELLER` | comprador (qualquer usuário logado) |
+| — | `POST /appointments` | `AWAITING_SELLER` | comprador (usuário logado, com o e-mail confirmado) |
 | `AWAITING_SELLER` | `POST /appointments/:id/seller-accept` | `REQUESTED` | vendedor |
 | `AWAITING_SELLER` | `POST /appointments/:id/seller-decline` | `DECLINED` | vendedor |
 | `REQUESTED` | `POST /appointments/:id/accept` | `ACCEPTED` | avaliador |
@@ -182,6 +182,7 @@ Fluxo desta versão (desenho completo em [docs/appointments-design.md](docs/appo
 - O vendedor aprova ou recusa o pedido antes do avaliador; o aceite do avaliador confirma o agendamento (`ACCEPTED`).
 - Antecedência mínima de 48h e máxima de 60 dias; o vendedor e o avaliador têm 24h cada para responder (nunca além do horário marcado), e o agendamento aceito não vence.
 - O horário do avaliador fica ocupado a partir do aceite, com garantia no banco (exclusion constraint).
+- Uma conta cria no máximo 10 pedidos em 24 horas, contando os cancelados, recusados e vencidos; acima disso, 429 `APPOINTMENT_DAILY_LIMIT`. O limite de 10 por minuto por IP continua à parte.
 - O pedido aceita qualquer horário dentro da antecedência mínima e do horizonte; a grade de atendimento só vale para a lista de horários livres.
 - Quem não participa recebe 404; o comprador vê só o preço, o avaliador vê preço, comissão e repasse, o vendedor não vê valores.
 - O pedido copia o endereço do avaliador; um avaliador sem endereço no perfil não recebe pedidos (409 `INSPECTOR_ADDRESS_MISSING`).
@@ -233,6 +234,7 @@ Os valores do `.env.example` são os do Mailpit. Em produção, use `smtps://` (
 - [x] Confirmação de e-mail por link de uso único
 - [x] Troca da senha esquecida por link, com queda dos logins abertos
 - [x] Aviso por e-mail de senha trocada
+- [x] E-mail confirmado para publicar, pedir avaliação e ser avaliador, e limite de pedidos por conta
 - [x] Contrato de erros (`code` em toda resposta de erro, mensagens em pt-BR, `no-store`)
 - [x] Contrato para o front (operationId explícito, enums nomeados, listagem de avaliadores paginada e detalhe do avaliador, `roles` no `/auth/me`)
 - [x] Horários livres do avaliador (`GET /inspectors/:id/available-slots`, grade fixa de segunda a sábado, das 8h às 18h em Brasília)

@@ -354,6 +354,7 @@ O vendedor vê o pedido desde `AWAITING_SELLER`.
 
 | Caso | Código | Mensagem |
 | --- | --- | --- |
+| Conta sem o e-mail confirmado (PR #72), antes da validação do corpo | 403 | "Confirme o seu e-mail para continuar." (code `EMAIL_NOT_VERIFIED`) |
 | Campo inválido ou desconhecido; `startsAt` sem fuso | 400 | "Dados inválidos" + `errors` (fuso: "startsAt precisa ter fuso horário (Z ou ±hh:mm)") |
 | `startsAt` ISO 8601 que não vira data válida (ex.: semana `2030-W02-4T14:00:00Z`, dia ordinal `2030-010T14:00:00Z`) | 400 | "startsAt inválido: use data e hora no formato aaaa-mm-ddThh:mm:ss com fuso (Z ou ±hh:mm)" |
 | `startsAt` antes de agora + antecedência mínima | 400 | "O agendamento precisa de pelo menos 48 horas de antecedência" (valor vindo da configuração) |
@@ -367,6 +368,7 @@ O vendedor vê o pedido desde `AWAITING_SELLER`.
 | Avaliador sem endereço no perfil (PR #52) | 409 | "Este avaliador ainda não cadastrou o endereço da avaliação" (code `INSPECTOR_ADDRESS_MISSING`) |
 | Duplicado em andamento (checagem prévia; P2002 do índice parcial na corrida) | 409 | "Você já tem um agendamento em andamento para este anúncio com este avaliador" |
 | Horário já ocupado (checagem branda) | 409 | "O avaliador não está disponível nesse horário" |
+| Conta com 10 pedidos criados nas últimas 24 horas (PR #72) | 429 | "Você já fez 10 pedidos de avaliação nas últimas 24 horas. Tente de novo mais tarde." (code `APPOINTMENT_DAILY_LIMIT`) |
 
 O duplicado é checado **antes** do horário: com um pedido em andamento, a resposta é sempre a mesma e não revela a agenda do avaliador.
 
