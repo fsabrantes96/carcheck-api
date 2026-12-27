@@ -125,6 +125,7 @@ src/
 - `POST /auth/password-reset/request` (público, `{ email }`) responde sempre 204, exista a conta ou não. Havendo conta, um link de uso único vai por e-mail (`{WEB_BASE_URL}/nova-senha#codigo=…`), válido por 1 hora. No máximo 1 por minuto e 5 em 24 horas; acima disso a resposta continua 204, sem link novo. Um pedido novo não invalida os anteriores.
 - `POST /auth/password-reset/confirm` (público, `{ token, password }`) troca a senha, responde 204 e não abre sessão. Um link que não vale mais responde 400 `LINK_INVALID`.
 - A troca derruba todos os logins abertos da conta, invalida os outros links de senha e confirma o e-mail de quem ainda não tinha confirmado.
+- A conta recebe um e-mail avisando da troca, com a data e o que fazer se não foi a própria pessoa.
 - O envio é o mesmo do link de confirmação.
 
 ## Perfil do avaliador
@@ -198,7 +199,8 @@ Variáveis novas (ver `.env.example`): `PLATFORM_FEE_BPS` (obrigatória), `MIN_I
 - O cancelamento (pela rota ou por pausar, vender ou arquivar o anúncio) e o vencimento também avisam. O comprador é avisado sempre, menos quando foi ele quem cancelou; o vendedor, só se já tinha aprovado o pedido; o avaliador, só se já tinha aceitado, e nunca de um vencimento. Quem cancelou não recebe.
 - Quando faltam 24 horas para uma avaliação confirmada, o comprador, o vendedor e o avaliador recebem um lembrete. Uma avaliação confirmada com menos de 24 horas de antecedência não tem lembrete.
 - Nenhum e-mail traz nome de pessoa, o endereço completo, preço ou o conteúdo do laudo.
-- O aviso entra numa fila no banco, na mesma transação do pedido (o lembrete entra por um job a cada minuto). Um job envia a cada minuto, com novas tentativas quando o envio falha, e descarta o aviso que deixou de valer. Com `JOBS_ENABLED=false`, nada é enviado.
+- A troca da senha por link também avisa a conta. É o único aviso sem agendamento.
+- O aviso entra numa fila no banco, na mesma transação da mudança que o gerou (o lembrete entra por um job a cada minuto). Um job envia a cada minuto, com novas tentativas quando o envio falha, e descarta o aviso que deixou de valer. Com `JOBS_ENABLED=false`, nada é enviado.
 - Em desenvolvimento, o `docker compose up -d` sobe o Mailpit, que recebe tudo e mostra em `http://localhost:8025`. Nada sai para fora.
 
 | Variável | O que é |
@@ -230,6 +232,7 @@ Os valores do `.env.example` são os do Mailpit. Em produção, use `smtps://` (
 - [x] Lembrete por e-mail 24 horas antes da avaliação confirmada
 - [x] Confirmação de e-mail por link de uso único
 - [x] Troca da senha esquecida por link, com queda dos logins abertos
+- [x] Aviso por e-mail de senha trocada
 - [x] Contrato de erros (`code` em toda resposta de erro, mensagens em pt-BR, `no-store`)
 - [x] Contrato para o front (operationId explícito, enums nomeados, listagem de avaliadores paginada e detalhe do avaliador, `roles` no `/auth/me`)
 - [x] Horários livres do avaliador (`GET /inspectors/:id/available-slots`, grade fixa de segunda a sábado, das 8h às 18h em Brasília)
