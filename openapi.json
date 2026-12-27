@@ -2939,7 +2939,7 @@
             }
           },
           "429": {
-            "description": "Muitas requisições. Tente novamente em instantes. Limite: 10 requisições por minuto por IP.",
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 10 requisições por minuto por IP. Há também um limite por conta: 10 pedidos em 24 horas, em qualquer estado (APPOINTMENT_DAILY_LIMIT)",
             "content": {
               "application/json": {
                 "schema": {

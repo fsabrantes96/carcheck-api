@@ -45,6 +45,10 @@ import {
 } from '../common/limits.js';
 import { APPOINTMENT_CREATE_THROTTLE } from '../common/throttler/throttler.config.js';
 import { parseIdPipe } from '../common/validation/parse-id.pipe.js';
+import {
+  APPOINTMENT_DAILY_MAX,
+  APPOINTMENT_DAILY_WINDOW_HOURS,
+} from './appointments.constants.js';
 import { AppointmentsService } from './appointments.service.js';
 import {
   APPOINTMENT_RESPONSE_MODELS,
@@ -119,7 +123,7 @@ export class AppointmentsController {
   })
   @ApiTooManyRequestsResponse({
     type: ErrorResponseDto,
-    description: throttleDescription(APPOINTMENT_CREATE_THROTTLE.default.limit),
+    description: `${throttleDescription(APPOINTMENT_CREATE_THROTTLE.default.limit)} Há também um limite por conta: ${APPOINTMENT_DAILY_MAX} pedidos em ${APPOINTMENT_DAILY_WINDOW_HOURS} horas, em qualquer estado (APPOINTMENT_DAILY_LIMIT)`,
   })
   create(
     @CurrentUser() user: JwtPayload,
