@@ -320,7 +320,9 @@ describe('Confirmação de e-mail (e2e)', () => {
       async (_case, ageMs, confirmed) => {
         const owner = await register();
         const token = await sendAndReadToken();
-        const other = await registerAndLogin(app, 'joao@x.com');
+        const other = await registerAndLogin(app, 'joao@x.com', undefined, {
+          emailVerified: false,
+        });
         if (confirmed) await confirm(token, owner).expect(204);
         clock.advanceMs(ageMs);
         const snapshot = async () => ({
@@ -338,7 +340,9 @@ describe('Confirmação de e-mail (e2e)', () => {
 
     it('logado na conta dona do link, 204', async () => {
       const user = await register();
-      await registerAndLogin(app, 'joao@x.com');
+      await registerAndLogin(app, 'joao@x.com', undefined, {
+        emailVerified: false,
+      });
       await run();
       const mine = sender.sent.find((email) => email.to === 'maria@x.com');
 

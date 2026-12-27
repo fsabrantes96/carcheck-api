@@ -709,14 +709,16 @@ describe('AppointmentsService.create', () => {
       );
     });
 
-    it.each<[string, string, () => void]>([
+    it.each<[string, new () => Error, string, () => void]>([
       [
         '404 do anúncio',
+        NotFoundException,
         'Anúncio não encontrado',
         () => prisma.$queryRaw.mockResolvedValue([]),
       ],
       [
         '403 do próprio anúncio',
+        ForbiddenException,
         'Você não pode agendar avaliação do seu próprio anúncio',
         () =>
           prisma.$queryRaw.mockResolvedValue([
@@ -725,11 +727,13 @@ describe('AppointmentsService.create', () => {
       ],
       [
         '404 do avaliador',
+        NotFoundException,
         'Avaliador não encontrado',
         () => prisma.inspectorProfile.findFirst.mockResolvedValue(null),
       ],
       [
         '403 de avaliar consigo mesmo',
+        ForbiddenException,
         'Você não pode agendar uma avaliação consigo mesmo',
         () =>
           prisma.inspectorProfile.findFirst.mockResolvedValue({
@@ -739,6 +743,7 @@ describe('AppointmentsService.create', () => {
       ],
       [
         '409 do avaliador vendedor',
+        ConflictException,
         'Este avaliador não está disponível para este anúncio',
         () =>
           prisma.inspectorProfile.findFirst.mockResolvedValue({
@@ -748,6 +753,7 @@ describe('AppointmentsService.create', () => {
       ],
       [
         '409 do preço',
+        ConflictException,
         'Este avaliador está indisponível no momento',
         () =>
           prisma.inspectorProfile.findFirst.mockResolvedValue({
@@ -757,6 +763,7 @@ describe('AppointmentsService.create', () => {
       ],
       [
         '409 do endereço',
+        ConflictException,
         'Este avaliador ainda não cadastrou o endereço da avaliação',
         () =>
           prisma.inspectorProfile.findFirst.mockResolvedValue(
@@ -765,12 +772,14 @@ describe('AppointmentsService.create', () => {
       ],
       [
         '409 do duplicado',
+        ConflictException,
         'Você já tem um agendamento em andamento para este anúncio com este avaliador',
         () =>
           prisma.appointment.findFirst.mockResolvedValue({ id: 'duplicado' }),
       ],
       [
         '409 do horário',
+        ConflictException,
         'O avaliador não está disponível nesse horário',
         () =>
           prisma.appointment.findFirst.mockImplementation(
@@ -778,11 +787,11 @@ describe('AppointmentsService.create', () => {
               Promise.resolve('buyerId' in where ? null : { id: 'ocupado' }),
           ),
       ],
-    ])('o %s vem antes do 429', async (_case, message, arrange) => {
+    ])('o %s vem antes do 429', async (_case, type, message, arrange) => {
       storedRequests(recent(10));
       arrange();
 
-      await expect(service.create('buyer', dto())).rejects.toThrow(message);
+      await expectRejection(service.create('buyer', dto()), type, message);
     });
   });
 });

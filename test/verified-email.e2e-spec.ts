@@ -10,7 +10,6 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 import { FakeClock } from './support/fake-clock.js';
 import { FakeEmailSender } from './support/fake-email-sender.js';
 import {
-  DEFAULT_PASSWORD,
   hoursFromNow,
   inspectorProfilePayload,
   listingPayload,
@@ -216,7 +215,6 @@ describe('E-mail confirmado e limite de pedidos (e2e)', () => {
         .send({ email: user.email, password })
         .expect(200);
 
-      expect(password).not.toBe(DEFAULT_PASSWORD);
       await publish({ ...user, token: sessionTokenFrom(login) }).expect(201);
     });
   });
@@ -328,14 +326,34 @@ describe('E-mail confirmado e limite de pedidos (e2e)', () => {
       await seed(9);
       const other = await sellerListing();
 
-      const responses = await Promise.all([
-        ask(buyer, requestBody(listingId)),
-        ask(buyer, requestBody(other)),
-      ]);
+      let results: Promise<request.Response[]> | undefined;
+      // SHARE deixa contar e segura as gravações: sem o lock no comprador, os
+      // dois contariam 9 antes de qualquer um gravar.
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`LOCK TABLE "Appointment" IN SHARE MODE`;
+        results = Promise.all([
+          ask(buyer, requestBody(listingId)),
+          ask(buyer, requestBody(other)),
+        ]);
+        await vi.waitFor(
+          async () => {
+            // Fora da transação: dentro dela o pg_stat_activity é um retrato fixo.
+            const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
+              SELECT count(*)::int AS "waiting" FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+            expect(waiting).toBe(2);
+          },
+          { timeout: 3000 },
+        );
+      });
 
+      const responses = (await results) ?? [];
       expect(responses.map((res) => res.status).sort((a, b) => a - b)).toEqual([
         201, 429,
       ]);
+      expect(responses.find((res) => res.status === 429)?.body).toMatchObject(
+        LIMIT,
+      );
       expect(await prisma.appointment.count()).toBe(10);
     });
   });
