@@ -9,7 +9,7 @@ export type InspectorAddressColumns = {
   addressZipCode: string | null;
 };
 
-/** Endereço completo do avaliador: só o próprio avaliador o recebe. */
+/** Endereço completo do avaliador: só ele e os administradores o recebem. */
 export class InspectorAddressResponseDto {
   @ApiProperty() street: string;
   @ApiProperty({ description: 'Número, ou "S/N"' }) number: string;

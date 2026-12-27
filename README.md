@@ -132,7 +132,7 @@ src/
 ## Perfil do avaliador
 
 - O endereço (`address`) é obrigatório no `POST /inspectors/me`. No `PATCH /inspectors/me` ele é opcional, mas vem sempre inteiro e junto com `city` e `state`: os três ou nenhum (senão 400 `VALIDATION_FAILED`).
-- Só o bairro é público (`neighborhood`, em `GET /inspectors` e `GET /inspectors/:id`). O endereço completo aparece só para o próprio avaliador, em `GET /inspectors/me`.
+- Só o bairro é público (`neighborhood`, em `GET /inspectors` e `GET /inspectors/:id`). O endereço completo aparece só para o próprio avaliador, em `GET /inspectors/me`, e para os administradores.
 - `GET /inspectors` lista só quem pode receber pedido: verificado, com endereço e com preço base a partir do mínimo. Aceita `city` (texto inteiro, sem diferenciar maiúsculas; o acento conta), `state` e `sort` (`RECENT`, o padrão, ou `PRICE_ASC`, do menor preço para o maior).
 - `GET /inspectors/:id` é público e mostra só avaliador verificado, mesmo sem endereço; o não verificado responde 404 `INSPECTOR_NOT_FOUND`, como um id que não existe.
 - `GET /inspectors/:id/available-slots` (exige login, sem cache) devolve os horários livres do avaliador. Os parâmetros são `from` (`aaaa-mm-dd`, horário de Brasília; ausente ou antes do primeiro dia possível, vale o primeiro dia possível) e `days` (de 1 a 14, padrão 7). A grade é de segunda a sábado, das 8h às 18h em Brasília, com a duração do agendamento; ficam de fora os horários que ferem a antecedência mínima ou o horizonte de 60 dias e os que se sobrepõem a um agendamento que ocupa o horário. O avaliador que não pode receber pedido recebe os mesmos erros do `POST /appointments`.
@@ -148,10 +148,10 @@ O perfil novo começa sem verificação, e quem decide é um administrador. A co
 - Tirar a verificação não cancela as avaliações já confirmadas; o aceite de um pedido aberto passa a responder 409 `INSPECTOR_NOT_VERIFIED`.
 - Os administradores com o e-mail confirmado são avisados por e-mail de cada perfil novo, e o avaliador é avisado quando é verificado.
 
-As rotas exigem a role `ADMIN`, que nenhuma rota dá ou tira. Ela é dada direto no banco, pelo `npx prisma studio` (acrescentar `ADMIN` em `roles` do usuário) ou por SQL:
+As rotas exigem a role `ADMIN`, que nenhuma rota dá ou tira. Ela é dada direto no banco, pelo `npx prisma studio` (acrescentar `ADMIN` em `roles` do usuário) ou por SQL. Promova só uma conta com o e-mail confirmado (`emailVerifiedAt` preenchido): qualquer pessoa pode cadastrar o endereço de outra antes dela.
 
 ```sql
-UPDATE "User" SET roles = array_append(roles, 'ADMIN') WHERE email = 'pessoa@exemplo.com';
+UPDATE "User" SET roles = array_append(roles, 'ADMIN') WHERE email = 'pessoa@exemplo.com' AND "emailVerifiedAt" IS NOT NULL;
 ```
 
 ## Ciclo de vida do anúncio
