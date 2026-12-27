@@ -1,6 +1,7 @@
 import { GUARDS_METADATA } from '@nestjs/common/constants.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
+import { VerifiedEmailGuard } from '../auth/verified-email.guard.js';
 import { AppointmentsController } from './appointments.controller.js';
 
 type Handler = (...args: never[]) => unknown;
@@ -18,6 +19,27 @@ describe('AppointmentsController (guards e limites)', () => {
 
     expect(guards).toEqual([JwtAuthGuard]);
     expect(guards).not.toContain(RolesGuard);
+  });
+
+  it('create acrescenta o VerifiedEmailGuard ao JwtAuthGuard da classe', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler('create'))).toEqual([
+      VerifiedEmailGuard,
+    ]);
+  });
+
+  it.each([
+    'list',
+    'findOne',
+    'acceptAsSeller',
+    'declineAsSeller',
+    'accept',
+    'decline',
+    'cancel',
+    'submitReport',
+    'getReport',
+  ] as const)('%s não exige o e-mail confirmado', (name) => {
+    expect(handler(name)).toBeInstanceOf(Function);
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler(name))).toBeUndefined();
   });
 
   it('create tem limite próprio de 10 por minuto', () => {

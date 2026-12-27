@@ -1125,6 +1125,16 @@ describe('Contrato OpenAPI (e2e)', () => {
         doc.components.schemas.UserResponseDto.properties,
       ).not.toHaveProperty('emailVerified');
     });
+
+    it('a descrição do emailVerified cita EMAIL_NOT_VERIFIED, e não diz que nenhuma ação depende dele', () => {
+      const current = doc.components.schemas.CurrentUserResponseDto;
+      const description = (
+        current.properties?.emailVerified as { description?: string }
+      ).description;
+
+      expect(description).toContain('EMAIL_NOT_VERIFIED');
+      expect(description).not.toContain('Nenhuma ação depende disso');
+    });
   });
 
   describe('sessão e troca de senha', () => {
@@ -1207,6 +1217,43 @@ describe('Contrato OpenAPI (e2e)', () => {
       expect(route?.responses['403']?.description ?? '').toContain(
         'LINK_FROM_ANOTHER_ACCOUNT',
       );
+    });
+  });
+
+  describe('e-mail confirmado e limite de pedidos', () => {
+    const GUARDED = ['/listings', '/appointments', '/inspectors/me'];
+
+    it.each(GUARDED)(
+      'POST %s documenta o 403 com EMAIL_NOT_VERIFIED, no formato de erro',
+      (path) => {
+        const route = op('post', path);
+
+        expect(route?.responses['403']?.description ?? '').toContain(
+          'EMAIL_NOT_VERIFIED',
+        );
+        expect(errorSchema(route, '403')).toEqual(ERROR_REF);
+      },
+    );
+
+    it('nenhuma outra rota cita EMAIL_NOT_VERIFIED', () => {
+      const citing = operations(doc)
+        .filter(([, operation]) =>
+          (operation.responses['403']?.description ?? '').includes(
+            'EMAIL_NOT_VERIFIED',
+          ),
+        )
+        .map(([name]) => name)
+        .sort();
+
+      expect(citing).toEqual(GUARDED.map((path) => `POST ${path}`).sort());
+    });
+
+    it('o 429 de POST /appointments cita também o limite por conta', () => {
+      const description =
+        op('post', '/appointments')?.responses['429']?.description ?? '';
+
+      expect(description).toContain('APPOINTMENT_DAILY_LIMIT');
+      expect(description).toContain('10 requisições por minuto por IP');
     });
   });
 

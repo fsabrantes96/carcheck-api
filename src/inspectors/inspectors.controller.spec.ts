@@ -3,6 +3,7 @@ import { attempt } from '../../test/support/attempt.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { ROLES_KEY } from '../auth/roles.decorator.js';
 import { RolesGuard } from '../auth/roles.guard.js';
+import { VerifiedEmailGuard } from '../auth/verified-email.guard.js';
 import { InspectorsController } from './inspectors.controller.js';
 
 type Handler = (...args: never[]) => unknown;
@@ -40,9 +41,10 @@ describe('InspectorsController (guards e roles)', () => {
     expect(result).toEqual({ ok: true, value: undefined });
   });
 
-  it('POST me (create) usa só o JwtAuthGuard', () => {
+  it('POST me (create) usa [JwtAuthGuard, VerifiedEmailGuard] nessa ordem', () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, handler('create'))).toEqual([
       JwtAuthGuard,
+      VerifiedEmailGuard,
     ]);
   });
 

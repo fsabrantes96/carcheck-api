@@ -3,6 +3,7 @@ import {
   HTTP_CODE_METADATA,
 } from '@nestjs/common/constants.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { VerifiedEmailGuard } from '../auth/verified-email.guard.js';
 import { ListingsController } from './listings.controller.js';
 
 type HandlerName =
@@ -31,7 +32,7 @@ describe('ListingsController (guards e status codes)', () => {
     },
   );
 
-  it.each(['findMine', 'create', 'update', 'remove'] as const)(
+  it.each(['findMine', 'update', 'remove'] as const)(
     '%s usa só o JwtAuthGuard',
     (name) => {
       expect(Reflect.getMetadata(GUARDS_METADATA, handler(name))).toEqual([
@@ -39,6 +40,13 @@ describe('ListingsController (guards e status codes)', () => {
       ]);
     },
   );
+
+  it('create usa [JwtAuthGuard, VerifiedEmailGuard] nessa ordem', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler('create'))).toEqual([
+      JwtAuthGuard,
+      VerifiedEmailGuard,
+    ]);
+  });
 
   it('findOneMine usa só o JwtAuthGuard', () => {
     // Acesso por índice e conferência antes: sem o handler, a falha é de

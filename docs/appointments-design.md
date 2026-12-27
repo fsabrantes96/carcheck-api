@@ -177,7 +177,7 @@ Arquivo `src/appointments/appointments.state-machine.ts`, só com funções pura
 
 | De | Ação | Para | Condições extras (no service) |
 | --- | --- | --- | --- |
-| (nenhum) | `REQUEST` (`POST /appointments`) | `AWAITING_SELLER` | anúncio ACTIVE; avaliador `verified`; partes distintas; antecedência mínima; sem duplicado; preço mínimo; avaliador com endereço no perfil (PR #52) |
+| (nenhum) | `REQUEST` (`POST /appointments`) | `AWAITING_SELLER` | anúncio ACTIVE; avaliador `verified`; partes distintas; antecedência mínima; sem duplicado; preço mínimo; avaliador com endereço no perfil (PR #52); conta com o e-mail confirmado e dentro do limite de pedidos em 24 horas (PR #72) |
 | `AWAITING_SELLER` | `SELLER_ACCEPT` | `REQUESTED` | `expiresAt > agora`; grava `sellerAcceptedAt` e o prazo do avaliador |
 | `AWAITING_SELLER` | `SELLER_DECLINE` | `DECLINED` | `expiresAt > agora` |
 | `REQUESTED` | `ACCEPT` | `ACCEPTED` | `expiresAt > agora`; avaliador **continua** `verified`; EXCLUDE (horário) |
@@ -300,11 +300,11 @@ Horários vêm de um relógio injetável (`CLOCK`), nunca do `now()` do banco.
 
 ## 5. Rotas e contrato
 
-Todas com `@UseGuards(JwtAuthGuard)`, **sem `RolesGuard`** (vale o papel no agendamento, não a role global). `parseIdPipe` (uuid) em todo `:id`; 401 documentado em todas.
+Todas com `@UseGuards(JwtAuthGuard)`, **sem `RolesGuard`** (vale o papel no agendamento, não a role global). `parseIdPipe` (uuid) em todo `:id`; 401 documentado em todas. O `POST /appointments` usa também o `VerifiedEmailGuard` (PR #72).
 
 | Método e caminho | Quem | Entrada | 2xx |
 | --- | --- | --- | --- |
-| `POST /appointments` | autenticado (vira BUYER); limite próprio de 10/min | `CreateAppointmentDto { listingId, inspectorProfileId, startsAt }` | 201 `BuyerAppointmentResponseDto` |
+| `POST /appointments` | autenticado (vira BUYER); limite próprio de 10/min e de 10 pedidos em 24 horas por conta (PR #72) | `CreateAppointmentDto { listingId, inspectorProfileId, startsAt }` | 201 `BuyerAppointmentResponseDto` |
 | `GET /appointments` | participante | `ListAppointmentsQueryDto { as?, status?, startsFrom?, startsBefore?, sort?, page<=10000, limit<=50 }` | 200 paginado, `items` com `oneOf` |
 | `GET /appointments/:id` | participante | — | 200 `oneOf` |
 | `POST /appointments/:id/seller-accept` | SELLER | — | 200 `SellerAppointmentResponseDto` |
@@ -354,6 +354,7 @@ O vendedor vê o pedido desde `AWAITING_SELLER`.
 
 | Caso | Código | Mensagem |
 | --- | --- | --- |
+| Conta sem o e-mail confirmado (PR #72), antes da validação do corpo | 403 | "Confirme o seu e-mail para continuar." (code `EMAIL_NOT_VERIFIED`) |
 | Campo inválido ou desconhecido; `startsAt` sem fuso | 400 | "Dados inválidos" + `errors` (fuso: "startsAt precisa ter fuso horário (Z ou ±hh:mm)") |
 | `startsAt` ISO 8601 que não vira data válida (ex.: semana `2030-W02-4T14:00:00Z`, dia ordinal `2030-010T14:00:00Z`) | 400 | "startsAt inválido: use data e hora no formato aaaa-mm-ddThh:mm:ss com fuso (Z ou ±hh:mm)" |
 | `startsAt` antes de agora + antecedência mínima | 400 | "O agendamento precisa de pelo menos 48 horas de antecedência" (valor vindo da configuração) |
@@ -367,8 +368,11 @@ O vendedor vê o pedido desde `AWAITING_SELLER`.
 | Avaliador sem endereço no perfil (PR #52) | 409 | "Este avaliador ainda não cadastrou o endereço da avaliação" (code `INSPECTOR_ADDRESS_MISSING`) |
 | Duplicado em andamento (checagem prévia; P2002 do índice parcial na corrida) | 409 | "Você já tem um agendamento em andamento para este anúncio com este avaliador" |
 | Horário já ocupado (checagem branda) | 409 | "O avaliador não está disponível nesse horário" |
+| Conta com 10 pedidos criados nas últimas 24 horas (PR #72) | 429 | "Você já fez 10 pedidos de avaliação nas últimas 24 horas. Tente de novo mais tarde." (code `APPOINTMENT_DAILY_LIMIT`) |
 
 O duplicado é checado **antes** do horário: com um pedido em andamento, a resposta é sempre a mesma e não revela a agenda do avaliador.
+
+O limite por conta é a última checagem, com os locks na ordem `Listing` (`FOR SHARE`) e depois `User` (`FOR NO KEY UPDATE`).
 
 Sem 422: 400 entrada inválida; 403 quem chama não pode; 404 recurso invisível; 409 conflito com o estado.
 

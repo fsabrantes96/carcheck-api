@@ -28,6 +28,9 @@ import {
  */
 export const UNAUTHORIZED_DESCRIPTION =
   'Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha';
+/** 403 das rotas com o VerifiedEmailGuard. */
+export const EMAIL_NOT_VERIFIED_DESCRIPTION =
+  'E-mail da conta sem confirmação (EMAIL_NOT_VERIFIED)';
 export const INVALID_UUID_DESCRIPTION =
   'Identificador inválido: o id precisa ser uuid';
 /**

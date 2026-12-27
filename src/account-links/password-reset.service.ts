@@ -2,13 +2,13 @@ import { Inject, Injectable } from '@nestjs/common';
 import { hashPassword } from '../auth/password-hash.js';
 import { CLOCK } from '../common/clock/clock.js';
 import type { Clock } from '../common/clock/clock.js';
+import { lockUser } from '../common/prisma/lock-user.js';
 import { enqueueEmail } from '../email/email-queue.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   invalidLink,
   isLinkUsable,
   linkRequestLimit,
-  lockUser,
   revokeUnusedLinks,
 } from './account-link-common.js';
 import { hashLinkToken } from './link-token.js';

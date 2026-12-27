@@ -90,6 +90,15 @@ describe('ErrorCode dos links da conta', () => {
   });
 });
 
+describe('ErrorCode do bloqueio e do limite de pedidos', () => {
+  it.each(['EMAIL_NOT_VERIFIED', 'APPOINTMENT_DAILY_LIMIT'])(
+    'tem o code %s',
+    (code) => {
+      expect(ERROR_CODES).toContain(code);
+    },
+  );
+});
+
 describe('codes removidos antes de o front consumir o enum', () => {
   it.each(['USER_NOT_FOUND', 'METHOD_NOT_ALLOWED'])('não tem %s', (code) => {
     expect(ERROR_CODES).not.toContain(code);

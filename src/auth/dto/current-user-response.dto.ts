@@ -19,7 +19,7 @@ export class CurrentUserResponseDto extends UserResponseDto {
 
   @ApiProperty({
     description:
-      'Se o e-mail da conta já foi confirmado pelo link, lido do banco a cada requisição. Nenhuma ação depende disso',
+      'Se o e-mail da conta já foi confirmado pelo link, lido do banco a cada requisição. Sem confirmação, publicar anúncio, pedir avaliação e criar perfil de avaliador respondem 403 EMAIL_NOT_VERIFIED.',
   })
   emailVerified: boolean;
 

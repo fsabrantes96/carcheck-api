@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
@@ -12,6 +14,7 @@ import { ErrorCode, withCode } from '../common/errors/error-code.js';
 import { splitPlatformFee } from '../common/money/platform-fee.js';
 import { enqueueEmail } from '../email/email-queue.js';
 import type { AppointmentEmailKind } from '../email/email-queue.js';
+import { lockUser } from '../common/prisma/lock-user.js';
 import { isUniqueViolationOn } from '../common/prisma/prisma-errors.js';
 import { BUSINESS_RULES } from '../config/business-rules.js';
 import type { BusinessRules } from '../config/business-rules.js';
@@ -39,6 +42,9 @@ import {
 } from './appointment-slots.js';
 import { APPOINTMENT_INCLUDE } from './appointment.include.js';
 import {
+  APPOINTMENT_DAILY_MAX,
+  APPOINTMENT_DAILY_WINDOW_HOURS,
+  APPOINTMENT_DAILY_WINDOW_MS,
   APPOINTMENT_OPEN_TRIPLET_INDEX,
   EXPIRABLE_STATUSES,
   EXPIRING_SLOT_STATUSES,
@@ -238,6 +244,9 @@ export class AppointmentsService {
           );
         }
 
+        // Última checagem, para os outros erros manterem a prioridade.
+        await this.assertDailyLimit(tx, buyerId, now);
+
         const fee = splitPlatformFee(
           inspector.basePriceCents,
           this.rules.platformFeeBps,
@@ -257,6 +266,8 @@ export class AppointmentsService {
             platformFeeCents: fee.platformFeeCents,
             inspectorPayoutCents: fee.inspectorPayoutCents,
             ...meetingPlace,
+            // Do CLOCK, o mesmo relógio da contagem do limite.
+            createdAt: now,
           },
           select: { id: true },
         });
@@ -285,6 +296,41 @@ export class AppointmentsService {
       include: APPOINTMENT_INCLUDE,
     });
     return BuyerAppointmentResponseDto.from(appointment);
+  }
+
+  /**
+   * 429 quando a conta já criou, como compradora, o máximo de pedidos da
+   * janela, em qualquer estado.
+   *
+   * O lock da linha do comprador põe os pedidos simultâneos dele em fila, para
+   * dois não contarem o mesmo total. A ordem Listing (FOR SHARE) e depois User
+   * não fecha ciclo: quem trava User num modo que conflita (os links da conta e
+   * a criação do perfil de avaliador) não trava Listing, e as checagens de
+   * chave estrangeira usam FOR KEY SHARE, que não conflita.
+   */
+  private async assertDailyLimit(
+    tx: Prisma.TransactionClient,
+    buyerId: string,
+    now: Date,
+  ): Promise<void> {
+    await lockUser(tx, buyerId);
+    const recent = await tx.appointment.count({
+      where: {
+        buyerId,
+        createdAt: {
+          gt: new Date(now.getTime() - APPOINTMENT_DAILY_WINDOW_MS),
+        },
+      },
+    });
+    if (recent >= APPOINTMENT_DAILY_MAX) {
+      throw new HttpException(
+        withCode(
+          ErrorCode.APPOINTMENT_DAILY_LIMIT,
+          `Você já fez ${APPOINTMENT_DAILY_MAX} pedidos de avaliação nas últimas ${APPOINTMENT_DAILY_WINDOW_HOURS} horas. Tente de novo mais tarde.`,
+        ),
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
   }
 
   /**

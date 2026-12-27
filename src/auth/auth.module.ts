@@ -6,6 +6,7 @@ import { AuthController } from './auth.controller.js';
 import { parseJwtExpiresInSeconds } from './jwt-config.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { RolesGuard } from './roles.guard.js';
+import { VerifiedEmailGuard } from './verified-email.guard.js';
 
 @Module({
   imports: [
@@ -22,7 +23,7 @@ import { RolesGuard } from './roles.guard.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtAuthGuard, RolesGuard],
-  exports: [JwtModule, JwtAuthGuard, RolesGuard],
+  providers: [AuthService, JwtAuthGuard, RolesGuard, VerifiedEmailGuard],
+  exports: [JwtModule, JwtAuthGuard, RolesGuard, VerifiedEmailGuard],
 })
 export class AuthModule {}

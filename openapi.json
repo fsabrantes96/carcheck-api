@@ -837,6 +837,16 @@
               }
             }
           },
+          "403": {
+            "description": "E-mail da conta sem confirmação (EMAIL_NOT_VERIFIED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "409": {
             "description": "\"Você já possui perfil de avaliador\", ou \"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
             "content": {
@@ -1483,6 +1493,16 @@
           },
           "401": {
             "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "E-mail da conta sem confirmação (EMAIL_NOT_VERIFIED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2869,7 +2889,7 @@
             }
           },
           "403": {
-            "description": "Agendar no próprio anúncio, ou consigo mesmo como avaliador",
+            "description": "E-mail da conta sem confirmação (EMAIL_NOT_VERIFIED), ou agendar no próprio anúncio, ou consigo mesmo como avaliador",
             "content": {
               "application/json": {
                 "schema": {
@@ -2919,7 +2939,7 @@
             }
           },
           "429": {
-            "description": "Muitas requisições. Tente novamente em instantes. Limite: 10 requisições por minuto por IP.",
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 10 requisições por minuto por IP. Há também um limite por conta: 10 pedidos em 24 horas, em qualquer estado (APPOINTMENT_DAILY_LIMIT).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4008,7 +4028,9 @@
           "LINK_REQUEST_TOO_SOON",
           "LINK_REQUEST_DAILY_LIMIT",
           "LINK_INVALID",
-          "LINK_FROM_ANOTHER_ACCOUNT"
+          "LINK_FROM_ANOTHER_ACCOUNT",
+          "EMAIL_NOT_VERIFIED",
+          "APPOINTMENT_DAILY_LIMIT"
         ],
         "description": "Código do erro, estável e legível por máquina. O cliente decide por ele, não pela mensagem, que é texto para pessoas e pode mudar. A lista pode crescer; trate code desconhecido pelo status HTTP."
       },
@@ -4186,7 +4208,7 @@
           },
           "emailVerified": {
             "type": "boolean",
-            "description": "Se o e-mail da conta já foi confirmado pelo link, lido do banco a cada requisição. Nenhuma ação depende disso"
+            "description": "Se o e-mail da conta já foi confirmado pelo link, lido do banco a cada requisição. Sem confirmação, publicar anúncio, pedir avaliação e criar perfil de avaliador respondem 403 EMAIL_NOT_VERIFIED."
           }
         },
         "required": [

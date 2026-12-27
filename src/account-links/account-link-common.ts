@@ -1,4 +1,8 @@
-/** O que o pedido e o uso dos links da conta têm em comum. */
+/**
+ * O que o pedido e o uso dos links da conta têm em comum. Toda transação dos
+ * links começa pelo lockUser, na mesma ordem, para duas não se travarem em
+ * ciclo.
+ */
 import { BadRequestException } from '@nestjs/common';
 import { ErrorCode, withCode } from '../common/errors/error-code.js';
 import type { AccountLinkKind, Prisma } from '../generated/prisma/client.js';
@@ -12,19 +16,6 @@ export const invalidLink = () =>
   new BadRequestException(
     withCode(ErrorCode.LINK_INVALID, 'Este link não vale mais. Peça um novo.'),
   );
-
-/**
- * Trava a linha do usuário até o fim da transação. É a primeira instrução de
- * toda transação dos links, na mesma ordem, para duas não se travarem em
- * ciclo. FOR NO KEY UPDATE conflita consigo mesmo sem bloquear as checagens
- * de chave estrangeira.
- */
-export async function lockUser(
-  tx: Prisma.TransactionClient,
-  userId: string,
-): Promise<void> {
-  await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
-}
 
 /** Sem uso, sem revogação e dentro da validade. */
 export function isLinkUsable(

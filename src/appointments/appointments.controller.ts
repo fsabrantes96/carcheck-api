@@ -25,6 +25,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { VerifiedEmailGuard } from '../auth/verified-email.guard.js';
 import type { JwtPayload } from '../auth/types/jwt-payload.js';
 import { ErrorResponseDto } from '../common/dto/error-response.dto.js';
 import {
@@ -32,6 +33,7 @@ import {
   ApiCommonErrorResponses,
   ApiOperationId,
   ApiUuidParam,
+  EMAIL_NOT_VERIFIED_DESCRIPTION,
   INVALID_UUID_DESCRIPTION,
   throttleDescription,
   TRANSACTION_CONFLICT_DESCRIPTION,
@@ -43,6 +45,10 @@ import {
 } from '../common/limits.js';
 import { APPOINTMENT_CREATE_THROTTLE } from '../common/throttler/throttler.config.js';
 import { parseIdPipe } from '../common/validation/parse-id.pipe.js';
+import {
+  APPOINTMENT_DAILY_MAX,
+  APPOINTMENT_DAILY_WINDOW_HOURS,
+} from './appointments.constants.js';
 import { AppointmentsService } from './appointments.service.js';
 import {
   APPOINTMENT_RESPONSE_MODELS,
@@ -89,6 +95,7 @@ export class AppointmentsController {
 
   @Post()
   @ApiOperationId('createAppointment')
+  @UseGuards(VerifiedEmailGuard)
   @Throttle(APPOINTMENT_CREATE_THROTTLE)
   @ApiCreatedResponse({
     type: BuyerAppointmentResponseDto,
@@ -103,7 +110,7 @@ export class AppointmentsController {
   @ApiBodyErrorResponses()
   @ApiForbiddenResponse({
     type: ErrorResponseDto,
-    description: 'Agendar no próprio anúncio, ou consigo mesmo como avaliador',
+    description: `${EMAIL_NOT_VERIFIED_DESCRIPTION}, ou agendar no próprio anúncio, ou consigo mesmo como avaliador`,
   })
   @ApiNotFoundResponse({
     type: ErrorResponseDto,
@@ -116,7 +123,7 @@ export class AppointmentsController {
   })
   @ApiTooManyRequestsResponse({
     type: ErrorResponseDto,
-    description: throttleDescription(APPOINTMENT_CREATE_THROTTLE.default.limit),
+    description: `${throttleDescription(APPOINTMENT_CREATE_THROTTLE.default.limit)} Há também um limite por conta: ${APPOINTMENT_DAILY_MAX} pedidos em ${APPOINTMENT_DAILY_WINDOW_HOURS} horas, em qualquer estado (APPOINTMENT_DAILY_LIMIT).`,
   })
   create(
     @CurrentUser() user: JwtPayload,
