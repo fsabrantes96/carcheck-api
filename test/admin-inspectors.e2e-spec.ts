@@ -296,6 +296,8 @@ describe('Verificação de avaliadores pelo administrador (e2e)', () => {
 
     it('o item tem exatamente os campos pedidos, sem senha nem id de usuário', async () => {
       await change('verify').expect(200);
+      // Sem avançar, os dois registros teriam a mesma hora, sem mais recente.
+      clock.advanceHours(1);
       await change('unverify').expect(200);
 
       const [item] = (await page('status=PENDING')).items;
