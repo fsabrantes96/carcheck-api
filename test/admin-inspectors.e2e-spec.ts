@@ -461,7 +461,7 @@ describe('Verificação de avaliadores pelo administrador (e2e)', () => {
 
           expect({
             round,
-            statuses: responses.map((res) => res.status).sort(),
+            statuses: responses.map((res) => res.status).sort((a, b) => a - b),
           }).toEqual({ round, statuses: [200, 409] });
           expect(await records()).toHaveLength(1);
           expect(await verifiedNotices()).toHaveLength(

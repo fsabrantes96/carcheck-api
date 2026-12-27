@@ -173,7 +173,9 @@ describe('AdminInspectorsService', () => {
         limit: 20,
       });
 
-      expect(items.map((item) => ({ ...item }))).toStrictEqual([
+      expect(
+        items.map((item) => Object.fromEntries(Object.entries(item))),
+      ).toStrictEqual([
         {
           id: 'p1',
           name: 'Ivo',
