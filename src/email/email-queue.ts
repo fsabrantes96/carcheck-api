@@ -15,9 +15,10 @@ export type QueuedEmail = {
 
 /**
  * Põe um aviso na fila. Chame com o `tx` da transação que muda o estado, para
- * os dois serem gravados juntos ou nenhum. O mesmo aviso não entra duas vezes
- * (índice único): a repetição é ignorada, sem erro. `now` vem do CLOCK, o
- * mesmo relógio da regra das 48 horas e das tentativas.
+ * os dois serem gravados juntos ou nenhum. O mesmo aviso de agendamento não
+ * entra duas vezes (índice único): a repetição é ignorada, sem erro. O da
+ * conta, sem appointmentId, entra a cada chamada. `now` vem do CLOCK, o mesmo
+ * relógio da regra das 48 horas e das tentativas.
  */
 export function enqueueEmail(
   db: Pick<PrismaService, 'emailMessage'>,

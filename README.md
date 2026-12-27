@@ -125,8 +125,8 @@ src/
 - `POST /auth/password-reset/request` (público, `{ email }`) responde sempre 204, exista a conta ou não. Havendo conta, um link de uso único vai por e-mail (`{WEB_BASE_URL}/nova-senha#codigo=…`), válido por 1 hora. No máximo 1 por minuto e 5 em 24 horas; acima disso a resposta continua 204, sem link novo. Um pedido novo não invalida os anteriores.
 - `POST /auth/password-reset/confirm` (público, `{ token, password }`) troca a senha, responde 204 e não abre sessão. Um link que não vale mais responde 400 `LINK_INVALID`.
 - A troca derruba todos os logins abertos da conta, invalida os outros links de senha e confirma o e-mail de quem ainda não tinha confirmado.
-- A conta recebe um e-mail avisando da troca, com a data e o que fazer se não foi a própria pessoa.
 - O envio é o mesmo do link de confirmação.
+- A conta recebe um e-mail avisando da troca, com a data, o que fazer se não foi a própria pessoa e o link `{WEB_BASE_URL}/esqueci-minha-senha`. Este aviso sai pela fila dos [e-mails](#e-mails).
 
 ## Perfil do avaliador
 
