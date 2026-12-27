@@ -134,6 +134,13 @@ describe('Codes de domínio (e2e)', () => {
         .send({ token });
     const ago = (ms: number) => new Date(Date.now() - ms);
 
+    // Os links de confirmação precisam de uma conta sem o e-mail confirmado.
+    beforeEach(async () => {
+      buyer = await registerAndLogin(app, 'pendente@x.com', 'Paula', {
+        emailVerified: false,
+      });
+    });
+
     it('EMAIL_ALREADY_VERIFIED: pedir link com o e-mail confirmado', async () => {
       await prisma.user.update({
         where: { id: buyer.id },

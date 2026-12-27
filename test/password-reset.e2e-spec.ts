@@ -78,7 +78,8 @@ describe('Troca de senha por link (e2e)', () => {
   });
 
   const server = () => request(app.getHttpServer());
-  const register = (email = EMAIL) => registerAndLogin(app, email);
+  const register = (email = EMAIL) =>
+    registerAndLogin(app, email, undefined, { emailVerified: false });
   const run = () => dispatch.dispatchDue(clock.now());
   const ask = (email = EMAIL) => server().post(REQUEST).send({ email });
   const reset = (token: string, password = NEW_PASSWORD) =>

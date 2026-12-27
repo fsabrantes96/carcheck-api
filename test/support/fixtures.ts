@@ -25,26 +25,34 @@ export interface TestUser {
   token: string;
 }
 
-/** Cadastra e faz login, devolvendo o id e o token do usuário. */
+/**
+ * Cadastra e faz login, devolvendo o id e o token do usuário. A conta sai com
+ * o e-mail confirmado direto no banco; `emailVerified: false` deixa como o
+ * cadastro a criou.
+ */
 export async function registerAndLogin(
   app: INestApplication<App>,
   email: string,
   name = 'Usuário de Teste',
+  { emailVerified = true }: { emailVerified?: boolean } = {},
 ): Promise<TestUser> {
   const server = app.getHttpServer();
   const registered = await request(server)
     .post('/auth/register')
     .send({ name, email, password: DEFAULT_PASSWORD })
     .expect(201);
+  const { id } = registered.body as { id: string };
+  if (emailVerified) {
+    await app.get(PrismaService).user.update({
+      where: { id },
+      data: { emailVerifiedAt: new Date() },
+    });
+  }
   const login = await request(server)
     .post('/auth/login')
     .send({ email, password: DEFAULT_PASSWORD })
     .expect(200);
-  return {
-    id: (registered.body as { id: string }).id,
-    email,
-    token: sessionTokenFrom(login),
-  };
+  return { id, email, token: sessionTokenFrom(login) };
 }
 
 /** Endereço do avaliador como o cliente envia (CEP com hífen). */

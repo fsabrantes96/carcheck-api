@@ -71,7 +71,10 @@ describe('Confirmação de e-mail (e2e)', () => {
   });
 
   const auth = (user: TestUser) => ({ Authorization: `Bearer ${user.token}` });
-  const register = () => registerAndLogin(app, 'maria@x.com', 'Maria Silva');
+  const register = () =>
+    registerAndLogin(app, 'maria@x.com', 'Maria Silva', {
+      emailVerified: false,
+    });
   const run = () => dispatch.dispatchDue(clock.now());
   const askAgain = (user: TestUser) =>
     request(app.getHttpServer()).post(REQUEST).set(auth(user));
@@ -738,7 +741,9 @@ describe('Rate limit real da confirmação de e-mail (e2e)', () => {
   }
 
   it('o request responde 429 na sexta chamada do mesmo IP', async () => {
-    const user = await registerAndLogin(app, 'maria@x.com');
+    const user = await registerAndLogin(app, 'maria@x.com', undefined, {
+      emailVerified: false,
+    });
 
     const codes = await codesOfSix(() =>
       request(app.getHttpServer())
@@ -753,7 +758,9 @@ describe('Rate limit real da confirmação de e-mail (e2e)', () => {
   });
 
   it('o confirm responde 429 na sexta chamada do mesmo IP', async () => {
-    const user = await registerAndLogin(app, 'maria@x.com');
+    const user = await registerAndLogin(app, 'maria@x.com', undefined, {
+      emailVerified: false,
+    });
 
     const codes = await codesOfSix(() =>
       request(app.getHttpServer())
