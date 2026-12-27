@@ -29,6 +29,8 @@ model User {
   emailMessages EmailMessage[]
   accountLinks  AccountLink[]
 
+  inspectorVerifications InspectorVerification[]
+
   emailVerifiedAt DateTime? @db.Timestamptz(3) // nulo: e-mail não confirmado
   sessionVersion  Int       @default(0) // sobe a cada troca de senha, e um login com número diferente não vale mais
 }
@@ -53,6 +55,22 @@ model InspectorProfile {
   verified            Boolean     @default(false)
   createdAt           DateTime    @default(now())
   updatedAt           DateTime    @updatedAt
+
+  verifications InspectorVerification[]
+}
+
+/// Registro de quem verificou um perfil de avaliador, ou tirou a verificação, e
+/// quando. InspectorProfile.verified continua sendo o que vale.
+model InspectorVerification {
+  id        String           @id @default(uuid())
+  profileId String
+  profile   InspectorProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  adminId   String
+  admin     User             @relation(fields: [adminId], references: [id], onDelete: Restrict)
+  verified  Boolean // true ao verificar, false ao tirar
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@index([profileId, createdAt])
 }
 
 enum Role {
@@ -253,6 +271,8 @@ enum EmailKind {
   APPOINTMENT_EXPIRED // o pedido venceu sem resposta
   APPOINTMENT_REMINDER // a avaliação confirmada está chegando
   PASSWORD_CHANGED // a senha da conta foi trocada
+  INSPECTOR_PROFILE_PENDING // um perfil de avaliador novo para o administrador conferir
+  INSPECTOR_PROFILE_VERIFIED // o perfil do avaliador foi verificado
 }
 
 enum EmailStatus {
@@ -264,16 +284,17 @@ enum EmailStatus {
 
 /// Fila de e-mails a enviar (outbox), gravada na mesma transação da mudança de
 /// estado. Não guarda endereço, assunto nem corpo: tudo é montado no envio.
-/// ATENÇÃO: o CHECK EmailMessage_appointment_chk (só PASSWORD_CHANGED fica sem
-/// agendamento, e ele sempre fica sem) fica só no SQL da migration
-/// add_password_changed_email; o Prisma não o enxerga.
+/// ATENÇÃO: o CHECK EmailMessage_appointment_chk (PASSWORD_CHANGED,
+/// INSPECTOR_PROFILE_PENDING e INSPECTOR_PROFILE_VERIFIED ficam sem
+/// agendamento, e os outros avisos sempre têm um) fica só no SQL da migration
+/// add_inspector_verification; o Prisma não o enxerga.
 model EmailMessage {
   id            String       @id @default(uuid())
   kind          EmailKind
   status        EmailStatus  @default(PENDING)
   userId        String // destinatário
   user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  appointmentId String? // nulo só no aviso da conta (PASSWORD_CHANGED)
+  appointmentId String? // nulo só nos avisos sem agendamento (ver o CHECK)
   appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
   attempts      Int          @default(0)
   nextAttemptAt DateTime     @db.Timestamptz(3)

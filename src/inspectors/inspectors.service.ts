@@ -5,6 +5,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { CLOCK } from '../common/clock/clock.js';
+import type { Clock } from '../common/clock/clock.js';
 import { ErrorCode, withCode } from '../common/errors/error-code.js';
 import {
   isPrismaError,
@@ -56,6 +58,7 @@ export class InspectorsService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(BUSINESS_RULES) private readonly rules: BusinessRules,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   async create(

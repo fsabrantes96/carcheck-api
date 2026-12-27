@@ -98,6 +98,12 @@ function contentOf(
   if (kind === 'PASSWORD_CHANGED') {
     return buildPasswordChangedEmail({ changedAt: createdAt, webBaseUrl });
   }
+  if (
+    kind === 'INSPECTOR_PROFILE_PENDING' ||
+    kind === 'INSPECTOR_PROFILE_VERIFIED'
+  ) {
+    return null;
+  }
   // O CHECK exige o agendamento nos outros avisos.
   if (!appointment) return null;
   const recipient = participantOf(appointment, userId);

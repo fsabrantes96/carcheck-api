@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { attempt } from '../../test/support/attempt.js';
+import { FakeClock } from '../../test/support/fake-clock.js';
 import type { BusinessRules } from '../config/business-rules.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -102,7 +103,11 @@ describe('InspectorsService', () => {
         ? (arg as (tx: PrismaMock) => Promise<unknown>)(prisma)
         : Promise.all(arg as Promise<unknown>[]),
     );
-    service = new InspectorsService(prisma as unknown as PrismaService, rules);
+    service = new InspectorsService(
+      prisma as unknown as PrismaService,
+      rules,
+      new FakeClock(),
+    );
   });
 
   describe('create', () => {
