@@ -60,6 +60,8 @@ describe('buildPasswordChangedEmail', () => {
     'a data sai no horário de Brasília com o processo em %s',
     (timeZone) => {
       vi.stubEnv('TZ', timeZone);
+      // Garante que o processo mudou de fuso; senão o teste não diz nada.
+      expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(timeZone);
 
       expect(buildPasswordChangedEmail(DATA).text).toContain(
         '24/12/2026 às 15:00 (horário de Brasília)',

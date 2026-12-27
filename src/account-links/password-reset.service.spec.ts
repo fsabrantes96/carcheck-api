@@ -443,6 +443,29 @@ describe('PasswordResetService', () => {
       ]);
     });
 
+    it('usa na fila a hora de depois do lock, a mesma do usedAt', async () => {
+      const clock = new FakeClock(NOW);
+      service = new PasswordResetService(
+        prisma as unknown as PrismaService,
+        clock,
+      );
+      prisma.$queryRaw.mockImplementationOnce(() => {
+        clock.advanceMs(1000);
+        return Promise.resolve([]);
+      });
+      link(row({ expiresAt: new Date(NOW.getTime() + HOUR) }));
+
+      await reset();
+
+      const locked = new Date(NOW.getTime() + 1000);
+      expect(prisma.accountLink.updateMany.mock.calls[0]?.[0]).toMatchObject({
+        data: { usedAt: locked },
+      });
+      expect(prisma.emailMessage.createMany.mock.calls[0]?.[0]).toMatchObject({
+        data: [{ createdAt: locked, nextAttemptAt: locked }],
+      });
+    });
+
     it('põe o aviso depois de gravar a senha', async () => {
       link();
 
