@@ -1,13 +1,14 @@
 import type { Participant } from '../appointments/appointments.state-machine.js';
-import { formatZonedDateTime } from '../common/time/zoned-time.js';
 import type { AppointmentActor } from '../generated/prisma/client.js';
 import { APP_NAME } from './app-name.js';
 import { escapeHtml } from './email-common.js';
+import {
+  EMAIL_FOOTER,
+  emailDateTime as dateTime,
+  htmlDocument,
+} from './email-content.js';
 import type { EmailContent } from './email-content.js';
 import type { AppointmentEmailKind } from './email-queue.js';
-
-/** Fuso das datas nos e-mails, para todos os destinatários. */
-const EMAIL_TIME_ZONE = 'America/Sao_Paulo';
 
 /**
  * Tudo o que os avisos do agendamento usam. Sem nome de pessoa, sem endereço
@@ -56,8 +57,6 @@ interface Template {
   /** `title` já vem numa linha só. */
   body: (data: AppointmentEmailData, title: string) => Body;
 }
-
-const dateTime = (date: Date) => formatZonedDateTime(date, EMAIL_TIME_ZONE);
 
 const dateLine = ({ startsAt }: AppointmentEmailData) =>
   `Data: ${dateTime(startsAt)} (horário de Brasília)`;
@@ -251,8 +250,6 @@ const TEMPLATES: Record<AppointmentEmailKind, Template> = {
   },
 };
 
-const FOOTER = `Você recebeu este e-mail porque tem uma conta no ${APP_NAME}.`;
-
 /** Monta o assunto e o corpo, em texto puro e em HTML simples. */
 export function buildAppointmentEmail(
   kind: AppointmentEmailKind,
@@ -272,21 +269,16 @@ export function buildAppointmentEmail(
     ...(note ? [note, ''] : []),
     `${linkLabel}: ${link}`,
     '',
-    FOOTER,
+    EMAIL_FOOTER,
   ].join('\n');
 
-  const html = [
-    '<!DOCTYPE html>',
-    '<html lang="pt-BR">',
-    '<body>',
+  const html = htmlDocument([
     `<p>${escapeHtml(intro)}</p>`,
     `<p>${details.map(escapeHtml).join('<br>')}</p>`,
     ...(note ? [`<p>${escapeHtml(note)}</p>`] : []),
     `<p><a href="${escapeHtml(link)}">${linkLabel}</a></p>`,
-    `<p>${escapeHtml(FOOTER)}</p>`,
-    '</body>',
-    '</html>',
-  ].join('\n');
+    `<p>${escapeHtml(EMAIL_FOOTER)}</p>`,
+  ]);
 
   return { subject, text, html };
 }
