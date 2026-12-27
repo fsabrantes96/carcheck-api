@@ -133,6 +133,9 @@ const OPERATION_IDS: [string, string, string][] = [
   ['patch', '/inspectors/me', 'updateMyInspectorProfile'],
   ['get', '/inspectors/{id}', 'getInspector'],
   ['get', '/inspectors/{id}/available-slots', 'listInspectorAvailableSlots'],
+  ['get', '/admin/inspectors', 'listInspectorsForAdmin'],
+  ['post', '/admin/inspectors/{id}/verify', 'verifyInspector'],
+  ['post', '/admin/inspectors/{id}/unverify', 'unverifyInspector'],
   ['get', '/listings', 'listListings'],
   ['post', '/listings', 'createListing'],
   ['get', '/listings/mine', 'listMyListings'],
@@ -190,6 +193,7 @@ const NAMED_ENUMS: Record<string, string[]> = {
   InspectorSort: ['RECENT', 'PRICE_ASC'],
   AppointmentSort: ['RECENT', 'STARTS_AT_ASC'],
   PhotoVariant: ['card', 'full'],
+  AdminInspectorStatus: ['PENDING', 'VERIFIED'],
 };
 
 const enumRef = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -1046,6 +1050,8 @@ describe('Contrato OpenAPI (e2e)', () => {
       ['post', '/appointments/{id}/seller-decline'],
       ['post', '/appointments/{id}/decline'],
       ['post', '/appointments/{id}/cancel'],
+      ['post', '/admin/inspectors/{id}/verify'],
+      ['post', '/admin/inspectors/{id}/unverify'],
     ])(
       '%s %s (com transação) cita no 409 o conflito de transação (repetir a requisição)',
       (method, path) => {
