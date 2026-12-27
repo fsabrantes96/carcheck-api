@@ -123,7 +123,7 @@ export class AppointmentsController {
   })
   @ApiTooManyRequestsResponse({
     type: ErrorResponseDto,
-    description: `${throttleDescription(APPOINTMENT_CREATE_THROTTLE.default.limit)} Há também um limite por conta: ${APPOINTMENT_DAILY_MAX} pedidos em ${APPOINTMENT_DAILY_WINDOW_HOURS} horas, em qualquer estado (APPOINTMENT_DAILY_LIMIT)`,
+    description: `${throttleDescription(APPOINTMENT_CREATE_THROTTLE.default.limit)} Há também um limite por conta: ${APPOINTMENT_DAILY_MAX} pedidos em ${APPOINTMENT_DAILY_WINDOW_HOURS} horas, em qualquer estado (APPOINTMENT_DAILY_LIMIT).`,
   })
   create(
     @CurrentUser() user: JwtPayload,

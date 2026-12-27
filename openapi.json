@@ -2939,7 +2939,7 @@
             }
           },
           "429": {
-            "description": "Muitas requisições. Tente novamente em instantes. Limite: 10 requisições por minuto por IP. Há também um limite por conta: 10 pedidos em 24 horas, em qualquer estado (APPOINTMENT_DAILY_LIMIT)",
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 10 requisições por minuto por IP. Há também um limite por conta: 10 pedidos em 24 horas, em qualquer estado (APPOINTMENT_DAILY_LIMIT).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4208,7 +4208,7 @@
           },
           "emailVerified": {
             "type": "boolean",
-            "description": "Se o e-mail da conta já foi confirmado pelo link, lido do banco a cada requisição. Nenhuma ação depende disso"
+            "description": "Se o e-mail da conta já foi confirmado pelo link, lido do banco a cada requisição. Sem confirmação, publicar anúncio, pedir avaliação e criar perfil de avaliador respondem 403 EMAIL_NOT_VERIFIED."
           }
         },
         "required": [
