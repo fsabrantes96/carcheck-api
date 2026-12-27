@@ -1,12 +1,10 @@
 import type { Participant } from '../appointments/appointments.state-machine.js';
 import { formatZonedDateTime } from '../common/time/zoned-time.js';
-import type {
-  AppointmentActor,
-  EmailKind,
-} from '../generated/prisma/client.js';
+import type { AppointmentActor } from '../generated/prisma/client.js';
 import { APP_NAME } from './app-name.js';
 import { escapeHtml } from './email-common.js';
 import type { EmailContent } from './email-content.js';
+import type { AppointmentEmailKind } from './email-queue.js';
 
 /** Fuso das datas nos e-mails, para todos os destinatários. */
 const EMAIL_TIME_ZONE = 'America/Sao_Paulo';
@@ -104,7 +102,7 @@ const VIEW_OF = {
 } as const satisfies Record<Participant, string>;
 
 /** Um aviso novo entra aqui; o Record não compila sem o texto dele. */
-const TEMPLATES: Record<EmailKind, Template> = {
+const TEMPLATES: Record<AppointmentEmailKind, Template> = {
   SELLER_REQUEST_PENDING: {
     subject: `Novo pedido de avaliação no ${APP_NAME}`,
     body: (data, title) =>
@@ -257,7 +255,7 @@ const FOOTER = `Você recebeu este e-mail porque tem uma conta no ${APP_NAME}.`;
 
 /** Monta o assunto e o corpo, em texto puro e em HTML simples. */
 export function buildAppointmentEmail(
-  kind: EmailKind,
+  kind: AppointmentEmailKind,
   data: AppointmentEmailData,
 ): EmailContent {
   const { subject, body } = TEMPLATES[kind];

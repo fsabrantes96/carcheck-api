@@ -16,6 +16,7 @@ import {
   minutesAfter,
   RETRY_DELAYS_MINUTES,
 } from './email-common.js';
+import type { AppointmentEmailKind } from './email-queue.js';
 import { EMAIL_SENDER } from './email-sender.js';
 import type { EmailSender } from './email-sender.js';
 
@@ -44,7 +45,7 @@ const upcoming: Validity = ({ status, startsAt }, now) =>
   status === 'ACCEPTED' && startsAt > now;
 
 /** Quando o aviso ainda vale; um kind novo não compila sem a regra dele. */
-const STILL_VALID: Record<EmailKind, Validity> = {
+const STILL_VALID: Record<AppointmentEmailKind, Validity> = {
   SELLER_REQUEST_PENDING: awaitingAnswer('AWAITING_SELLER'),
   INSPECTOR_REQUEST_PENDING: awaitingAnswer('REQUESTED'),
   APPOINTMENT_CONFIRMED: upcoming,
@@ -175,6 +176,8 @@ export class EmailDispatchService {
     };
 
     const { appointment } = message;
+    // O aviso da conta, sem agendamento, não é enviado.
+    if (claim.kind === 'PASSWORD_CHANGED' || !appointment) return false;
     const recipient = participantOf(appointment, message.userId);
     if (
       now.getTime() - message.createdAt.getTime() > MAX_AGE_MS ||

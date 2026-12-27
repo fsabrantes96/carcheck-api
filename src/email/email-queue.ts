@@ -1,12 +1,17 @@
 import type { EmailKind } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 
-export interface QueuedEmail {
-  kind: EmailKind;
+/** Os avisos de agendamento: todos, menos os da conta. */
+export type AppointmentEmailKind = Exclude<EmailKind, 'PASSWORD_CHANGED'>;
+
+/** Aviso de agendamento, ou da conta, que não tem agendamento. */
+export type QueuedEmail = {
   /** Destinatário. */
   userId: string;
-  appointmentId: string;
-}
+} & (
+  | { kind: AppointmentEmailKind; appointmentId: string }
+  | { kind: 'PASSWORD_CHANGED'; appointmentId?: never }
+);
 
 /**
  * Põe um aviso na fila. Chame com o `tx` da transação que muda o estado, para
