@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { AccountLinkDispatchService } from '../src/account-links/account-link-dispatch.service.js';
 import { AppointmentExpiryService } from '../src/appointments/appointment-expiry.service.js';
 import { CLOCK } from '../src/common/clock/clock.js';
 import { EMAIL_CONFIG } from '../src/config/email-config.js';
@@ -791,6 +792,120 @@ describe('Envio de e-mails (e2e)', () => {
           expect(everything).not.toContain(secret);
         }
       }
+    });
+  });
+
+  describe('aviso de senha trocada', () => {
+    const SUBJECT = 'A senha da sua conta foi trocada';
+    const NEW_PASSWORD = 'senha-nova-98765';
+
+    /**
+     * Troca a senha do comprador pelo link, às 12:00 UTC (09:00 em Brasília), e
+     * devolve o código usado. O sender fica limpo.
+     */
+    async function changePassword(): Promise<string> {
+      await request(app.getHttpServer())
+        .post('/auth/password-reset/request')
+        .send({ email: 'comprador@x.com' })
+        .expect(204);
+      await app.get(AccountLinkDispatchService).dispatchDue(clock.now());
+      const token = sender.sent
+        .map((email) => /\/nova-senha#codigo=([A-Za-z0-9_-]+)/.exec(email.text))
+        .find((match) => match !== null)?.[1];
+      await request(app.getHttpServer())
+        .post('/auth/password-reset/confirm')
+        .send({ token, password: NEW_PASSWORD })
+        .expect(204);
+      sender.reset();
+      return token ?? '';
+    }
+
+    const notices = () =>
+      prisma.emailMessage.findMany({ where: { kind: 'PASSWORD_CHANGED' } });
+
+    it('sai para o endereço da conta, com o texto e a hora da troca, mesmo minutos depois', async () => {
+      await changePassword();
+      clock.advanceMinutes(7);
+
+      await expect(run()).resolves.toBe(1);
+
+      expect(await notices()).toMatchObject([
+        { status: 'SENT', sentAt: clock.now(), attempts: 1, lastError: null },
+      ]);
+      expect(sender.sent).toMatchObject([
+        { to: 'comprador@x.com', subject: SUBJECT },
+      ]);
+      expect(sender.sent[0].id).toBe((await notices())[0].id);
+      expect(sender.sent[0].text).toContain(
+        'foi trocada em 01/01/2030 às 09:00 (horário de Brasília)',
+      );
+      expect(sender.sent[0].text).toContain(
+        'http://web.test/esqueci-minha-senha',
+      );
+    });
+
+    it('não traz nome, senha nem código', async () => {
+      const token = await changePassword();
+
+      await run();
+
+      expect(token).not.toBe('');
+      expect(sender.sent).toHaveLength(1);
+      const [email] = sender.sent;
+      const everything = `${email.subject}\n${email.text}\n${email.html}`;
+      for (const secret of ['Bruno', NEW_PASSWORD, token, 'codigo=']) {
+        expect(everything).not.toContain(secret);
+      }
+    });
+
+    it.each([
+      ['exatamente 48 horas', 'SENT', 0, 1],
+      ['mais de 48 horas', 'SKIPPED', 1, 0],
+    ])(
+      'com %s na fila vira %s',
+      async (_case, expected, extraMs, delivered) => {
+        await changePassword();
+        clock.advanceMs(48 * 3_600_000 + extraMs);
+
+        await expect(run()).resolves.toBe(delivered);
+
+        expect(await notices()).toMatchObject([{ status: expected }]);
+        expect(sender.sent).toHaveLength(delivered);
+      },
+    );
+
+    it('uma falha tenta de novo, e o texto continua com a hora da troca', async () => {
+      await changePassword();
+      failWith(Object.assign(new Error('fora'), { code: 'ETIMEDOUT' }));
+
+      await run();
+
+      expect(await notices()).toMatchObject([
+        {
+          status: 'PENDING',
+          attempts: 1,
+          nextAttemptAt: minutesFromNow(1),
+          lastError: 'ETIMEDOUT',
+        },
+      ]);
+      sender.onSend = undefined;
+      clock.advanceMinutes(1);
+
+      await expect(run()).resolves.toBe(1);
+
+      expect(sender.sent[0]?.text).toContain('01/01/2030 às 09:00');
+    });
+
+    it('um lote com esse aviso e um de agendamento envia os dois', async () => {
+      await createRequest();
+      await changePassword();
+
+      await expect(run()).resolves.toBe(2);
+
+      expect(sender.sent.map((email) => email.subject).sort()).toEqual([
+        SUBJECT,
+        'Novo pedido de avaliação no CarCheck',
+      ]);
     });
   });
 
