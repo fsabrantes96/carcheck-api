@@ -127,6 +127,8 @@ const OPERATION_IDS: [string, string, string][] = [
   ['post', '/auth/email-verification/confirm', 'confirmEmailVerification'],
   ['post', '/auth/password-reset/request', 'requestPasswordReset'],
   ['post', '/auth/password-reset/confirm', 'resetPassword'],
+  ['post', '/auth/personal-data', 'savePersonalData'],
+  ['get', '/auth/personal-data', 'getPersonalData'],
   ['get', '/inspectors', 'listInspectors'],
   ['post', '/inspectors/me', 'createMyInspectorProfile'],
   ['get', '/inspectors/me', 'getMyInspectorProfile'],
@@ -1227,7 +1229,12 @@ describe('Contrato OpenAPI (e2e)', () => {
   });
 
   describe('e-mail confirmado e limite de pedidos', () => {
-    const GUARDED = ['/listings', '/appointments', '/inspectors/me'];
+    const GUARDED = [
+      '/listings',
+      '/appointments',
+      '/inspectors/me',
+      '/auth/personal-data',
+    ];
 
     it.each(GUARDED)(
       'POST %s documenta o 403 com EMAIL_NOT_VERIFIED, no formato de erro',

@@ -24,6 +24,8 @@ export default defineConfig({
       JWT_EXPIRES_IN_SECONDS: '3600',
       // Fixa o cookie de sessão: sem isto, os e2e locais leriam o .env.
       COOKIE_SECURE: 'true',
+      // Chave fictícia e fixa dos dados pessoais, só dos testes.
+      PERSONAL_DATA_KEY: Buffer.alloc(32, 7).toString('base64'),
       PLATFORM_FEE_BPS: '1000',
       // Fixa a antecedência mínima: sem isto, os e2e locais leriam o .env e o
       // CI usaria o padrão, e os dois poderiam divergir.
