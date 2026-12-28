@@ -283,6 +283,16 @@ describe('Celular (e2e)', () => {
       await confirm(user, second).expect(200);
     });
 
+    it('um pedido novo não marca como revogado o código já usado', async () => {
+      await confirmed(user);
+
+      await ask(user, OTHER_PHONE).expect(204);
+
+      const [used] = await codes(user);
+      expect(used.usedAt).not.toBeNull();
+      expect(used.revokedAt).toBeNull();
+    });
+
     describe('intervalo de 1 minuto', () => {
       it('1 ms antes dá 429, sem SMS e sem revogar o código', async () => {
         await ask(user).expect(204);
