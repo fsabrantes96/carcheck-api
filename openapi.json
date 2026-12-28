@@ -677,6 +677,192 @@
         ]
       }
     },
+    "/auth/personal-data": {
+      "post": {
+        "operationId": "savePersonalData",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavePersonalDataDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "CPF e data de nascimento salvos. Não há rota para mudar",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalDataResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados inválidos (lista em errors), corpo malformado ou menor de 18 anos (UNDERAGE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "E-mail da conta sem confirmação (EMAIL_NOT_VERIFIED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A conta já salvou os dados (PERSONAL_DATA_ALREADY_SAVED) ou o CPF já está em outra conta (CPF_ALREADY_REGISTERED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição muito grande (acima de 100kb)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Formato da requisição não suportado: Content-Type diferente de application/json ou application/x-www-form-urlencoded, ou Content-Encoding/charset não suportado. Vem antes da autenticação",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 5 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      },
+      "get": {
+        "operationId": "getPersonalData",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Os dados da própria conta, ou os dois campos null se ela ainda não salvou",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalDataResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 100 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/inspectors": {
       "get": {
         "operationId": "listInspectors",
@@ -4555,7 +4741,7 @@
           },
           "emailVerified": {
             "type": "boolean",
-            "description": "Se o e-mail da conta já foi confirmado pelo link, lido do banco a cada requisição. Sem confirmação, publicar anúncio, pedir avaliação e criar perfil de avaliador respondem 403 EMAIL_NOT_VERIFIED."
+            "description": "Se o e-mail da conta já foi confirmado pelo link, lido do banco a cada requisição. Sem confirmação, publicar anúncio, pedir avaliação, criar perfil de avaliador e salvar os dados pessoais respondem 403 EMAIL_NOT_VERIFIED."
           }
         },
         "required": [
@@ -4613,6 +4799,51 @@
         "required": [
           "token",
           "password"
+        ]
+      },
+      "SavePersonalDataDto": {
+        "type": "object",
+        "properties": {
+          "cpf": {
+            "type": "string",
+            "example": "123.456.789-09",
+            "description": "11 dígitos, com ou sem a pontuação 000.000.000-00, com os dígitos verificadores certos. Espaços nas pontas são ignorados",
+            "maxLength": 14,
+            "pattern": "^(\\d{11}|\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2})$"
+          },
+          "birthDate": {
+            "type": "string",
+            "format": "date",
+            "example": "1990-05-20",
+            "description": "aaaa-mm-dd, a partir de 1900-01-01 e não futura (o dia de hoje é o de Brasília)",
+            "maxLength": 10
+          }
+        },
+        "required": [
+          "cpf",
+          "birthDate"
+        ]
+      },
+      "PersonalDataResponseDto": {
+        "type": "object",
+        "properties": {
+          "cpfMasked": {
+            "type": "string",
+            "nullable": true,
+            "example": "***.***.***-09",
+            "description": "CPF com só os dois últimos dígitos à mostra"
+          },
+          "birthDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "example": "1990-05-20",
+            "description": "Data de nascimento (aaaa-mm-dd)"
+          }
+        },
+        "required": [
+          "cpfMasked",
+          "birthDate"
         ]
       },
       "BrazilianState": {
