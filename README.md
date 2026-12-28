@@ -142,9 +142,10 @@ src/
 
 ## Celular
 
-- `POST /auth/phone/request` (exige login e e-mail confirmado, `{ phone }`) manda um código de 6 dígitos por SMS, válido por 10 minutos, e responde 204. Só vale celular brasileiro. No máximo 1 código por minuto e 5 em 24 horas, da conta ou para o mesmo celular.
+- `POST /auth/phone/request` (exige login e e-mail confirmado, `{ phone }`) manda um código de 6 dígitos por SMS, válido por 10 minutos, e responde 204. Só vale celular brasileiro. No máximo 1 código por minuto por conta, e 5 em 24 horas por conta e por celular.
 - `POST /auth/phone/confirm` (exige login, `{ code }`) confirma o celular e responde 200. No quinto erro o código deixa de valer. Um celular já confirmado em outra conta responde 409 `PHONE_ALREADY_REGISTERED`.
 - `GET /auth/phone` (exige login) devolve `{ phoneMasked }`, ou `null` sem celular confirmado. As três respondem com `Cache-Control: no-store`.
+- Não há rota para apagar o celular. Se um número mudou de dono, a correção é manual: apagar a linha de `AccountPhone` no banco.
 
 | Variável | O que é |
 | --- | --- |
