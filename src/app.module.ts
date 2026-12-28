@@ -25,6 +25,7 @@ import { InspectorsModule } from './inspectors/inspectors.module.js';
 import { jobsModuleWhenEnabled } from './jobs/jobs.module.js';
 import { ListingsModule } from './listings/listings.module.js';
 import { PersonalDataModule } from './personal-data/personal-data.module.js';
+import { PhoneModule } from './phone/phone.module.js';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { PersonalDataModule } from './personal-data/personal-data.module.js';
     AccountLinksModule,
     AccountLinkDispatchModule,
     PersonalDataModule,
+    PhoneModule,
     InspectorsModule,
     AdminModule,
     ListingsModule,

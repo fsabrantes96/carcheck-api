@@ -863,6 +863,311 @@
         ]
       }
     },
+    "/auth/phone/request": {
+      "post": {
+        "operationId": "requestPhoneCode",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestPhoneCodeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Código enviado por SMS, válido por 10 minutos. Os códigos anteriores deixam de valer",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Celular inválido (lista em errors) ou corpo malformado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "E-mail da conta sem confirmação (EMAIL_NOT_VERIFIED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "O celular já é o confirmado desta conta (PHONE_ALREADY_CONFIRMED) ou \"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição muito grande (acima de 100kb)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Formato da requisição não suportado: Content-Type diferente de application/json ou application/x-www-form-urlencoded, ou Content-Encoding/charset não suportado. Vem antes da autenticação",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 5 requisições por minuto por IP. Há também um código por minuto por conta (PHONE_CODE_TOO_SOON) e 5 códigos em 24 horas, da conta ou para o mesmo celular (PHONE_CODE_DAILY_LIMIT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "O SMS não saiu (SMS_SEND_FAILED): não há provedor de SMS ou o envio falhou. Um pedido que falhou no envio conta nos limites",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/phone/confirm": {
+      "post": {
+        "operationId": "confirmPhone",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmPhoneDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Celular confirmado. Se a conta já tinha um, o novo o substitui",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Código inválido (lista em errors), corpo malformado, código errado (PHONE_CODE_INVALID) ou código que não vale mais (PHONE_CODE_EXPIRED): vencido, usado, trocado por outro ou com 5 erros",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "O celular já está confirmado em outra conta (PHONE_ALREADY_REGISTERED) ou \"Conflito ao processar, tente novamente\" (conflito de transação no banco; repita a requisição)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição muito grande (acima de 100kb)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Formato da requisição não suportado: Content-Type diferente de application/json ou application/x-www-form-urlencoded, ou Content-Encoding/charset não suportado. Vem antes da autenticação",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 5 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/phone": {
+      "get": {
+        "operationId": "getPhone",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "O celular confirmado da própria conta",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: a resposta não deve ser guardada em cache",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente, inválido ou expirado, ou token válido de uma conta que não existe mais ou que trocou a senha",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições. Tente novamente em instantes. Limite: 100 requisições por minuto por IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno do servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/inspectors": {
       "get": {
         "operationId": "listInspectors",
@@ -4563,7 +4868,14 @@
           "APPOINTMENT_DAILY_LIMIT",
           "UNDERAGE",
           "PERSONAL_DATA_ALREADY_SAVED",
-          "CPF_ALREADY_REGISTERED"
+          "CPF_ALREADY_REGISTERED",
+          "PHONE_ALREADY_CONFIRMED",
+          "PHONE_CODE_TOO_SOON",
+          "PHONE_CODE_DAILY_LIMIT",
+          "PHONE_CODE_EXPIRED",
+          "PHONE_CODE_INVALID",
+          "PHONE_ALREADY_REGISTERED",
+          "SMS_SEND_FAILED"
         ],
         "description": "Código do erro, estável e legível por máquina. O cliente decide por ele, não pela mensagem, que é texto para pessoas e pode mudar. A lista pode crescer; trate code desconhecido pelo status HTTP."
       },
@@ -4844,6 +5156,49 @@
         "required": [
           "cpfMasked",
           "birthDate"
+        ]
+      },
+      "RequestPhoneCodeDto": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "example": "(15) 99999-1234",
+            "description": "Celular brasileiro: DDD e 9 dígitos começados por 9, com ou sem espaços, parênteses, hífen e +55",
+            "maxLength": 20
+          }
+        },
+        "required": [
+          "phone"
+        ]
+      },
+      "ConfirmPhoneDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "123456",
+            "description": "Os 6 dígitos do SMS, em texto. Espaços nas pontas são ignorados",
+            "maxLength": 6,
+            "pattern": "^\\d{6}$"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "PhoneResponseDto": {
+        "type": "object",
+        "properties": {
+          "phoneMasked": {
+            "type": "string",
+            "nullable": true,
+            "example": "(15) *****-1234",
+            "description": "Celular confirmado, com só o DDD e os quatro últimos dígitos à mostra; null sem celular confirmado"
+          }
+        },
+        "required": [
+          "phoneMasked"
         ]
       },
       "BrazilianState": {

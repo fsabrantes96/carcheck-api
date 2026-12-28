@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
@@ -411,12 +412,20 @@ describe('Celular (e2e)', () => {
     });
 
     it('o log avisa da falha sem o celular nem o código', async () => {
-      const written = captureOutput();
+      // O logger do app de teste não imprime avisos: a captura é no Logger.
+      const logged: unknown[] = [];
+      for (const level of ['log', 'warn', 'error', 'debug'] as const) {
+        vi.spyOn(Logger.prototype, level).mockImplementation(
+          (...args: unknown[]) => {
+            logged.push(...args);
+          },
+        );
+      }
 
       await ask(user);
       vi.restoreAllMocks();
 
-      const log = written.join('');
+      const log = logged.map(String).join('\n');
       expect(log).toContain('Falha ao enviar o SMS');
       expectNoSecrets(log, code);
     });

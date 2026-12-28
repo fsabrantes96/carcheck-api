@@ -84,6 +84,20 @@ export const ErrorCode = {
   PERSONAL_DATA_ALREADY_SAVED: 'PERSONAL_DATA_ALREADY_SAVED',
   /** O CPF já está em outra conta. */
   CPF_ALREADY_REGISTERED: 'CPF_ALREADY_REGISTERED',
+  /** O celular já é o confirmado desta conta. */
+  PHONE_ALREADY_CONFIRMED: 'PHONE_ALREADY_CONFIRMED',
+  /** Menos de 1 minuto desde o último código da conta. */
+  PHONE_CODE_TOO_SOON: 'PHONE_CODE_TOO_SOON',
+  /** Códigos demais em 24 horas, da conta ou para o celular. */
+  PHONE_CODE_DAILY_LIMIT: 'PHONE_CODE_DAILY_LIMIT',
+  /** Sem código que valha: vencido, usado, trocado ou sem tentativas. */
+  PHONE_CODE_EXPIRED: 'PHONE_CODE_EXPIRED',
+  /** Código errado; ainda dá para tentar. */
+  PHONE_CODE_INVALID: 'PHONE_CODE_INVALID',
+  /** O celular já está confirmado em outra conta. */
+  PHONE_ALREADY_REGISTERED: 'PHONE_ALREADY_REGISTERED',
+  /** O SMS com o código não saiu. */
+  SMS_SEND_FAILED: 'SMS_SEND_FAILED',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
