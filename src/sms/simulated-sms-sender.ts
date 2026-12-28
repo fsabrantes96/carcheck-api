@@ -1,11 +1,21 @@
+import { escapeHtml } from '../email/email-common.js';
 import type { EmailSender } from '../email/email-sender.js';
 import type { OutgoingSms, SmsSender } from './sms-sender.js';
 
-/** Esqueleto. */
+/**
+ * SMS de desenvolvimento: sai como um e-mail para <número>@sms.invalid, que o
+ * Mailpit mostra. O parseSmsConfig impede o uso em produção.
+ */
 export class SimulatedSmsSender implements SmsSender {
-  constructor(readonly email: EmailSender) {}
+  constructor(private readonly email: EmailSender) {}
 
-  send(_sms: OutgoingSms): Promise<void> {
-    return Promise.resolve();
+  send(sms: OutgoingSms): Promise<void> {
+    return this.email.send({
+      id: sms.id,
+      to: `${sms.to}@sms.invalid`,
+      subject: 'SMS simulado',
+      text: sms.text,
+      html: `<p>${escapeHtml(sms.text)}</p>`,
+    });
   }
 }

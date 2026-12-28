@@ -26,6 +26,12 @@ export const CPF_MAX_LENGTH = 14;
 /** aaaa-mm-dd. */
 export const BIRTH_DATE_LENGTH = 10;
 
+// Celular da conta
+/** O maior formato aceito, +55 (15) 99999-1234, cabe com folga. */
+export const PHONE_MAX_LENGTH = 20;
+/** Dígitos do código enviado por SMS. */
+export const PHONE_CODE_LENGTH = 6;
+
 // Links da conta (o código que vem no link do e-mail)
 export const LINK_TOKEN_MIN_LENGTH = 1;
 export const LINK_TOKEN_MAX_LENGTH = 128;
