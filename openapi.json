@@ -4374,7 +4374,10 @@
           "LINK_INVALID",
           "LINK_FROM_ANOTHER_ACCOUNT",
           "EMAIL_NOT_VERIFIED",
-          "APPOINTMENT_DAILY_LIMIT"
+          "APPOINTMENT_DAILY_LIMIT",
+          "UNDERAGE",
+          "PERSONAL_DATA_ALREADY_SAVED",
+          "CPF_ALREADY_REGISTERED"
         ],
         "description": "Código do erro, estável e legível por máquina. O cliente decide por ele, não pela mensagem, que é texto para pessoas e pode mudar. A lista pode crescer; trate code desconhecido pelo status HTTP."
       },

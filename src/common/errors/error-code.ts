@@ -78,6 +78,12 @@ export const ErrorCode = {
   EMAIL_NOT_VERIFIED: 'EMAIL_NOT_VERIFIED',
   /** A conta já fez o máximo de pedidos de avaliação das últimas 24 horas. */
   APPOINTMENT_DAILY_LIMIT: 'APPOINTMENT_DAILY_LIMIT',
+  /** Quem não fez 18 anos não salva os dados pessoais. */
+  UNDERAGE: 'UNDERAGE',
+  /** A conta já salvou o CPF e a data de nascimento. */
+  PERSONAL_DATA_ALREADY_SAVED: 'PERSONAL_DATA_ALREADY_SAVED',
+  /** O CPF já está em outra conta. */
+  CPF_ALREADY_REGISTERED: 'CPF_ALREADY_REGISTERED',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
