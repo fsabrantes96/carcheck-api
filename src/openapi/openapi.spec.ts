@@ -42,6 +42,7 @@ describe('openapi.json', () => {
     vi.stubEnv('JOBS_ENABLED', 'false');
     vi.stubEnv('PHOTOS_DIR', './uploads');
     vi.stubEnv('PHOTOS_BASE_URL', 'http://localhost:3000/photos');
+    vi.stubEnv('SMS_PROVIDER', 'none');
     // Gera com /docs desligado, como em produção: o documento não passa pelo
     // configureApp. A igualdade com o /docs-json servido (flag ligada) é
     // conferida em test/openapi-contract.e2e-spec.ts.

@@ -129,6 +129,9 @@ const OPERATION_IDS: [string, string, string][] = [
   ['post', '/auth/password-reset/confirm', 'resetPassword'],
   ['post', '/auth/personal-data', 'savePersonalData'],
   ['get', '/auth/personal-data', 'getPersonalData'],
+  ['post', '/auth/phone/request', 'requestPhoneCode'],
+  ['post', '/auth/phone/confirm', 'confirmPhone'],
+  ['get', '/auth/phone', 'getPhone'],
   ['get', '/inspectors', 'listInspectors'],
   ['post', '/inspectors/me', 'createMyInspectorProfile'],
   ['get', '/inspectors/me', 'getMyInspectorProfile'],
@@ -1054,6 +1057,8 @@ describe('Contrato OpenAPI (e2e)', () => {
       ['post', '/appointments/{id}/cancel'],
       ['post', '/admin/inspectors/{id}/verify'],
       ['post', '/admin/inspectors/{id}/unverify'],
+      ['post', '/auth/phone/request'],
+      ['post', '/auth/phone/confirm'],
     ])(
       '%s %s (com transação) cita no 409 o conflito de transação (repetir a requisição)',
       (method, path) => {
@@ -1234,6 +1239,7 @@ describe('Contrato OpenAPI (e2e)', () => {
       '/appointments',
       '/inspectors/me',
       '/auth/personal-data',
+      '/auth/phone/request',
     ];
 
     it.each(GUARDED)(
