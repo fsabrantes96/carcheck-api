@@ -33,6 +33,9 @@ model User {
 
   personalData PersonalData?
 
+  phone      AccountPhone?
+  phoneCodes PhoneCode[]
+
   emailVerifiedAt DateTime? @db.Timestamptz(3) // nulo: e-mail não confirmado
   sessionVersion  Int       @default(0) // sobe a cada troca de senha, e um login com número diferente não vale mais
 }
@@ -49,6 +52,39 @@ model PersonalData {
   cpfHash      String   @unique // HMAC-SHA256 dos 11 dígitos
   birthDate    DateTime @db.Date
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
+}
+
+/// Celular confirmado da conta: só existe linha com o celular confirmado.
+/// ATENÇÃO: os CHECKs AccountPhone_phoneHash_chk e AccountPhone_phoneEncrypted_chk
+/// ficam só no SQL da migration add_phone_verification; o Prisma não os enxerga.
+model AccountPhone {
+  userId         String   @id
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  phoneEncrypted String // AES-256-GCM: v1.<iv>.<tag>.<texto cifrado>
+  phoneHash      String   @unique // HMAC-SHA256 de 55 + DDD + número
+  confirmedAt    DateTime @db.Timestamptz(3)
+}
+
+/// Código de 6 dígitos enviado por SMS para confirmar um celular. As horas vêm
+/// sempre do CLOCK, por isso não há default.
+/// ATENÇÃO: os CHECKs PhoneCode_phoneHash_chk, PhoneCode_codeHash_chk e
+/// PhoneCode_phoneEncrypted_chk ficam só no SQL da migration
+/// add_phone_verification; o Prisma não os enxerga.
+model PhoneCode {
+  id             String    @id @default(uuid())
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  phoneEncrypted String
+  phoneHash      String
+  codeHash       String // HMAC-SHA256 do id desta linha com o código
+  attempts       Int       @default(0) // códigos errados digitados
+  createdAt      DateTime  @db.Timestamptz(3)
+  expiresAt      DateTime  @db.Timestamptz(3)
+  usedAt         DateTime? @db.Timestamptz(3)
+  revokedAt      DateTime? @db.Timestamptz(3) // trocado por outro, sem tentativas ou envio falhou
+
+  @@index([userId, createdAt])
+  @@index([phoneHash, createdAt])
 }
 
 /// ATENÇÃO: o CHECK InspectorProfile_address_chk (endereço inteiro ou ausente)

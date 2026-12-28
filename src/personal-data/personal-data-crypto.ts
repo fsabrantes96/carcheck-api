@@ -80,4 +80,24 @@ export class PersonalDataCrypto {
   hashCpf(cpf: string): string {
     return createHmac('sha256', this.hashKey).update(cpf).digest('hex');
   }
+
+  /** Esqueleto. */
+  encryptPhone(_phone: string, _userId: string): string {
+    return '';
+  }
+
+  /** Esqueleto. */
+  decryptPhone(_encrypted: string, _userId: string): string {
+    return '';
+  }
+
+  /** Esqueleto. */
+  hashPhone(_phone: string): string {
+    return '';
+  }
+
+  /** Esqueleto. */
+  hashPhoneCode(_codeId: string, _code: string): string {
+    return '';
+  }
 }
