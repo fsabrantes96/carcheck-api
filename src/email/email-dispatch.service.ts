@@ -20,6 +20,10 @@ import {
 } from './email-common.js';
 import type { EmailContent } from './email-content.js';
 import type { AppointmentEmailKind } from './email-queue.js';
+import {
+  buildInspectorProfilePendingEmail,
+  buildInspectorProfileVerifiedEmail,
+} from './inspector-emails.js';
 import { EMAIL_SENDER } from './email-sender.js';
 import type { EmailSender } from './email-sender.js';
 
@@ -80,23 +84,34 @@ const APPOINTMENT_SELECT = {
 interface Notice {
   userId: string;
   createdAt: Date;
+  user: { inspectorProfile: { verified: boolean } | null };
   appointment: Prisma.AppointmentGetPayload<{
     select: typeof APPOINTMENT_SELECT;
   }> | null;
 }
 
 /**
- * O e-mail da mensagem, ou null quando o aviso não vale mais. O aviso da conta
- * não tem regra de agendamento.
+ * O e-mail da mensagem, ou null quando o aviso não vale mais. Os avisos da
+ * conta e do perfil de avaliador não têm regra de agendamento.
  */
 function contentOf(
   kind: EmailKind,
-  { userId, createdAt, appointment }: Notice,
+  { userId, createdAt, user, appointment }: Notice,
   now: Date,
   webBaseUrl: string,
 ): EmailContent | null {
   if (kind === 'PASSWORD_CHANGED') {
     return buildPasswordChangedEmail({ changedAt: createdAt, webBaseUrl });
+  }
+  // Sai mesmo que outro administrador já tenha conferido o perfil.
+  if (kind === 'INSPECTOR_PROFILE_PENDING') {
+    return buildInspectorProfilePendingEmail({ webBaseUrl });
+  }
+  // A verificação pode ter sido tirada antes do envio.
+  if (kind === 'INSPECTOR_PROFILE_VERIFIED') {
+    return user.inspectorProfile?.verified
+      ? buildInspectorProfileVerifiedEmail({ webBaseUrl })
+      : null;
   }
   // O CHECK exige o agendamento nos outros avisos.
   if (!appointment) return null;
@@ -204,7 +219,12 @@ export class EmailDispatchService {
         attempts: true,
         createdAt: true,
         userId: true,
-        user: { select: { email: true } },
+        user: {
+          select: {
+            email: true,
+            inspectorProfile: { select: { verified: true } },
+          },
+        },
         appointment: { select: APPOINTMENT_SELECT },
       },
     });

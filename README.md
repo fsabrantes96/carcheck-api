@@ -87,6 +87,7 @@ O front decide pelo `code` (enum `ErrorCode` no `openapi.json`), nunca pela `mes
 prisma/          schema e migrations
 src/
 ├── auth/        cadastro, login, guards e roles
+├── admin/       rotas de administrador (verificação de avaliadores)
 ├── account-links/ links de uso único da conta (confirmação de e-mail e troca de senha)
 ├── inspectors/  perfil de avaliador
 ├── appointments/ agendamento de avaliações (máquina de estados, respostas por perfil)
@@ -131,12 +132,27 @@ src/
 ## Perfil do avaliador
 
 - O endereço (`address`) é obrigatório no `POST /inspectors/me`. No `PATCH /inspectors/me` ele é opcional, mas vem sempre inteiro e junto com `city` e `state`: os três ou nenhum (senão 400 `VALIDATION_FAILED`).
-- Só o bairro é público (`neighborhood`, em `GET /inspectors` e `GET /inspectors/:id`). O endereço completo aparece só para o próprio avaliador, em `GET /inspectors/me`.
+- Só o bairro é público (`neighborhood`, em `GET /inspectors` e `GET /inspectors/:id`). O endereço completo aparece só para o próprio avaliador, em `GET /inspectors/me`, e para os administradores.
 - `GET /inspectors` lista só quem pode receber pedido: verificado, com endereço e com preço base a partir do mínimo. Aceita `city` (texto inteiro, sem diferenciar maiúsculas; o acento conta), `state` e `sort` (`RECENT`, o padrão, ou `PRICE_ASC`, do menor preço para o maior).
 - `GET /inspectors/:id` é público e mostra só avaliador verificado, mesmo sem endereço; o não verificado responde 404 `INSPECTOR_NOT_FOUND`, como um id que não existe.
 - `GET /inspectors/:id/available-slots` (exige login, sem cache) devolve os horários livres do avaliador. Os parâmetros são `from` (`aaaa-mm-dd`, horário de Brasília; ausente ou antes do primeiro dia possível, vale o primeiro dia possível) e `days` (de 1 a 14, padrão 7). A grade é de segunda a sábado, das 8h às 18h em Brasília, com a duração do agendamento; ficam de fora os horários que ferem a antecedência mínima ou o horizonte de 60 dias e os que se sobrepõem a um agendamento que ocupa o horário. O avaliador que não pode receber pedido recebe os mesmos erros do `POST /appointments`.
 - No `PATCH /inspectors/me`, `null` em qualquer campo do perfil responde 400 (`VALIDATION_FAILED`); dentro do `address`, só `complement` aceita `null`. Campo do perfil ausente não muda.
 - O `serviceRadiusKm` está depreciado: é obrigatório no cadastro, mas não é usado.
+
+## Verificação de avaliadores
+
+O perfil novo começa sem verificação, e quem decide é um administrador. A conferência da pessoa é feita fora do site.
+
+- `GET /admin/inspectors?status=PENDING` ou `VERIFIED` (com `page` e `limit`) lista os perfis com o e-mail e o endereço completo, as avaliações confirmadas futuras e a última mudança. `PENDING` vem do perfil mais antigo para o mais novo; `VERIFIED`, do mais novo para o mais antigo.
+- `POST /admin/inspectors/:id/verify` e `POST /admin/inspectors/:id/unverify` (o `id` é o do perfil) respondem 200 com o perfil atualizado, ou 409 `INVALID_STATE` se ele já está no estado pedido. Cada mudança é registrada com o administrador e a hora.
+- Tirar a verificação não cancela as avaliações já confirmadas; o aceite de um pedido aberto passa a responder 409 `INSPECTOR_NOT_VERIFIED`.
+- Os administradores com o e-mail confirmado são avisados por e-mail de cada perfil novo, e o avaliador é avisado quando é verificado.
+
+As rotas exigem a role `ADMIN`, que nenhuma rota dá ou tira. Ela é dada direto no banco, pelo `npx prisma studio` (acrescentar `ADMIN` em `roles` do usuário) ou por SQL. Promova só uma conta com o e-mail confirmado (`emailVerifiedAt` preenchido): qualquer pessoa pode cadastrar o endereço de outra antes dela.
+
+```sql
+UPDATE "User" SET roles = array_append(roles, 'ADMIN') WHERE email = 'pessoa@exemplo.com' AND "emailVerifiedAt" IS NOT NULL;
+```
 
 ## Ciclo de vida do anúncio
 
@@ -200,7 +216,8 @@ Variáveis novas (ver `.env.example`): `PLATFORM_FEE_BPS` (obrigatória), `MIN_I
 - O cancelamento (pela rota ou por pausar, vender ou arquivar o anúncio) e o vencimento também avisam. O comprador é avisado sempre, menos quando foi ele quem cancelou; o vendedor, só se já tinha aprovado o pedido; o avaliador, só se já tinha aceitado, e nunca de um vencimento. Quem cancelou não recebe.
 - Quando faltam 24 horas para uma avaliação confirmada, o comprador, o vendedor e o avaliador recebem um lembrete. Uma avaliação confirmada com menos de 24 horas de antecedência não tem lembrete.
 - Nenhum e-mail traz nome de pessoa, o endereço completo, preço ou o conteúdo do laudo.
-- A troca da senha por link também avisa a conta. É o único aviso sem agendamento.
+- A troca da senha por link também avisa a conta.
+- Um perfil de avaliador novo avisa os administradores, e a verificação avisa o avaliador. Estes dois e o da senha são os avisos sem agendamento.
 - O aviso entra numa fila no banco, na mesma transação da mudança que o gerou (o lembrete entra por um job a cada minuto). Um job envia a cada minuto, com novas tentativas quando o envio falha, e descarta o aviso que deixou de valer. Com `JOBS_ENABLED=false`, nada é enviado.
 - Em desenvolvimento, o `docker compose up -d` sobe o Mailpit, que recebe tudo e mostra em `http://localhost:8025`. Nada sai para fora.
 
@@ -238,6 +255,7 @@ Os valores do `.env.example` são os do Mailpit. Em produção, use `smtps://` (
 - [x] Contrato de erros (`code` em toda resposta de erro, mensagens em pt-BR, `no-store`)
 - [x] Contrato para o front (operationId explícito, enums nomeados, listagem de avaliadores paginada e detalhe do avaliador, `roles` no `/auth/me`)
 - [x] Horários livres do avaliador (`GET /inspectors/:id/available-slots`, grade fixa de segunda a sábado, das 8h às 18h em Brasília)
+- [x] Verificação de avaliadores pelo administrador, com registro e avisos por e-mail
 - [ ] Pagamento retido
 - [x] Laudo da avaliação (o avaliador envia, e o agendamento é concluído)
 - [ ] Avaliações (nota do avaliador)

@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { AccountLinkDispatchModule } from './account-links/account-link-dispatch.module.js';
 import { AccountLinksModule } from './account-links/account-links.module.js';
+import { AdminModule } from './admin/admin.module.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { BusinessRulesModule } from './config/business-rules.js';
@@ -37,6 +38,7 @@ import { ListingsModule } from './listings/listings.module.js';
     AccountLinksModule,
     AccountLinkDispatchModule,
     InspectorsModule,
+    AdminModule,
     ListingsModule,
     PhotosModule,
     AppointmentsModule,

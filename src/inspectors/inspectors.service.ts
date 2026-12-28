@@ -5,6 +5,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { CLOCK } from '../common/clock/clock.js';
+import type { Clock } from '../common/clock/clock.js';
 import { ErrorCode, withCode } from '../common/errors/error-code.js';
 import {
   isPrismaError,
@@ -12,6 +14,7 @@ import {
 } from '../common/prisma/prisma-errors.js';
 import { BUSINESS_RULES } from '../config/business-rules.js';
 import type { BusinessRules } from '../config/business-rules.js';
+import { enqueueEmails } from '../email/email-queue.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateInspectorProfileDto } from './dto/create-inspector-profile.dto.js';
@@ -56,6 +59,7 @@ export class InspectorsService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(BUSINESS_RULES) private readonly rules: BusinessRules,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   async create(
@@ -94,6 +98,7 @@ export class InspectorsService {
           where: { id: userId },
           data: { roles: { push: 'INSPECTOR' } },
         });
+        await this.notifyAdmins(tx);
         return created;
       });
     } catch (error) {
@@ -231,6 +236,22 @@ export class InspectorsService {
         withCode(ErrorCode.INSPECTOR_NOT_FOUND, 'Avaliador não encontrado'),
       );
     return InspectorResponseDto.from(profile);
+  }
+
+  /** Põe na fila o aviso de perfil novo a cada administrador confirmado. */
+  private async notifyAdmins(tx: Prisma.TransactionClient): Promise<void> {
+    const admins = await tx.user.findMany({
+      where: { roles: { has: 'ADMIN' }, emailVerifiedAt: { not: null } },
+      select: { id: true },
+    });
+    await enqueueEmails(
+      tx,
+      admins.map(({ id }) => ({
+        kind: 'INSPECTOR_PROFILE_PENDING' as const,
+        userId: id,
+      })),
+      this.clock.now(),
+    );
   }
 
   /** 400 se o preço base estiver abaixo de MIN_INSPECTION_PRICE_CENTS. */
