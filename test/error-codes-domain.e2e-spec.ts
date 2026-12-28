@@ -231,9 +231,10 @@ describe('Codes de domínio (e2e)', () => {
         .send({ cpf: '52998224725', birthDate });
 
     it('UNDERAGE: menor de 18 anos', async () => {
+      // Dez anos atrás: menor em qualquer fuso, também na virada do ano.
       const res = await save(
         buyer,
-        new Date().toISOString().slice(0, 4) + '-01-01',
+        `${new Date().getUTCFullYear() - 10}-01-01`,
       );
 
       expectCoded(res, 400, 'UNDERAGE', 'É preciso ter 18 anos ou mais.');
