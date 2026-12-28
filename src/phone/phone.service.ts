@@ -149,7 +149,7 @@ export class PhoneService {
       }
 
       await tx.phoneCode.updateMany({
-        where: { userId, revokedAt: null },
+        where: { userId, usedAt: null, revokedAt: null },
         data: { revokedAt: now },
       });
       await tx.phoneCode.create({
