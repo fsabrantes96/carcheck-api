@@ -17,8 +17,8 @@ export const throttlerOptions: ThrottlerModuleOptions = {
 };
 
 /**
- * Limite das rotas de login, cadastro, confirmação de e-mail e troca de senha:
- * 5 por minuto por IP.
+ * Limite das rotas de login, cadastro, confirmação de e-mail, troca de senha e
+ * gravação dos dados pessoais: 5 por minuto por IP.
  * Usar com @Throttle(AUTH_THROTTLE).
  */
 export const AUTH_THROTTLE = {

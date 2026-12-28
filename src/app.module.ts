@@ -24,6 +24,7 @@ import { EmailModule } from './email/email.module.js';
 import { InspectorsModule } from './inspectors/inspectors.module.js';
 import { jobsModuleWhenEnabled } from './jobs/jobs.module.js';
 import { ListingsModule } from './listings/listings.module.js';
+import { PersonalDataModule } from './personal-data/personal-data.module.js';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { ListingsModule } from './listings/listings.module.js';
     AuthModule,
     AccountLinksModule,
     AccountLinkDispatchModule,
+    PersonalDataModule,
     InspectorsModule,
     AdminModule,
     ListingsModule,

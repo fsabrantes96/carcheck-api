@@ -31,8 +31,24 @@ model User {
 
   inspectorVerifications InspectorVerification[]
 
+  personalData PersonalData?
+
   emailVerifiedAt DateTime? @db.Timestamptz(3) // nulo: e-mail não confirmado
   sessionVersion  Int       @default(0) // sobe a cada troca de senha, e um login com número diferente não vale mais
+}
+
+/// CPF e data de nascimento da conta. Fica fora do User para um include do
+/// usuário nunca trazer o CPF.
+/// ATENÇÃO: os CHECKs PersonalData_cpfHash_chk e PersonalData_cpfEncrypted_chk
+/// (um CPF em texto puro nunca entra) ficam só no SQL da migration
+/// add_personal_data; o Prisma não os enxerga.
+model PersonalData {
+  userId       String   @id
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cpfEncrypted String // AES-256-GCM: v1.<iv>.<tag>.<texto cifrado>
+  cpfHash      String   @unique // HMAC-SHA256 dos 11 dígitos
+  birthDate    DateTime @db.Date
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
 }
 
 /// ATENÇÃO: o CHECK InspectorProfile_address_chk (endereço inteiro ou ausente)

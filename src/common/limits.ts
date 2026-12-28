@@ -20,6 +20,12 @@ export const PASSWORD_MAX_LENGTH = 72;
 /** O bcrypt só considera os primeiros 72 bytes (UTF-8) da senha. */
 export const PASSWORD_MAX_BYTES = 72;
 
+// Dados pessoais da conta
+/** 000.000.000-00, com a pontuação. */
+export const CPF_MAX_LENGTH = 14;
+/** aaaa-mm-dd. */
+export const BIRTH_DATE_LENGTH = 10;
+
 // Links da conta (o código que vem no link do e-mail)
 export const LINK_TOKEN_MIN_LENGTH = 1;
 export const LINK_TOKEN_MAX_LENGTH = 128;

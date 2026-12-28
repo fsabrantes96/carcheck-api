@@ -26,6 +26,7 @@ Backend de um marketplace de veículos com um diferencial: o comprador pode agen
 ```bash
 # 1. Variáveis de ambiente
 cp .env.example .env        # PowerShell: Copy-Item .env.example .env
+# Preencha PERSONAL_DATA_KEY no .env (o comando para gerar está no .env.example)
 
 # 2. Dependências (o postinstall gera o Prisma Client)
 npm install
@@ -87,6 +88,7 @@ O front decide pelo `code` (enum `ErrorCode` no `openapi.json`), nunca pela `mes
 prisma/          schema e migrations
 src/
 ├── auth/        cadastro, login, guards e roles
+├── personal-data/ CPF (criptografado) e data de nascimento da conta
 ├── admin/       rotas de administrador (verificação de avaliadores)
 ├── account-links/ links de uso único da conta (confirmação de e-mail e troca de senha)
 ├── inspectors/  perfil de avaliador
@@ -118,7 +120,7 @@ src/
 
 - Quem se cadastra recebe um e-mail com um link de uso único (`{WEB_BASE_URL}/confirmar-email#codigo=…`), válido por 24 horas. A tela do front manda o código para `POST /auth/email-verification/confirm`, que exige o login da conta dona do link (com o de outra conta, 403 `LINK_FROM_ANOTHER_ACCOUNT`), responde 204 e não abre sessão. Um link que não vale mais responde 400 `LINK_INVALID`.
 - `POST /auth/email-verification/request` (exige login) manda um link novo e invalida os anteriores: no máximo 1 por minuto e 5 em 24 horas, contando o do cadastro. Com o e-mail já confirmado, responde 409 `EMAIL_ALREADY_VERIFIED`.
-- `GET /auth/me` traz `emailVerified`. Publicar anúncio (`POST /listings`), pedir avaliação (`POST /appointments`) e criar o perfil de avaliador (`POST /inspectors/me`) exigem o e-mail confirmado; sem ele, 403 `EMAIL_NOT_VERIFIED`. As contas criadas antes da confirmação existir ficaram confirmadas.
+- `GET /auth/me` traz `emailVerified`. Publicar anúncio (`POST /listings`), pedir avaliação (`POST /appointments`), criar o perfil de avaliador (`POST /inspectors/me`) e salvar os dados pessoais (`POST /auth/personal-data`) exigem o e-mail confirmado; sem ele, 403 `EMAIL_NOT_VERIFIED`. As contas criadas antes da confirmação existir ficaram confirmadas.
 - O link sai por um job a cada 10 segundos, com as mesmas variáveis e novas tentativas dos [e-mails](#e-mails). Com `EMAIL_ENABLED=false` ou `JOBS_ENABLED=false`, ele não é enviado.
 
 ## Esqueci minha senha
@@ -128,6 +130,13 @@ src/
 - A troca derruba todos os logins abertos da conta, invalida os outros links de senha e confirma o e-mail de quem ainda não tinha confirmado.
 - O envio é o mesmo do link de confirmação.
 - A conta recebe um e-mail avisando da troca, com a data, o que fazer se não foi a própria pessoa e o link `{WEB_BASE_URL}/esqueci-minha-senha`. Este aviso sai pela fila dos [e-mails](#e-mails).
+
+## Dados pessoais
+
+- `POST /auth/personal-data` (exige login e e-mail confirmado, `{ cpf, birthDate }`) grava o CPF e a data de nascimento uma única vez e responde 201. `GET /auth/personal-data` (exige login) devolve `{ cpfMasked, birthDate }`, com só os dois últimos dígitos do CPF, ou os dois campos `null`. As duas respondem com `Cache-Control: no-store`.
+- Menor de 18 anos recebe 400 `UNDERAGE`; uma conta que já salvou, 409 `PERSONAL_DATA_ALREADY_SAVED`; um CPF de outra conta, 409 `CPF_ALREADY_REGISTERED`.
+- Não há rota para mudar nem apagar: a correção é manual, apagando a linha de `PersonalData` no banco, e a pessoa preenche de novo.
+- `PERSONAL_DATA_KEY` (obrigatória, 32 bytes em base64) criptografa o CPF. Sem ela a API não sobe. Trocar a chave impede ler os CPFs já gravados.
 
 ## Perfil do avaliador
 
@@ -256,6 +265,7 @@ Os valores do `.env.example` são os do Mailpit. Em produção, use `smtps://` (
 - [x] Contrato para o front (operationId explícito, enums nomeados, listagem de avaliadores paginada e detalhe do avaliador, `roles` no `/auth/me`)
 - [x] Horários livres do avaliador (`GET /inspectors/:id/available-slots`, grade fixa de segunda a sábado, das 8h às 18h em Brasília)
 - [x] Verificação de avaliadores pelo administrador, com registro e avisos por e-mail
+- [x] CPF (criptografado) e data de nascimento da conta
 - [ ] Pagamento retido
 - [x] Laudo da avaliação (o avaliador envia, e o agendamento é concluído)
 - [ ] Avaliações (nota do avaliador)

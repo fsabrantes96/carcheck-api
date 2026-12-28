@@ -223,6 +223,50 @@ describe('Codes de domínio (e2e)', () => {
     });
   });
 
+  describe('dados pessoais', () => {
+    const save = (who: TestUser, birthDate = '1990-05-20') =>
+      server()
+        .post('/auth/personal-data')
+        .set(auth(who))
+        .send({ cpf: '52998224725', birthDate });
+
+    it('UNDERAGE: menor de 18 anos', async () => {
+      // Dez anos atrás: menor em qualquer fuso, também na virada do ano.
+      const res = await save(
+        buyer,
+        `${new Date().getUTCFullYear() - 10}-01-01`,
+      );
+
+      expectCoded(res, 400, 'UNDERAGE', 'É preciso ter 18 anos ou mais.');
+    });
+
+    it('PERSONAL_DATA_ALREADY_SAVED: segundo envio', async () => {
+      await save(buyer).expect(201);
+
+      const res = await save(buyer);
+
+      expectCoded(
+        res,
+        409,
+        'PERSONAL_DATA_ALREADY_SAVED',
+        'O CPF e a data de nascimento já foram salvos.',
+      );
+    });
+
+    it('CPF_ALREADY_REGISTERED: CPF de outra conta', async () => {
+      await save(buyer).expect(201);
+
+      const res = await save(seller);
+
+      expectCoded(
+        res,
+        409,
+        'CPF_ALREADY_REGISTERED',
+        'Este CPF já está em uso em outra conta.',
+      );
+    });
+  });
+
   describe('anúncios', () => {
     it('LISTING_NOT_FOUND: anúncio inexistente', async () => {
       const res = await server().get(`/listings/${UNKNOWN_ID}`);
