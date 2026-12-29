@@ -99,6 +99,12 @@ describe('ErrorCode do bloqueio e do limite de pedidos', () => {
   );
 });
 
+describe('ErrorCode da conta incompleta', () => {
+  it('tem o code ACCOUNT_INCOMPLETE', () => {
+    expect(ERROR_CODES).toContain('ACCOUNT_INCOMPLETE');
+  });
+});
+
 describe('codes removidos antes de o front consumir o enum', () => {
   it.each(['USER_NOT_FOUND', 'METHOD_NOT_ALLOWED'])('não tem %s', (code) => {
     expect(ERROR_CODES).not.toContain(code);

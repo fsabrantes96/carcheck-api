@@ -122,7 +122,7 @@ src/
 
 - Quem se cadastra recebe um e-mail com um link de uso único (`{WEB_BASE_URL}/confirmar-email#codigo=…`), válido por 24 horas. A tela do front manda o código para `POST /auth/email-verification/confirm`, que exige o login da conta dona do link (com o de outra conta, 403 `LINK_FROM_ANOTHER_ACCOUNT`), responde 204 e não abre sessão. Um link que não vale mais responde 400 `LINK_INVALID`.
 - `POST /auth/email-verification/request` (exige login) manda um link novo e invalida os anteriores: no máximo 1 por minuto e 5 em 24 horas, contando o do cadastro. Com o e-mail já confirmado, responde 409 `EMAIL_ALREADY_VERIFIED`.
-- `GET /auth/me` traz `emailVerified`. Publicar anúncio (`POST /listings`), pedir avaliação (`POST /appointments`), criar o perfil de avaliador (`POST /inspectors/me`), salvar os dados pessoais (`POST /auth/personal-data`) e pedir o código do celular (`POST /auth/phone/request`) exigem o e-mail confirmado; sem ele, 403 `EMAIL_NOT_VERIFIED`. As contas criadas antes da confirmação existir ficaram confirmadas.
+- `GET /auth/me` traz `emailVerified`. Publicar anúncio (`POST /listings`), pedir avaliação (`POST /appointments`), criar o perfil de avaliador (`POST /inspectors/me`), salvar os dados pessoais (`POST /auth/personal-data`) e pedir o código do celular (`POST /auth/phone/request`) exigem o e-mail confirmado; sem ele, 403 `EMAIL_NOT_VERIFIED`. As contas criadas antes da confirmação existir ficaram confirmadas. Publicar anúncio, pedir avaliação e criar o perfil de avaliador exigem também o CPF, a data de nascimento e o celular confirmado; sem eles, 403 `ACCOUNT_INCOMPLETE`.
 - O link sai por um job a cada 10 segundos, com as mesmas variáveis e novas tentativas dos [e-mails](#e-mails). Com `EMAIL_ENABLED=false` ou `JOBS_ENABLED=false`, ele não é enviado.
 
 ## Esqueci minha senha
@@ -282,6 +282,7 @@ Os valores do `.env.example` são os do Mailpit. Em produção, use `smtps://` (
 - [x] Verificação de avaliadores pelo administrador, com registro e avisos por e-mail
 - [x] CPF (criptografado) e data de nascimento da conta
 - [x] Confirmação do celular por código (SMS simulado em desenvolvimento)
+- [x] CPF, data de nascimento e celular confirmado exigidos para publicar, pedir avaliação e ser avaliador
 - [ ] Pagamento retido
 - [x] Laudo da avaliação (o avaliador envia, e o agendamento é concluído)
 - [ ] Avaliações (nota do avaliador)

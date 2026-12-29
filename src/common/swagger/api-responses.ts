@@ -31,6 +31,9 @@ export const UNAUTHORIZED_DESCRIPTION =
 /** 403 das rotas com o VerifiedEmailGuard. */
 export const EMAIL_NOT_VERIFIED_DESCRIPTION =
   'E-mail da conta sem confirmação (EMAIL_NOT_VERIFIED)';
+/** 403 das rotas com o CompleteAccountGuard. */
+export const ACCOUNT_INCOMPLETE_DESCRIPTION =
+  'conta sem CPF, data de nascimento ou celular confirmado (ACCOUNT_INCOMPLETE)';
 export const INVALID_UUID_DESCRIPTION =
   'Identificador inválido: o id precisa ser uuid';
 /**

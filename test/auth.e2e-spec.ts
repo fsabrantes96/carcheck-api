@@ -214,6 +214,7 @@ describe('Auth (e2e)', () => {
 
       expect(res.body.roles).toEqual(['USER']);
       expect(Object.keys(res.body).sort()).toEqual([
+        'accountComplete',
         'createdAt',
         'email',
         'emailVerified',

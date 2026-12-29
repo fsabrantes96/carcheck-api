@@ -98,6 +98,8 @@ export const ErrorCode = {
   PHONE_ALREADY_REGISTERED: 'PHONE_ALREADY_REGISTERED',
   /** O SMS com o código não saiu. */
   SMS_SEND_FAILED: 'SMS_SEND_FAILED',
+  /** A ação exige CPF, data de nascimento e celular confirmado. */
+  ACCOUNT_INCOMPLETE: 'ACCOUNT_INCOMPLETE',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

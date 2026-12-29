@@ -66,7 +66,9 @@ describe('Dados pessoais (e2e)', () => {
   beforeEach(async () => {
     clock.set(START);
     await resetDatabase(app);
-    user = await registerAndLogin(app, 'maria@x.com', 'Maria');
+    user = await registerAndLogin(app, 'maria@x.com', 'Maria', {
+      accountComplete: false,
+    });
   });
 
   afterAll(async () => {
@@ -79,7 +81,8 @@ describe('Dados pessoais (e2e)', () => {
     server().post(PATH).set(auth(who)).send(body);
   const read = (who: TestUser) => server().get(PATH).set(auth(who));
   const rows = () => prisma.personalData.count();
-  const other = () => registerAndLogin(app, 'joao@x.com', 'João');
+  const other = () =>
+    registerAndLogin(app, 'joao@x.com', 'João', { accountComplete: false });
 
   describe('acesso', () => {
     it.each(['post', 'get'] as const)(
@@ -183,6 +186,7 @@ describe('Dados pessoais (e2e)', () => {
       const res = await server().get('/auth/me').set(auth(user)).expect(200);
 
       expect(Object.keys(res.body).sort()).toEqual([
+        'accountComplete',
         'createdAt',
         'email',
         'emailVerified',
@@ -460,7 +464,9 @@ describe('Rate limit real de POST /auth/personal-data (e2e)', () => {
   });
 
   it('responde 429 na 6ª requisição do mesmo IP no minuto', async () => {
-    const user = await registerAndLogin(seedApp, 'maria@x.com', 'Maria');
+    const user = await registerAndLogin(seedApp, 'maria@x.com', 'Maria', {
+      accountComplete: false,
+    });
     const send = () =>
       request(app.getHttpServer())
         .post(PATH)

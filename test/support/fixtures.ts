@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { PersonalDataCrypto } from '../../src/personal-data/personal-data-crypto.js';
 import { PrismaService } from '../../src/prisma/prisma.service.js';
 import { sessionTokenFrom } from './session-token.js';
 
@@ -25,16 +26,54 @@ export interface TestUser {
   token: string;
 }
 
+/** Cada conta completa do arquivo de teste leva um CPF e um celular próprios. */
+let completedAccounts = 0;
+
+/**
+ * Grava direto no banco o CPF, a data de nascimento e o celular confirmado da
+ * conta, fictícios, cifrados com o PersonalDataCrypto da própria app.
+ */
+export async function completeAccount(
+  app: INestApplication<App>,
+  userId: string,
+): Promise<void> {
+  const n = ++completedAccounts;
+  const cpf = String(90_000_000_000 + n);
+  const phone = `55199${String(70_000_000 + n)}`;
+  const crypto = app.get(PersonalDataCrypto);
+  const prisma = app.get(PrismaService);
+  await prisma.personalData.create({
+    data: {
+      userId,
+      cpfEncrypted: crypto.encryptCpf(cpf, userId),
+      cpfHash: crypto.hashCpf(cpf),
+      birthDate: new Date('1990-01-01T00:00:00.000Z'),
+    },
+  });
+  await prisma.accountPhone.create({
+    data: {
+      userId,
+      phoneEncrypted: crypto.encryptPhone(phone, userId),
+      phoneHash: crypto.hashPhone(phone),
+      confirmedAt: new Date(),
+    },
+  });
+}
+
 /**
  * Cadastra e faz login, devolvendo o id e o token do usuário. A conta sai com
- * o e-mail confirmado direto no banco; `emailVerified: false` deixa como o
- * cadastro a criou.
+ * o e-mail confirmado e completa (CPF, data de nascimento e celular), direto no
+ * banco. `emailVerified: false` deixa como o cadastro a criou;
+ * `accountComplete: false` confirma só o e-mail.
  */
 export async function registerAndLogin(
   app: INestApplication<App>,
   email: string,
   name = 'Usuário de Teste',
-  { emailVerified = true }: { emailVerified?: boolean } = {},
+  {
+    emailVerified = true,
+    accountComplete = emailVerified,
+  }: { emailVerified?: boolean; accountComplete?: boolean } = {},
 ): Promise<TestUser> {
   const server = app.getHttpServer();
   const registered = await request(server)
@@ -48,6 +87,7 @@ export async function registerAndLogin(
       data: { emailVerifiedAt: new Date() },
     });
   }
+  if (accountComplete) await completeAccount(app, id);
   const login = await request(server)
     .post('/auth/login')
     .send({ email, password: DEFAULT_PASSWORD })

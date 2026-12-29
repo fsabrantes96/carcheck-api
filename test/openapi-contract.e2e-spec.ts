@@ -1139,6 +1139,21 @@ describe('Contrato OpenAPI (e2e)', () => {
       ).not.toHaveProperty('emailVerified');
     });
 
+    it('só o CurrentUserResponseDto tem accountComplete, obrigatório e boolean', () => {
+      const current = doc.components.schemas.CurrentUserResponseDto;
+      const owners = Object.entries(doc.components.schemas)
+        .filter(([, schema]) => schema.properties?.accountComplete)
+        .map(([name]) => name);
+
+      expect(owners).toEqual(['CurrentUserResponseDto']);
+      expect(current.properties?.accountComplete).toMatchObject({
+        type: 'boolean',
+        description:
+          'Se a conta já tem CPF, data de nascimento e celular confirmado, lido do banco a cada requisição. Não considera o e-mail (ver emailVerified). Sem esses dados, publicar anúncio, pedir avaliação e criar perfil de avaliador respondem 403 ACCOUNT_INCOMPLETE.',
+      });
+      expect(current.required).toContain('accountComplete');
+    });
+
     it('a descrição do emailVerified cita EMAIL_NOT_VERIFIED, e não diz que nenhuma ação depende dele', () => {
       const current = doc.components.schemas.CurrentUserResponseDto;
       const description = (
@@ -1273,6 +1288,47 @@ describe('Contrato OpenAPI (e2e)', () => {
 
       expect(description).toContain('APPOINTMENT_DAILY_LIMIT');
       expect(description).toContain('10 requisições por minuto por IP');
+    });
+  });
+
+  describe('conta completa', () => {
+    const COMPLETE_ONLY = ['/listings', '/appointments', '/inspectors/me'];
+
+    it.each(COMPLETE_ONLY)(
+      'POST %s documenta o 403 com os codes da conta, no formato de erro',
+      (path) => {
+        const route = op('post', path);
+        const description = route?.responses['403']?.description ?? '';
+
+        expect(description).toContain('EMAIL_NOT_VERIFIED');
+        expect(description).toContain(
+          'conta sem CPF, data de nascimento ou celular confirmado (ACCOUNT_INCOMPLETE)',
+        );
+        expect(errorSchema(route, '403')).toEqual(ERROR_REF);
+      },
+    );
+
+    it('o 403 de POST /appointments continua citando o próprio anúncio e o próprio avaliador', () => {
+      const description =
+        op('post', '/appointments')?.responses['403']?.description ?? '';
+
+      expect(description).toContain('no próprio anúncio');
+      expect(description).toContain('consigo mesmo como avaliador');
+    });
+
+    it('nenhuma outra rota cita ACCOUNT_INCOMPLETE no 403', () => {
+      const citing = operations(doc)
+        .filter(([, operation]) =>
+          (operation.responses['403']?.description ?? '').includes(
+            'ACCOUNT_INCOMPLETE',
+          ),
+        )
+        .map(([name]) => name)
+        .sort();
+
+      expect(citing).toEqual(
+        COMPLETE_ONLY.map((path) => `POST ${path}`).sort(),
+      );
     });
   });
 

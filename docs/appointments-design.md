@@ -177,7 +177,7 @@ Arquivo `src/appointments/appointments.state-machine.ts`, só com funções pura
 
 | De | Ação | Para | Condições extras (no service) |
 | --- | --- | --- | --- |
-| (nenhum) | `REQUEST` (`POST /appointments`) | `AWAITING_SELLER` | anúncio ACTIVE; avaliador `verified`; partes distintas; antecedência mínima; sem duplicado; preço mínimo; avaliador com endereço no perfil (PR #52); conta com o e-mail confirmado e dentro do limite de pedidos em 24 horas (PR #72) |
+| (nenhum) | `REQUEST` (`POST /appointments`) | `AWAITING_SELLER` | anúncio ACTIVE; avaliador `verified`; partes distintas; antecedência mínima; sem duplicado; preço mínimo; avaliador com endereço no perfil (PR #52); conta com o e-mail confirmado e dentro do limite de pedidos em 24 horas (PR #72); conta completa, com CPF, data de nascimento e celular confirmado (PR #76) |
 | `AWAITING_SELLER` | `SELLER_ACCEPT` | `REQUESTED` | `expiresAt > agora`; grava `sellerAcceptedAt` e o prazo do avaliador |
 | `AWAITING_SELLER` | `SELLER_DECLINE` | `DECLINED` | `expiresAt > agora` |
 | `REQUESTED` | `ACCEPT` | `ACCEPTED` | `expiresAt > agora`; avaliador **continua** `verified`; EXCLUDE (horário) |
@@ -355,6 +355,7 @@ O vendedor vê o pedido desde `AWAITING_SELLER`.
 | Caso | Código | Mensagem |
 | --- | --- | --- |
 | Conta sem o e-mail confirmado (PR #72), antes da validação do corpo | 403 | "Confirme o seu e-mail para continuar." (code `EMAIL_NOT_VERIFIED`) |
+| Conta sem CPF, data de nascimento ou celular confirmado (PR #76), antes da validação do corpo | 403 | "Complete os seus dados para continuar." (code `ACCOUNT_INCOMPLETE`) |
 | Campo inválido ou desconhecido; `startsAt` sem fuso | 400 | "Dados inválidos" + `errors` (fuso: "startsAt precisa ter fuso horário (Z ou ±hh:mm)") |
 | `startsAt` ISO 8601 que não vira data válida (ex.: semana `2030-W02-4T14:00:00Z`, dia ordinal `2030-010T14:00:00Z`) | 400 | "startsAt inválido: use data e hora no formato aaaa-mm-ddThh:mm:ss com fuso (Z ou ±hh:mm)" |
 | `startsAt` antes de agora + antecedência mínima | 400 | "O agendamento precisa de pelo menos 48 horas de antecedência" (valor vindo da configuração) |

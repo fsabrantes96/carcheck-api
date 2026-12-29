@@ -1,4 +1,5 @@
 import { GUARDS_METADATA } from '@nestjs/common/constants.js';
+import { CompleteAccountGuard } from '../auth/complete-account.guard.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { VerifiedEmailGuard } from '../auth/verified-email.guard.js';
@@ -21,9 +22,10 @@ describe('AppointmentsController (guards e limites)', () => {
     expect(guards).not.toContain(RolesGuard);
   });
 
-  it('create acrescenta o VerifiedEmailGuard ao JwtAuthGuard da classe', () => {
+  it('create acrescenta [VerifiedEmailGuard, CompleteAccountGuard], nessa ordem, ao JwtAuthGuard da classe', () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, handler('create'))).toEqual([
       VerifiedEmailGuard,
+      CompleteAccountGuard,
     ]);
   });
 

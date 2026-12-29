@@ -23,6 +23,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { CompleteAccountGuard } from '../auth/complete-account.guard.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { VerifiedEmailGuard } from '../auth/verified-email.guard.js';
@@ -30,6 +31,7 @@ import type { JwtPayload } from '../auth/types/jwt-payload.js';
 import { ErrorResponseDto } from '../common/dto/error-response.dto.js';
 import {
   ApiBodyErrorResponses,
+  ACCOUNT_INCOMPLETE_DESCRIPTION,
   ApiCommonErrorResponses,
   ApiOperationId,
   ApiUuidParam,
@@ -95,7 +97,7 @@ export class AppointmentsController {
 
   @Post()
   @ApiOperationId('createAppointment')
-  @UseGuards(VerifiedEmailGuard)
+  @UseGuards(VerifiedEmailGuard, CompleteAccountGuard)
   @Throttle(APPOINTMENT_CREATE_THROTTLE)
   @ApiCreatedResponse({
     type: BuyerAppointmentResponseDto,
@@ -110,7 +112,7 @@ export class AppointmentsController {
   @ApiBodyErrorResponses()
   @ApiForbiddenResponse({
     type: ErrorResponseDto,
-    description: `${EMAIL_NOT_VERIFIED_DESCRIPTION}, ou agendar no próprio anúncio, ou consigo mesmo como avaliador`,
+    description: `${EMAIL_NOT_VERIFIED_DESCRIPTION}, ou ${ACCOUNT_INCOMPLETE_DESCRIPTION}, ou agendar no próprio anúncio, ou consigo mesmo como avaliador`,
   })
   @ApiNotFoundResponse({
     type: ErrorResponseDto,
