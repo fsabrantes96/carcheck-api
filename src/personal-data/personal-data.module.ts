@@ -21,5 +21,7 @@ import { PersonalDataService } from './personal-data.service.js';
         new PersonalDataCrypto(config.key),
     },
   ],
+  // O celular usa as subchaves dele, com a mesma chave.
+  exports: [PersonalDataCrypto],
 })
 export class PersonalDataModule {}

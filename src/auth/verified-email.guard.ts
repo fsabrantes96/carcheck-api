@@ -16,8 +16,9 @@ import type { AuthenticatedRequest } from './types/jwt-payload.js';
  * login.
  *
  * Só está onde a conta começa algo que envolve outras pessoas (publicar
- * anúncio, pedir avaliação e virar avaliador) e ao salvar os dados pessoais,
- * que não mudam depois. Ler, editar, pausar, cancelar,
+ * anúncio, pedir avaliação e virar avaliador), ao salvar os dados pessoais,
+ * que não mudam depois, e ao pedir o código do celular, que custa um SMS. Ler,
+ * editar, pausar, cancelar,
  * responder pedidos e enviar laudo não têm o bloqueio: quem chega a essas
  * telas já precisou confirmar antes. Vale para o que foi criado sob este
  * bloqueio; o que uma conta sem confirmação criou antes dele segue utilizável.

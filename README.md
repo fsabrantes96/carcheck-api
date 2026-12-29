@@ -89,6 +89,8 @@ prisma/          schema e migrations
 src/
 ├── auth/        cadastro, login, guards e roles
 ├── personal-data/ CPF (criptografado) e data de nascimento da conta
+├── phone/       celular da conta, confirmado por código
+├── sms/         envio de SMS (hoje, só o simulado)
 ├── admin/       rotas de administrador (verificação de avaliadores)
 ├── account-links/ links de uso único da conta (confirmação de e-mail e troca de senha)
 ├── inspectors/  perfil de avaliador
@@ -120,7 +122,7 @@ src/
 
 - Quem se cadastra recebe um e-mail com um link de uso único (`{WEB_BASE_URL}/confirmar-email#codigo=…`), válido por 24 horas. A tela do front manda o código para `POST /auth/email-verification/confirm`, que exige o login da conta dona do link (com o de outra conta, 403 `LINK_FROM_ANOTHER_ACCOUNT`), responde 204 e não abre sessão. Um link que não vale mais responde 400 `LINK_INVALID`.
 - `POST /auth/email-verification/request` (exige login) manda um link novo e invalida os anteriores: no máximo 1 por minuto e 5 em 24 horas, contando o do cadastro. Com o e-mail já confirmado, responde 409 `EMAIL_ALREADY_VERIFIED`.
-- `GET /auth/me` traz `emailVerified`. Publicar anúncio (`POST /listings`), pedir avaliação (`POST /appointments`), criar o perfil de avaliador (`POST /inspectors/me`) e salvar os dados pessoais (`POST /auth/personal-data`) exigem o e-mail confirmado; sem ele, 403 `EMAIL_NOT_VERIFIED`. As contas criadas antes da confirmação existir ficaram confirmadas.
+- `GET /auth/me` traz `emailVerified`. Publicar anúncio (`POST /listings`), pedir avaliação (`POST /appointments`), criar o perfil de avaliador (`POST /inspectors/me`), salvar os dados pessoais (`POST /auth/personal-data`) e pedir o código do celular (`POST /auth/phone/request`) exigem o e-mail confirmado; sem ele, 403 `EMAIL_NOT_VERIFIED`. As contas criadas antes da confirmação existir ficaram confirmadas.
 - O link sai por um job a cada 10 segundos, com as mesmas variáveis e novas tentativas dos [e-mails](#e-mails). Com `EMAIL_ENABLED=false` ou `JOBS_ENABLED=false`, ele não é enviado.
 
 ## Esqueci minha senha
@@ -136,7 +138,20 @@ src/
 - `POST /auth/personal-data` (exige login e e-mail confirmado, `{ cpf, birthDate }`) grava o CPF e a data de nascimento uma única vez e responde 201. `GET /auth/personal-data` (exige login) devolve `{ cpfMasked, birthDate }`, com só os dois últimos dígitos do CPF, ou os dois campos `null`. As duas respondem com `Cache-Control: no-store`.
 - Menor de 18 anos recebe 400 `UNDERAGE`; uma conta que já salvou, 409 `PERSONAL_DATA_ALREADY_SAVED`; um CPF de outra conta, 409 `CPF_ALREADY_REGISTERED`.
 - Não há rota para mudar nem apagar: a correção é manual, apagando a linha de `PersonalData` no banco, e a pessoa preenche de novo.
-- `PERSONAL_DATA_KEY` (obrigatória, 32 bytes em base64) criptografa o CPF. Sem ela a API não sobe. Trocar a chave impede ler os CPFs já gravados.
+- `PERSONAL_DATA_KEY` (obrigatória, 32 bytes em base64) criptografa o CPF e o celular. Sem ela a API não sobe. Trocar a chave impede ler os dados já gravados.
+
+## Celular
+
+- `POST /auth/phone/request` (exige login e e-mail confirmado, `{ phone }`) manda um código de 6 dígitos por SMS, válido por 10 minutos, e responde 204. Só vale celular brasileiro. No máximo 1 código por minuto por conta, e 5 em 24 horas por conta e por celular.
+- `POST /auth/phone/confirm` (exige login, `{ code }`) confirma o celular e responde 200. No quinto erro o código deixa de valer. Um celular já confirmado em outra conta responde 409 `PHONE_ALREADY_REGISTERED`.
+- `GET /auth/phone` (exige login) devolve `{ phoneMasked }`, ou `null` sem celular confirmado. As três respondem com `Cache-Control: no-store`.
+- Não há rota para apagar o celular. Se um número mudou de dono, a correção é manual: apagar a linha de `AccountPhone` no banco.
+
+| Variável | O que é |
+| --- | --- |
+| `SMS_PROVIDER` | `none` (padrão): o pedido de código responde 503. `simulated`: o SMS chega como e-mail no Mailpit; exige `EMAIL_ENABLED=true` e `COOKIE_SECURE=false`, só para desenvolvimento |
+
+Ainda não há fornecedor real de SMS.
 
 ## Perfil do avaliador
 
@@ -266,6 +281,7 @@ Os valores do `.env.example` são os do Mailpit. Em produção, use `smtps://` (
 - [x] Horários livres do avaliador (`GET /inspectors/:id/available-slots`, grade fixa de segunda a sábado, das 8h às 18h em Brasília)
 - [x] Verificação de avaliadores pelo administrador, com registro e avisos por e-mail
 - [x] CPF (criptografado) e data de nascimento da conta
+- [x] Confirmação do celular por código (SMS simulado em desenvolvimento)
 - [ ] Pagamento retido
 - [x] Laudo da avaliação (o avaliador envia, e o agendamento é concluído)
 - [ ] Avaliações (nota do avaliador)

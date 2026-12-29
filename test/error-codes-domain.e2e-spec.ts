@@ -5,6 +5,8 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import type { ErrorCode } from '../src/common/errors/error-code.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { SMS_SENDER } from '../src/sms/sms-sender.js';
+import { FakeSmsSender } from './support/fake-sms-sender.js';
 import {
   approveAsSeller,
   ERROR_KEYS,
@@ -263,6 +265,133 @@ describe('Codes de domínio (e2e)', () => {
         409,
         'CPF_ALREADY_REGISTERED',
         'Este CPF já está em uso em outra conta.',
+      );
+    });
+  });
+
+  describe('celular', () => {
+    const sms = new FakeSmsSender();
+    let phoneApp: INestApplication<App>;
+
+    beforeAll(async () => {
+      phoneApp = await createTestApp({
+        configure: (builder) =>
+          builder.overrideProvider(SMS_SENDER).useValue(sms),
+      });
+    });
+
+    beforeEach(() => sms.reset());
+
+    afterAll(async () => {
+      await closeTestApp(phoneApp);
+    });
+
+    const post = (path: string, who: TestUser, body: object) =>
+      request(phoneApp.getHttpServer())
+        .post(`/auth/phone/${path}`)
+        .set(auth(who))
+        .send(body);
+    const ask = (who: TestUser) =>
+      post('request', who, { phone: '15999991234' });
+    const confirm = (who: TestUser, code: string) =>
+      post('confirm', who, { code });
+    const sentCode = () => /\d{6}/.exec(sms.sent.at(-1)?.text ?? '')?.[0] ?? '';
+
+    async function confirmedPhone(who: TestUser): Promise<void> {
+      await ask(who).expect(204);
+      await confirm(who, sentCode()).expect(200);
+    }
+
+    // Recebe o code como texto, para o caso não depender do tipo ErrorCode.
+    const coded = (
+      res: request.Response,
+      status: number,
+      code: string,
+      message: string,
+    ) => expectCoded(res, status, code as ErrorCode, message);
+
+    it('PHONE_ALREADY_CONFIRMED: o celular já confirmado', async () => {
+      await confirmedPhone(buyer);
+
+      coded(
+        await ask(buyer),
+        409,
+        'PHONE_ALREADY_CONFIRMED',
+        'Este celular já está confirmado.',
+      );
+    });
+
+    it('PHONE_CODE_TOO_SOON: segundo pedido em menos de 1 minuto', async () => {
+      await ask(buyer).expect(204);
+
+      coded(
+        await ask(buyer),
+        429,
+        'PHONE_CODE_TOO_SOON',
+        'Você acabou de pedir um código. Espere um minuto e tente de novo.',
+      );
+    });
+
+    it('PHONE_CODE_DAILY_LIMIT: 6º código do mesmo celular', async () => {
+      // Um código por conta, em cinco contas: o limite é o do celular.
+      for (let n = 1; n <= 5; n++) {
+        await ask(await registerAndLogin(app, `c${n}@x.com`, 'Conta')).expect(
+          204,
+        );
+      }
+
+      coded(
+        await ask(buyer),
+        429,
+        'PHONE_CODE_DAILY_LIMIT',
+        'Você já pediu códigos demais. Tente de novo mais tarde.',
+      );
+    });
+
+    it('PHONE_CODE_EXPIRED: confirmação sem pedido', async () => {
+      coded(
+        await confirm(buyer, '123456'),
+        400,
+        'PHONE_CODE_EXPIRED',
+        'Este código não vale mais. Peça um novo.',
+      );
+    });
+
+    it('PHONE_CODE_INVALID: código errado', async () => {
+      await ask(buyer).expect(204);
+      const wrong = String((Number(sentCode()) + 1) % 1_000_000);
+
+      coded(
+        await confirm(buyer, wrong.padStart(6, '0')),
+        400,
+        'PHONE_CODE_INVALID',
+        'Código errado. Confira e tente de novo.',
+      );
+    });
+
+    it('PHONE_ALREADY_REGISTERED: celular de outra conta', async () => {
+      await confirmedPhone(buyer);
+      await ask(seller).expect(204);
+
+      coded(
+        await confirm(seller, sentCode()),
+        409,
+        'PHONE_ALREADY_REGISTERED',
+        'Este celular já está em uso em outra conta.',
+      );
+    });
+
+    it('SMS_SEND_FAILED: sem provedor de SMS', async () => {
+      const res = await server()
+        .post('/auth/phone/request')
+        .set(auth(buyer))
+        .send({ phone: '15999991234' });
+
+      coded(
+        res,
+        503,
+        'SMS_SEND_FAILED',
+        'Não foi possível enviar o SMS agora. Tente de novo em instantes.',
       );
     });
   });
