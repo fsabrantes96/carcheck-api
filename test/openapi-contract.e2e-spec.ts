@@ -1291,6 +1291,47 @@ describe('Contrato OpenAPI (e2e)', () => {
     });
   });
 
+  describe('conta completa', () => {
+    const COMPLETE_ONLY = ['/listings', '/appointments', '/inspectors/me'];
+
+    it.each(COMPLETE_ONLY)(
+      'POST %s documenta o 403 com os codes da conta, no formato de erro',
+      (path) => {
+        const route = op('post', path);
+        const description = route?.responses['403']?.description ?? '';
+
+        expect(description).toContain('EMAIL_NOT_VERIFIED');
+        expect(description).toContain(
+          'conta sem CPF, data de nascimento ou celular confirmado (ACCOUNT_INCOMPLETE)',
+        );
+        expect(errorSchema(route, '403')).toEqual(ERROR_REF);
+      },
+    );
+
+    it('o 403 de POST /appointments continua citando o próprio anúncio e o próprio avaliador', () => {
+      const description =
+        op('post', '/appointments')?.responses['403']?.description ?? '';
+
+      expect(description).toContain('no próprio anúncio');
+      expect(description).toContain('consigo mesmo como avaliador');
+    });
+
+    it('nenhuma outra rota cita ACCOUNT_INCOMPLETE no 403', () => {
+      const citing = operations(doc)
+        .filter(([, operation]) =>
+          (operation.responses['403']?.description ?? '').includes(
+            'ACCOUNT_INCOMPLETE',
+          ),
+        )
+        .map(([name]) => name)
+        .sort();
+
+      expect(citing).toEqual(
+        COMPLETE_ONLY.map((path) => `POST ${path}`).sort(),
+      );
+    });
+  });
+
   describe('laudo', () => {
     const PATH = '/appointments/{id}/report';
     const OPEN = 'A lista pode crescer; trate valor desconhecido sem quebrar.';

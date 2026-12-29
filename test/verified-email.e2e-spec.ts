@@ -10,6 +10,7 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 import { FakeClock } from './support/fake-clock.js';
 import { FakeEmailSender } from './support/fake-email-sender.js';
 import {
+  completeAccount,
   hoursFromNow,
   inspectorProfilePayload,
   listingPayload,
@@ -180,7 +181,7 @@ describe('E-mail confirmado e limite de pedidos (e2e)', () => {
   });
 
   describe('depois de confirmar', () => {
-    it('pelo link, o mesmo login publica, pede avaliação e vira avaliador', async () => {
+    it('pelo link, o mesmo login ainda precisa completar a conta para publicar, pedir avaliação e virar avaliador', async () => {
       const user = await unconfirmed();
       const listingId = await sellerListing();
       await publish(user).expect(403);
@@ -192,12 +193,17 @@ describe('E-mail confirmado e limite de pedidos (e2e)', () => {
         .send({ token })
         .expect(204);
 
+      const incomplete = await publish(user);
+      expect(incomplete.status).toBe(403);
+      expect(incomplete.body.code).toBe('ACCOUNT_INCOMPLETE');
+      await completeAccount(app, user.id);
+
       await publish(user).expect(201);
       await ask(user, requestBody(listingId)).expect(201);
       await becomeInspector(user).expect(201);
     });
 
-    it('pela troca de senha por link, um login novo já publica', async () => {
+    it('pela troca de senha por link, um login novo da conta completa já publica', async () => {
       const user = await unconfirmed();
       const password = 'senha-nova-98765';
       await server()
@@ -214,6 +220,7 @@ describe('E-mail confirmado e limite de pedidos (e2e)', () => {
         .post('/auth/login')
         .send({ email: user.email, password })
         .expect(200);
+      await completeAccount(app, user.id);
 
       await publish({ ...user, token: sessionTokenFrom(login) }).expect(201);
     });

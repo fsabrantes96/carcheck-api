@@ -402,6 +402,26 @@ describe('Codes de domínio (e2e)', () => {
   });
 
   describe('anúncios', () => {
+    it('ACCOUNT_INCOMPLETE: publicar sem os dados da conta', async () => {
+      const user = await registerAndLogin(app, 'semdados@x.com', 'Nina', {
+        accountComplete: false,
+      });
+      // O code como texto, para o caso não depender do tipo ErrorCode.
+      const code: string = 'ACCOUNT_INCOMPLETE';
+
+      const res = await server()
+        .post('/listings')
+        .set(auth(user))
+        .send(listingPayload());
+
+      expectCoded(
+        res,
+        403,
+        code as ErrorCode,
+        'Complete os seus dados para continuar.',
+      );
+    });
+
     it('LISTING_NOT_FOUND: anúncio inexistente', async () => {
       const res = await server().get(`/listings/${UNKNOWN_ID}`);
 
