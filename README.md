@@ -282,6 +282,7 @@ Os valores do `.env.example` são os do Mailpit. Em produção, use `smtps://` (
 - [x] Verificação de avaliadores pelo administrador, com registro e avisos por e-mail
 - [x] CPF (criptografado) e data de nascimento da conta
 - [x] Confirmação do celular por código (SMS simulado em desenvolvimento)
+- [x] CPF, data de nascimento e celular confirmado exigidos para publicar, pedir avaliação e ser avaliador
 - [ ] Pagamento retido
 - [x] Laudo da avaliação (o avaliador envia, e o agendamento é concluído)
 - [ ] Avaliações (nota do avaliador)
