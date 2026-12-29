@@ -14,6 +14,7 @@ import {
   PRISMA_UNIQUE_VIOLATION,
 } from '../common/prisma/prisma-errors.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { ACCOUNT_COMPLETE_SELECT } from './account-complete.js';
 import { CurrentUserResponseDto } from './dto/current-user-response.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
@@ -111,7 +112,10 @@ export class AuthService {
   }
 
   async me(userId: string): Promise<CurrentUserResponseDto> {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: ACCOUNT_COMPLETE_SELECT,
+    });
     // Token válido de uma conta que não existe mais: para o cliente é o mesmo
     // caso de um token inválido (precisa entrar de novo), como no RolesGuard.
     if (!user) {
