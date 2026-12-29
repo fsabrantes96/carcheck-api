@@ -1139,6 +1139,21 @@ describe('Contrato OpenAPI (e2e)', () => {
       ).not.toHaveProperty('emailVerified');
     });
 
+    it('só o CurrentUserResponseDto tem accountComplete, obrigatório e boolean', () => {
+      const current = doc.components.schemas.CurrentUserResponseDto;
+      const owners = Object.entries(doc.components.schemas)
+        .filter(([, schema]) => schema.properties?.accountComplete)
+        .map(([name]) => name);
+
+      expect(owners).toEqual(['CurrentUserResponseDto']);
+      expect(current.properties?.accountComplete).toMatchObject({
+        type: 'boolean',
+        description:
+          'Se a conta já tem CPF, data de nascimento e celular confirmado, lido do banco a cada requisição. Não considera o e-mail (ver emailVerified). Sem esses dados, publicar anúncio, pedir avaliação e criar perfil de avaliador respondem 403 ACCOUNT_INCOMPLETE.',
+      });
+      expect(current.required).toContain('accountComplete');
+    });
+
     it('a descrição do emailVerified cita EMAIL_NOT_VERIFIED, e não diz que nenhuma ação depende dele', () => {
       const current = doc.components.schemas.CurrentUserResponseDto;
       const description = (

@@ -639,6 +639,7 @@ describe('Celular (e2e)', () => {
         .expect(200);
 
       expect(Object.keys(me.body).sort()).toEqual([
+        'accountComplete',
         'createdAt',
         'email',
         'emailVerified',

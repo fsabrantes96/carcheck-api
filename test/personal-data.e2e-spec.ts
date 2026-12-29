@@ -186,6 +186,7 @@ describe('Dados pessoais (e2e)', () => {
       const res = await server().get('/auth/me').set(auth(user)).expect(200);
 
       expect(Object.keys(res.body).sort()).toEqual([
+        'accountComplete',
         'createdAt',
         'email',
         'emailVerified',

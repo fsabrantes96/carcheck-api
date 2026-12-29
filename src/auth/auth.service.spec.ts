@@ -254,6 +254,8 @@ describe('AuthService', () => {
         roles: ['USER'],
         createdAt,
         emailVerifiedAt: createdAt,
+        personalData: { userId: 'u1' },
+        phone: { userId: 'u1' },
       });
 
       const result = await service.me('u1');
@@ -264,14 +266,45 @@ describe('AuthService', () => {
         name: 'Maria Silva',
         email: 'maria@x.com',
         emailVerified: true,
+        accountComplete: true,
         roles: ['USER'],
         createdAt,
       });
       expect(result).not.toHaveProperty('passwordHash');
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { id: 'u1' },
+        include: {
+          personalData: { select: { userId: true } },
+          phone: { select: { userId: true } },
+        },
       });
     });
+
+    it.each([
+      [true, 'com CPF e celular', { userId: 'u1' }, { userId: 'u1' }],
+      [false, 'sem o CPF', null, { userId: 'u1' }],
+      [false, 'sem o celular', { userId: 'u1' }, null],
+    ])(
+      'devolve accountComplete %s %s, sem expor as relações',
+      async (expected, _case, personalData, phone) => {
+        prisma.user.findUnique.mockResolvedValue({
+          id: 'u1',
+          name: 'Maria Silva',
+          email: 'maria@x.com',
+          roles: ['USER'],
+          createdAt: new Date(),
+          emailVerifiedAt: null,
+          personalData,
+          phone,
+        });
+
+        const result = await service.me('u1');
+
+        expect(result).toHaveProperty('accountComplete', expected);
+        expect(result).not.toHaveProperty('personalData');
+        expect(result).not.toHaveProperty('phone');
+      },
+    );
 
     it('devolve emailVerified false enquanto o e-mail não foi confirmado', async () => {
       prisma.user.findUnique.mockResolvedValue({
