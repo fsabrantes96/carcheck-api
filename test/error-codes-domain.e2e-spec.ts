@@ -232,6 +232,11 @@ describe('Codes de domínio (e2e)', () => {
         .set(auth(who))
         .send({ cpf: '52998224725', birthDate });
 
+    // As contas dos fixtures já saem com os dados salvos.
+    beforeEach(async () => {
+      await prisma.personalData.deleteMany();
+    });
+
     it('UNDERAGE: menor de 18 anos', async () => {
       // Dez anos atrás: menor em qualquer fuso, também na virada do ano.
       const res = await save(

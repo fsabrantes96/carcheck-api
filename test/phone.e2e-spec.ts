@@ -118,7 +118,9 @@ describe('Celular (e2e)', () => {
     clock.set(START);
     sms.reset();
     await resetDatabase(app);
-    user = await registerAndLogin(app, 'maria@x.com', 'Maria');
+    user = await registerAndLogin(app, 'maria@x.com', 'Maria', {
+      accountComplete: false,
+    });
   });
 
   afterAll(async () => {
@@ -133,7 +135,9 @@ describe('Celular (e2e)', () => {
     server().post(CONFIRM).set(auth(who)).send({ code });
   const read = (who: TestUser) => server().get(PATH).set(auth(who));
   const account = (n: number) =>
-    registerAndLogin(app, `conta${n}@x.com`, `Conta ${n}`);
+    registerAndLogin(app, `conta${n}@x.com`, `Conta ${n}`, {
+      accountComplete: false,
+    });
 
   /** O código do último SMS enviado. */
   function lastCode(): string {
