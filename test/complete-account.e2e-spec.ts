@@ -16,6 +16,7 @@ import {
   verifiedInspector,
 } from './support/fixtures.js';
 import type { TestInspector, TestUser } from './support/fixtures.js';
+import { jpeg } from './support/images.js';
 import {
   closeTestApp,
   createTestApp,
@@ -253,5 +254,59 @@ describe('Conta completa (e2e)', () => {
     ];
 
     expect(responses.map((res) => res.status)).toEqual(Array(7).fill(200));
+  });
+
+  it('foto, recusas, laudo, venda e arquivamento também seguem sem os dados', async () => {
+    const seller = await registerAndLogin(app, 'vendedor@x.com', 'Vera');
+    const buyer = await registerAndLogin(app, 'comprador@x.com', 'Bruno');
+    const inspector = await verifiedInspector(app, 'avaliador@x.com');
+    const toSell = await createListing(seller);
+    const startsAt = hoursFromNow(72, clock.now());
+
+    async function requested(): Promise<string> {
+      const listingId = await createListing(seller);
+      const res = await ask(buyer, {
+        ...requestBody(listingId, inspector),
+        startsAt,
+      }).expect(201);
+      return (res.body as { id: string }).id;
+    }
+
+    const toReport = await requested();
+    const toSellerDecline = await requested();
+    const toInspectorDecline = await requested();
+    await prisma.personalData.deleteMany();
+    await prisma.accountPhone.deleteMany();
+
+    const photo = await server()
+      .post(`/listings/${toSell}/photos`)
+      .set(auth(seller))
+      .attach('file', await jpeg(100, 80), 'foto.jpg');
+    const responses = [
+      photo,
+      await act(seller, toSellerDecline, 'seller-decline'),
+      await act(seller, toInspectorDecline, 'seller-accept'),
+      await act(inspector, toInspectorDecline, 'decline'),
+      await act(seller, toReport, 'seller-accept'),
+      await act(inspector, toReport, 'accept'),
+    ];
+    clock.set(new Date(Date.parse(startsAt) + 60_000));
+    responses.push(
+      await act(inspector, toReport, 'report').send({
+        items: [
+          'ENGINE',
+          'BODYWORK_PAINT',
+          'SUSPENSION_BRAKES',
+          'DOCUMENTS',
+        ].map((item) => ({ item, result: 'OK' })),
+        conclusion: 'Carro em bom estado geral, vale a compra.',
+      }),
+      await server().post(`/listings/${toSell}/mark-sold`).set(auth(seller)),
+      await server().delete(`/listings/${toSell}`).set(auth(seller)),
+    );
+
+    expect(responses.map((res) => res.status)).toEqual([
+      201, 200, 200, 200, 200, 200, 200, 200, 204,
+    ]);
   });
 });
