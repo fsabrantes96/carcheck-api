@@ -2,6 +2,7 @@ import {
   GUARDS_METADATA,
   HTTP_CODE_METADATA,
 } from '@nestjs/common/constants.js';
+import { CompleteAccountGuard } from '../auth/complete-account.guard.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { VerifiedEmailGuard } from '../auth/verified-email.guard.js';
 import { ListingsController } from './listings.controller.js';
@@ -41,10 +42,11 @@ describe('ListingsController (guards e status codes)', () => {
     },
   );
 
-  it('create usa [JwtAuthGuard, VerifiedEmailGuard] nessa ordem', () => {
+  it('create usa [JwtAuthGuard, VerifiedEmailGuard, CompleteAccountGuard] nessa ordem', () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, handler('create'))).toEqual([
       JwtAuthGuard,
       VerifiedEmailGuard,
+      CompleteAccountGuard,
     ]);
   });
 

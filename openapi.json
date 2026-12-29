@@ -1329,7 +1329,7 @@
             }
           },
           "403": {
-            "description": "E-mail da conta sem confirmação (EMAIL_NOT_VERIFIED)",
+            "description": "E-mail da conta sem confirmação (EMAIL_NOT_VERIFIED), ou conta sem CPF, data de nascimento ou celular confirmado (ACCOUNT_INCOMPLETE)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2337,7 +2337,7 @@
             }
           },
           "403": {
-            "description": "E-mail da conta sem confirmação (EMAIL_NOT_VERIFIED)",
+            "description": "E-mail da conta sem confirmação (EMAIL_NOT_VERIFIED), ou conta sem CPF, data de nascimento ou celular confirmado (ACCOUNT_INCOMPLETE)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3724,7 +3724,7 @@
             }
           },
           "403": {
-            "description": "E-mail da conta sem confirmação (EMAIL_NOT_VERIFIED), ou agendar no próprio anúncio, ou consigo mesmo como avaliador",
+            "description": "E-mail da conta sem confirmação (EMAIL_NOT_VERIFIED), ou conta sem CPF, data de nascimento ou celular confirmado (ACCOUNT_INCOMPLETE), ou agendar no próprio anúncio, ou consigo mesmo como avaliador",
             "content": {
               "application/json": {
                 "schema": {
@@ -4875,7 +4875,8 @@
           "PHONE_CODE_EXPIRED",
           "PHONE_CODE_INVALID",
           "PHONE_ALREADY_REGISTERED",
-          "SMS_SEND_FAILED"
+          "SMS_SEND_FAILED",
+          "ACCOUNT_INCOMPLETE"
         ],
         "description": "Código do erro, estável e legível por máquina. O cliente decide por ele, não pela mensagem, que é texto para pessoas e pode mudar. A lista pode crescer; trate code desconhecido pelo status HTTP."
       },

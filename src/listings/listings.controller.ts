@@ -27,6 +27,7 @@ import { LISTING_CANCELLABLE_STATUSES } from '../appointments/appointments.const
 import { ErrorResponseDto } from '../common/dto/error-response.dto.js';
 import { parseIdPipe } from '../common/validation/parse-id.pipe.js';
 import {
+  ACCOUNT_INCOMPLETE_DESCRIPTION,
   ApiBodyErrorResponses,
   ApiCommonErrorResponses,
   ApiOperationId,
@@ -37,6 +38,7 @@ import {
   UNAUTHORIZED_DESCRIPTION,
 } from '../common/swagger/api-responses.js';
 import { PageQueryDto, PAGINATION_RULE } from '../common/dto/page-query.dto.js';
+import { CompleteAccountGuard } from '../auth/complete-account.guard.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { VerifiedEmailGuard } from '../auth/verified-email.guard.js';
@@ -147,11 +149,11 @@ export class ListingsController {
 
   @Post()
   @ApiOperationId('createListing')
-  @UseGuards(JwtAuthGuard, VerifiedEmailGuard)
+  @UseGuards(JwtAuthGuard, VerifiedEmailGuard, CompleteAccountGuard)
   @ApiCookieAuth('session')
   @ApiForbiddenResponse({
     type: ErrorResponseDto,
-    description: EMAIL_NOT_VERIFIED_DESCRIPTION,
+    description: `${EMAIL_NOT_VERIFIED_DESCRIPTION}, ou ${ACCOUNT_INCOMPLETE_DESCRIPTION}`,
   })
   @ApiCreatedResponse({ type: MyListingResponseDto })
   @ApiBadRequestResponse({
